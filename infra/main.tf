@@ -251,6 +251,10 @@ resource "azurerm_container_app" "api" {
           transport = "HTTP"
           path      = "/health"
           port      = 8080
+          # The API applies EF migrations (and seeds in Development) before it starts
+          # listening, so give cold starts time before restarting the container.
+          initial_delay           = 30
+          failure_count_threshold = 10
         }
       }
 
@@ -282,9 +286,9 @@ resource "azurerm_container_app" "api" {
   }
 
   lifecycle {
-    #ignore_changes = [
-    #  template[0].container[0].image
-    #]
+    ignore_changes = [
+      template[0].container[0].image
+    ]
 
     precondition {
       condition     = !local.cloudinary_any || local.cloudinary_enabled

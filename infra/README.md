@@ -66,5 +66,11 @@ terraform apply tfplan
 After the first apply:
 
 1. Initialize extensions on the `carrental` database using `be/scripts/init-db.sql` (or EF Core migrations).
-2. Build and push the `carrental-api` image to ACR and deploy it to the Container App.
-3. Once `CarRental.Api` exposes `GET /health`, set `enable_health_probes = true` in `infra/terraform.tfvars` and re-apply so Container Apps enables HTTP liveness and readiness probes.
+2. Build and push the `carrental-api` image to ACR and deploy it to the Container App (run the `Backend CD (Staging)` workflow). Keep `container_image` at its quickstart default for the first apply, because the new ACR is still empty.
+3. Once an image that serves `GET /health` is deployed, set `enable_health_probes = true` in `infra/terraform.tfvars` and re-apply so Container Apps enables HTTP liveness and readiness probes.
+
+Notes:
+
+- After creation, Terraform ignores the container image (`lifecycle.ignore_changes`). The CD pipeline owns the image tag, so re-applying Terraform never rolls the app back.
+- The CD workflow hardcodes `rg-carrental-staging`, `carrentalstagingacr` and `carrental-staging-api`. If you set `name_suffix`, update `ACR_NAME` / `ACR_LOGIN_SERVER` in `.github/workflows/backend-cd-staging.yml` to match.
+- The CD Service Principal (`AZURE_CREDENTIALS`) only needs `Contributor` on `rg-carrental-staging`. Run `terraform apply` with your own Owner account, since the Key Vault role assignment needs `Owner` / `User Access Administrator`.
