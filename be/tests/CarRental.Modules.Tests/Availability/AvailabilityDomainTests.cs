@@ -1,4 +1,5 @@
 using CarRental.BuildingBlocks.Domain.ValueObjects;
+using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Availability.Contracts.Enums;
 using CarRental.Modules.Availability.Entities;
 using FluentAssertions;
@@ -13,7 +14,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void PlaceHold_OverlappingWithExistingHold_ShouldFail()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var range1 = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
         var booking1 = Guid.NewGuid();
 
@@ -33,7 +34,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void PlaceHold_WithOver12HoursTtl_ShouldBeClampedTo12Hours()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
         var bookingId = Guid.NewGuid();
 
@@ -50,7 +51,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void ConfirmHold_ActiveHold_ShouldBecomeBookedAndClearExpiresAt()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var bookingId = Guid.NewGuid();
         var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
 
@@ -67,7 +68,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void ConfirmHold_WhenExpired_ShouldFail()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var bookingId = Guid.NewGuid();
         var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
 
@@ -84,7 +85,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void Release_ShouldRemoveBookingEntries()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var bookingId = Guid.NewGuid();
         var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
 
@@ -103,7 +104,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void Block_And_Unblock_OwnerOrMaintenance_ShouldWorkCorrectly()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var range = DateTimeRange.Create(Now.AddDays(5), Now.AddDays(7)).Value;
 
         var blockResult = calendar.Block(CalendarEntryType.Maintenance, range, Now);
@@ -121,7 +122,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void ExpireHolds_ShouldRemoveOnlyExpiredHolds()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var booking1 = Guid.NewGuid();
         var booking2 = Guid.NewGuid();
 
@@ -138,7 +139,7 @@ public class AvailabilityDomainTests
     [Fact]
     public void MutatingMethods_WithSameTimestamp_ShouldStrictlyAdvanceLastSyncedAt()
     {
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var initialSyncedAt = calendar.LastSyncedAt;
 
         var bookingId = Guid.NewGuid();
@@ -155,5 +156,63 @@ public class AvailabilityDomainTests
         var blockResult = calendar.Block(CalendarEntryType.OwnerBlocked, range, Now, "Maintenance");
         blockResult.IsSuccess.Should().BeTrue();
         calendar.LastSyncedAt.Should().BeAfter(afterRelease);
+    }
+
+    [Fact]
+    public void Create_WithEmptyVehicleId_ShouldFailWithInvalidVehicle()
+    {
+        var result = VehicleCalendar.Create(Guid.Empty, Now);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("availability.invalid_vehicle");
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    [Fact]
+    public void CalendarEntry_SpecificationExpressions_ShouldMatchDomainPredicates()
+    {
+        var vehicleId = Guid.NewGuid();
+        var activeHold = new CalendarEntry(
+            Guid.CreateVersion7(),
+            vehicleId,
+            CalendarEntryType.Hold,
+            DateTimeRange.Create(Now.AddDays(1), Now.AddDays(3)).Value,
+            Now.AddHours(1),
+            Guid.NewGuid());
+        var expiredHold = new CalendarEntry(
+            Guid.CreateVersion7(),
+            vehicleId,
+            CalendarEntryType.Hold,
+            DateTimeRange.Create(Now.AddDays(3), Now.AddDays(5)).Value,
+            Now.AddMinutes(-1),
+            Guid.NewGuid());
+        var booked = new CalendarEntry(
+            Guid.CreateVersion7(),
+            vehicleId,
+            CalendarEntryType.Booked,
+            DateTimeRange.Create(Now.AddDays(5), Now.AddDays(7)).Value,
+            null,
+            Guid.NewGuid());
+        var blocked = new CalendarEntry(
+            Guid.CreateVersion7(),
+            vehicleId,
+            CalendarEntryType.OwnerBlocked,
+            DateTimeRange.Create(Now.AddDays(7), Now.AddDays(9)).Value,
+            null,
+            null,
+            "Personal");
+
+        var isActive = CalendarEntry.IsActiveAtExpression(Now).Compile();
+        isActive(activeHold).Should().BeTrue();
+        isActive(expiredHold).Should().BeFalse();
+        isActive(booked).Should().BeTrue();
+        isActive(blocked).Should().BeTrue();
+
+        var queryRange = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(5)).Value;
+        var overlaps = CalendarEntry.OverlapsExpression(queryRange).Compile();
+        overlaps(activeHold).Should().BeTrue();   // [1, 3) overlaps [2, 5)
+        overlaps(expiredHold).Should().BeTrue();  // [3, 5) overlaps [2, 5)
+        overlaps(booked).Should().BeFalse();      // [5, 7) adjacent to [2, 5) -> no overlap
+        overlaps(blocked).Should().BeFalse();     // [7, 9) disjoint from [2, 5)
     }
 }

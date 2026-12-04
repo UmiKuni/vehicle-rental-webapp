@@ -24,8 +24,18 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         LastSyncedAt = now;
     }
 
-    public static VehicleCalendar Create(Guid vehicleId, DateTimeOffset now)
+    internal static Result ValidateVehicleId(Guid vehicleId) =>
+        vehicleId == Guid.Empty ? AvailabilityErrors.InvalidVehicle : Result.Success();
+
+    public static bool IsBlockEntryType(CalendarEntryType type) =>
+        type is CalendarEntryType.OwnerBlocked or CalendarEntryType.Maintenance;
+
+    public static Result<VehicleCalendar> Create(Guid vehicleId, DateTimeOffset now)
     {
+        var vehicleValidation = ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation.Error;
+
         return new VehicleCalendar(vehicleId, now);
     }
 
@@ -101,7 +111,7 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         DateTimeOffset now,
         string? reason = null)
     {
-        if (type != CalendarEntryType.OwnerBlocked && type != CalendarEntryType.Maintenance)
+        if (!IsBlockEntryType(type))
             return AvailabilityErrors.InvalidBlockType;
 
         if (range is null)
@@ -133,7 +143,7 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         if (entry is null)
             return AvailabilityErrors.EntryNotFound;
 
-        if (entry.Type != CalendarEntryType.OwnerBlocked && entry.Type != CalendarEntryType.Maintenance)
+        if (!IsBlockEntryType(entry.Type))
             return AvailabilityErrors.InvalidEntryType;
 
         _entries.Remove(entry);

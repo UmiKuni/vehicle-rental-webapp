@@ -286,7 +286,10 @@ public static class DevelopmentDataSeeder
             return;
 
         var now = clock.GetUtcNow();
-        calendar = VehicleCalendar.Create(vehicleId, now);
+        var calendarResult = VehicleCalendar.Create(vehicleId, now);
+        if (calendarResult.IsFailure)
+            throw new InvalidOperationException($"Could not create seed availability calendar: {calendarResult.Error.Message}");
+        calendar = calendarResult.Value;
         var result = calendar.PlaceHold(
             booking.Id.Value,
             new DateTimeRange(booking.StartTime, booking.EndTime),

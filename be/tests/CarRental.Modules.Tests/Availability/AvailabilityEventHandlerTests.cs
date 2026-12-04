@@ -31,7 +31,7 @@ public class AvailabilityEventHandlerTests
         var rejectedBookingId = Guid.NewGuid();
         var expiredBookingId = Guid.NewGuid();
 
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         calendar.PlaceHold(cancelledBookingId, DateTimeRange.Create(Now.AddDays(1), Now.AddDays(2)).Value, TimeSpan.FromHours(2), Now);
         calendar.PlaceHold(rejectedBookingId, DateTimeRange.Create(Now.AddDays(3), Now.AddDays(4)).Value, TimeSpan.FromHours(2), Now);
         calendar.PlaceHold(expiredBookingId, DateTimeRange.Create(Now.AddDays(5), Now.AddDays(6)).Value, TimeSpan.FromHours(2), Now);
