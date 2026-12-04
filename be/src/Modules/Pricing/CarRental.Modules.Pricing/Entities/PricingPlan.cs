@@ -42,6 +42,9 @@ internal class PricingPlan : AggregateRoot<Guid>
         KmLimit = kmLimit;
     }
 
+    public static Result ValidateVehicleId(Guid vehicleId) =>
+        vehicleId == Guid.Empty ? PricingErrors.InvalidVehicle : Result.Success();
+
     public static Result<PricingPlan> Create(
         Guid vehicleId,
         Money weekdayRate,
@@ -51,8 +54,9 @@ internal class PricingPlan : AggregateRoot<Guid>
         DateTimeOffset now,
         Money? hourlyRate = null)
     {
-        if (vehicleId == Guid.Empty)
-            return PricingErrors.InvalidVehicle;
+        var vehicleValidation = ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation.Error;
 
         var validation = ValidateRatesAndLimits(weekdayRate, weekendRate, depositAmount, kmLimit, hourlyRate);
         if (validation.IsFailure)

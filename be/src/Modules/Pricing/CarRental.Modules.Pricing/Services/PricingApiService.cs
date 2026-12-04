@@ -84,8 +84,9 @@ internal sealed class PricingApiService : IPricingApi
         ConfigurePricingDto dto,
         CancellationToken ct = default)
     {
-        if (vehicleId == Guid.Empty)
-            return PricingErrors.InvalidVehicle;
+        var vehicleValidation = PricingPlan.ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation.Error;
 
         var authResult = await EnsureVehicleOwnerAsync(vehicleId, dto.OwnerId, ct);
         if (authResult.IsFailure)
@@ -116,9 +117,6 @@ internal sealed class PricingApiService : IPricingApi
 
     private async Task<Result<PricingPlan>> GetPlanOrFailAsync(Guid vehicleId, CancellationToken ct)
     {
-        if (vehicleId == Guid.Empty)
-            return PricingErrors.NotFound;
-
         var plan = await _dbContext.PricingPlans
             .AsNoTracking()
             .SingleOrDefaultAsync(p => p.VehicleId == vehicleId, ct);
