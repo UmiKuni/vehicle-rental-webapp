@@ -7,6 +7,8 @@ namespace CarRental.Modules.Handover.Entities;
 
 internal class Handover : AggregateRoot<HandoverId>
 {
+    public static readonly TimeSpan PickupEarlyGraceWindow = TimeSpan.FromHours(2);
+
     private static readonly PhotoCorner[] MandatoryCorners =
     [
         PhotoCorner.FrontLeft,
@@ -69,6 +71,15 @@ internal class Handover : AggregateRoot<HandoverId>
 
         if (type == HandoverType.Return && !string.Equals(bookingStatus, "InProgress", StringComparison.OrdinalIgnoreCase))
             return HandoverErrors.BookingNotInProgress;
+
+        if (type == HandoverType.Pickup)
+        {
+            if (serverNow < ctx.StartTime.Subtract(PickupEarlyGraceWindow))
+                return HandoverErrors.PickupTooEarly;
+
+            if (serverNow >= ctx.EndTime)
+                return HandoverErrors.BookingWindowExpired;
+        }
 
         return new Handover(HandoverId.New(), ctx.BookingId, type, serverNow);
     }

@@ -259,4 +259,33 @@ public class HandoverModuleTests
         retNoCondition.CalculateOverKmFee(exactTwoDayCtx, 10_000, 200, 5_000m).Should().Be(0m);
         retNoCondition.CalculateOverKmFee(exactTwoDayCtx, null, 200, 5_000m).Should().BeNull();
     }
+
+    [Fact]
+    public void Start_Pickup_ShouldEnforceEarlyGraceWindowAndEndTimeBoundaryForAdvanceBooking()
+    {
+        var nextMonday = Now.AddDays(7);
+        var followingMonday = nextMonday.AddDays(7);
+        var weekCtx = new HandoverContext(BookingId, VehicleId, CustomerId, OwnerId, nextMonday, followingMonday);
+
+        // Trying to pick up days before scheduled Monday start -> rejected
+        var daysEarly = HandoverEntity.Start(weekCtx, HandoverType.Pickup, "Paid", CustomerId, Now);
+        daysEarly.IsFailure.Should().BeTrue();
+        daysEarly.Error.Code.Should().Be("handover.pickup_too_early");
+        daysEarly.Error.Type.Should().Be(ErrorType.Conflict);
+
+        // Trying to pick up 2h01m before start -> rejected
+        var justBeforeGrace = HandoverEntity.Start(weekCtx, HandoverType.Pickup, "Paid", CustomerId, nextMonday.AddHours(-2).AddMinutes(-1));
+        justBeforeGrace.IsFailure.Should().BeTrue();
+        justBeforeGrace.Error.Code.Should().Be("handover.pickup_too_early");
+
+        // Exactly at 2h grace boundary -> allowed
+        var atGraceBoundary = HandoverEntity.Start(weekCtx, HandoverType.Pickup, "Paid", CustomerId, nextMonday.AddHours(-2));
+        atGraceBoundary.IsSuccess.Should().BeTrue();
+
+        // At or after booking EndTime -> rejected
+        var afterEnd = HandoverEntity.Start(weekCtx, HandoverType.Pickup, "Paid", CustomerId, followingMonday);
+        afterEnd.IsFailure.Should().BeTrue();
+        afterEnd.Error.Code.Should().Be("handover.booking_window_expired");
+        afterEnd.Error.Type.Should().Be(ErrorType.Conflict);
+    }
 }

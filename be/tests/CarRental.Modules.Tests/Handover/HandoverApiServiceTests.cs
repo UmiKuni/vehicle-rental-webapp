@@ -57,7 +57,7 @@ public class HandoverApiServiceTests
             });
 
         var allErrors = fieldErrors.Concat(propertyErrors).Concat(methodErrors).ToList();
-        allErrors.Should().HaveCount(20);
+        allErrors.Should().HaveCount(22);
 
         foreach (var (name, error) in allErrors)
         {
@@ -95,6 +95,14 @@ public class HandoverApiServiceTests
         var alreadyExists = allErrors.Single(e => e.Name == "AlreadyExistsForType").Error;
         alreadyExists.Code.Should().Be("handover.already_exists");
         alreadyExists.Type.Should().Be(ErrorType.Conflict);
+
+        var pickupTooEarly = allErrors.Single(e => e.Name == "PickupTooEarly").Error;
+        pickupTooEarly.Code.Should().Be("handover.pickup_too_early");
+        pickupTooEarly.Type.Should().Be(ErrorType.Conflict);
+
+        var bookingWindowExpired = allErrors.Single(e => e.Name == "BookingWindowExpired").Error;
+        bookingWindowExpired.Code.Should().Be("handover.booking_window_expired");
+        bookingWindowExpired.Type.Should().Be(ErrorType.Conflict);
     }
 
     [Fact]
