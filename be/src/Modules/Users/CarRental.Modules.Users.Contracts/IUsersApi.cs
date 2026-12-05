@@ -10,6 +10,7 @@ public interface IUsersApi
     Task<Result<UserContactDto>> GetContactAsync(Guid userId, CancellationToken ct = default);
     Task<Result<CurrentUserDto>> GetCurrentUserAsync(Guid userId, CancellationToken ct = default);
     Task<Result<UserProfileDto>> GetProfileAsync(Guid userId, CancellationToken ct = default);
+    Task<Result<PublicUserProfileDto>> GetPublicProfileAsync(Guid userId, CancellationToken ct = default);
     Task<Result<AuthResultDto>> RegisterAsync(RegisterUserDto dto, CancellationToken ct = default);
     Task<Result<AuthResultDto>> LoginAsync(LoginUserDto dto, CancellationToken ct = default);
     Task<Result<AuthResultDto>> RefreshAsync(string refreshToken, string? deviceInfo = null, CancellationToken ct = default);
@@ -46,4 +47,11 @@ public interface IUsersApi
         ReviewIdentityDocumentDto dto,
         CancellationToken ct = default);
     Task<Result<IReadOnlyList<PendingVerificationDto>>> GetPendingVerificationsAsync(CancellationToken ct = default);
+    Task<Result> VerifyEmailAsync(VerifyEmailDto dto, CancellationToken ct = default);
+    Task<Result> ResendVerificationEmailAsync(ResendVerificationEmailDto dto, CancellationToken ct = default);
+    Task<Result> ForgotPasswordAsync(ForgotPasswordDto dto, CancellationToken ct = default);
+    Task<Result> ResetPasswordAsync(ResetPasswordDto dto, CancellationToken ct = default);
+    Task<Result<AuthResultDto>> LoginWithOAuthAsync(string provider, OAuthLoginDto dto, CancellationToken ct = default);
+    Task<Result> LinkOAuthProviderAsync(Guid userId, string provider, OAuthLoginDto dto, CancellationToken ct = default);
+    Task<Result> UnlinkOAuthProviderAsync(Guid userId, string provider, CancellationToken ct = default);
 }

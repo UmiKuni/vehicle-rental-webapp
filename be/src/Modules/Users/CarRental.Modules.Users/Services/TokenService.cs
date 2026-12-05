@@ -15,6 +15,8 @@ public interface ITokenService
     (string Token, DateTimeOffset ExpiresAt) CreateAccessToken(User user);
     (string Token, string Hash, DateTimeOffset ExpiresAt) CreateRefreshToken();
     string HashRefreshToken(string token);
+    (string Token, string Hash, DateTimeOffset ExpiresAt) CreateActionToken(TimeSpan ttl);
+    string HashActionToken(string token);
 }
 
 public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider clock) : ITokenService
@@ -36,6 +38,7 @@ public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider cloc
             new Claim("id_verified", user.IsIdVerified ? "true" : "false"),
             new Claim("driver_license_verified", user.IsDriverLicenseVerified ? "true" : "false"),
             new Claim("verified_user", user.IsVerified ? "true" : "false"),
+            new Claim("email_verified", user.EmailVerified ? "true" : "false"),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.CreateVersion7().ToString()),
             new Claim(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64)
         };
@@ -60,6 +63,22 @@ public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider cloc
     }
 
     public string HashRefreshToken(string token)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        return Convert.ToHexString(hash);
+    }
+
+    public (string Token, string Hash, DateTimeOffset ExpiresAt) CreateActionToken(TimeSpan ttl)
+    {
+        var raw = RandomNumberGenerator.GetBytes(32);
+        var token = Convert.ToBase64String(raw)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        return (token, HashActionToken(token), _clock.GetUtcNow().Add(ttl));
+    }
+
+    public string HashActionToken(string token)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         return Convert.ToHexString(hash);

@@ -88,6 +88,26 @@ internal sealed class RateLimitingMiddleware
             return ("auth-refresh", options.AuthRefresh, $"ip:{ResolveClientIp(context)}");
         }
 
+        if (path.Equals("/api/users/forgot-password", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("auth-forgot-password", options.AuthForgotPassword, $"ip:{ResolveClientIp(context)}");
+        }
+
+        if (path.Equals("/api/users/resend-verification", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("auth-resend-verification", options.AuthResendVerification, $"ip:{ResolveClientIp(context)}");
+        }
+
+        if (path.Equals("/api/users/reset-password", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("auth-reset-password", options.AuthResetPassword, $"ip:{ResolveClientIp(context)}");
+        }
+
+        if (path.StartsWith("/api/users/oauth/", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("auth-oauth", options.AuthOAuth, $"ip:{ResolveClientIp(context)}");
+        }
+
         if (path.Equals("/api/bookings", StringComparison.OrdinalIgnoreCase))
         {
             return ("bookings-create", options.BookingsCreate, ResolveUserOrIpPartition(context));

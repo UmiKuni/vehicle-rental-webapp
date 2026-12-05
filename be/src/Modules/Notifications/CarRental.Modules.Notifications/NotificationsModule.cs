@@ -30,6 +30,7 @@ public static class NotificationsModule
         });
         services.AddScoped<LoggingNotificationDeliveryProvider>();
         services.AddScoped<SmtpEmailDeliveryProvider>();
+        services.AddScoped<ITransactionalEmailSender, SmtpTransactionalEmailSender>();
         services.AddScoped<TwilioSmsDeliveryProvider>();
         services.AddScoped<INotificationDeliveryProvider, ExternalNotificationDeliveryProvider>();
         services.AddScoped<SignalRNotificationDeliveryProvider>();
