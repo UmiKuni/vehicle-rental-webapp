@@ -10,6 +10,8 @@ internal class Booking : AggregateRoot<BookingId>
 {
     public static readonly TimeSpan PendingHoldDuration = TimeSpan.FromHours(12);
     public static readonly TimeSpan PaymentWindowDuration = TimeSpan.FromHours(2);
+    public static readonly TimeSpan MaxAdvanceBookingHorizon = TimeSpan.FromDays(30);
+    public static readonly TimeSpan PickupEarlyGraceWindow = TimeSpan.FromHours(2);
     public static readonly IReadOnlyList<string> AllowedPenaltyParties = ["Customer", "Owner", "None"];
 
     private readonly List<BookingLineItem> _lineItems = new();
@@ -109,6 +111,9 @@ internal class Booking : AggregateRoot<BookingId>
         if (period.Start <= now)
             return BookingsErrors.StartInPast;
 
+        if (period.Start > now.Add(MaxAdvanceBookingHorizon))
+            return BookingsErrors.BookingTooFarInAdvance;
+
         if (period.End <= period.Start)
             return BookingsErrors.InvalidDuration;
 
@@ -169,8 +174,12 @@ internal class Booking : AggregateRoot<BookingId>
         if (Status != BookingStatus.Pending)
             return BookingsErrors.InvalidState(nameof(BookingStatus.Pending), Status);
 
+        if (now >= StartTime)
+            return BookingsErrors.BookingAlreadyStarted;
+
         Status = BookingStatus.Confirmed;
-        PaymentDeadline = now.Add(PaymentWindowDuration);
+        var defaultDeadline = now.Add(PaymentWindowDuration);
+        PaymentDeadline = defaultDeadline < StartTime ? defaultDeadline : StartTime;
         UpdatedAt = now;
 
         _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Confirmed, now, "Approved by owner"));
@@ -288,6 +297,35 @@ internal class Booking : AggregateRoot<BookingId>
         return new CancellationOutcome(totalPaid, penalty, refundable, trimmedReason);
     }
 
+    public Result<CancellationOutcome> OwnerCancel(Guid ownerId, string reason, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            return BookingsErrors.ReasonRequired;
+
+        if (ownerId != OwnerId)
+            return BookingsErrors.NotOwner;
+
+        if (IsTerminalState(Status))
+            return BookingsErrors.TerminalState(Status);
+
+        if (Status == BookingStatus.InProgress)
+            return BookingsErrors.TripInProgress;
+
+        if (Status is not (BookingStatus.Confirmed or BookingStatus.Paid))
+            return BookingsErrors.InvalidState($"{nameof(BookingStatus.Confirmed)} or {nameof(BookingStatus.Paid)}", Status);
+
+        var totalPaid = GetTotalPaid();
+        var penalty = Money.Zero();
+        var refundable = Status == BookingStatus.Paid ? totalPaid : Money.Zero();
+
+        var trimmedReason = reason.Trim();
+        Status = BookingStatus.Cancelled;
+        UpdatedAt = now;
+
+        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Cancelled, now, $"Cancelled by owner: {trimmedReason}"));
+        return new CancellationOutcome(totalPaid, penalty, refundable, trimmedReason);
+    }
+
     public Result<CancellationOutcome> AdminCancel(
         Guid adminId,
         string reason,
@@ -380,6 +418,12 @@ internal class Booking : AggregateRoot<BookingId>
     {
         if (Status != BookingStatus.Paid)
             return BookingsErrors.InvalidState(nameof(BookingStatus.Paid), Status);
+
+        if (now < StartTime.Subtract(PickupEarlyGraceWindow))
+            return BookingsErrors.PickupTooEarly;
+
+        if (now >= EndTime)
+            return BookingsErrors.BookingWindowExpired;
 
         Status = BookingStatus.InProgress;
         UpdatedAt = now;

@@ -289,4 +289,76 @@ public class PaymentsEventHandlerTests
         notDueDeposit.Status.Should().Be(DepositStatus.Held);
         dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task HandleBookingCancelled_WhenOwnerCancelledPaidBooking_ShouldRefund100PercentAndReleaseDeposit()
+    {
+        var bookingId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var customerId = Guid.NewGuid();
+        var paidPayment = Payment.CreatePending(bookingId, Money.Of(7_000_000), Money.Of(5_000_000), Now).Value;
+        paidPayment.SetPaymentMethod(PaymentMethod.VNPay);
+        paidPayment.MarkSuccess("VNP-TXN-200", Now.AddMinutes(5));
+
+        var heldDeposit = Deposit.Hold(bookingId, Money.Of(5_000_000), Now.AddMinutes(5)).Value;
+        var cancelTime = Now.AddMinutes(20);
+
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(cancelTime);
+
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetPendingPaymentByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Payment?)null);
+        repoMock.Setup(r => r.GetLatestPaymentByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(paidPayment);
+        repoMock.Setup(r => r.GetDepositByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(heldDeposit);
+        repoMock.Setup(r => r.HasWebhookBeenProcessedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var gatewayMock = new Mock<IPaymentGateway>();
+        gatewayMock.Setup(g => g.RefundAsync(It.IsAny<GatewayRefundRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new GatewayRefundResult("REF-VNP-200", 7_000_000m, cancelTime)));
+
+        var outboxMock = new Mock<IEventOutbox>();
+        outboxMock.Setup(o => o.PublishAsync(It.IsAny<PaymentRefunded>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var message = new BookingCancelled(
+            Guid.NewGuid(),
+            cancelTime,
+            bookingId,
+            customerId,
+            Money.Zero(),
+            Money.Of(7_000_000),
+            "Vehicle maintenance",
+            cancelledBy: "Owner",
+            ownerId: ownerId);
+
+        var handler = new PaymentsEventHandlers();
+        await handler.Handle(
+            message,
+            repoMock.Object,
+            dbContextMock.Object,
+            gatewayMock.Object,
+            outboxMock.Object,
+            clockMock.Object,
+            CancellationToken.None);
+
+        paidPayment.Status.Should().Be(PaymentStatus.Refunded);
+        paidPayment.RefundedAmount.Amount.Should().Be(7_000_000);
+        heldDeposit.Status.Should().Be(DepositStatus.Released);
+
+        outboxMock.Verify(
+            o => o.PublishAsync(
+                It.Is<PaymentRefunded>(e =>
+                    e.BookingId == bookingId
+                    && e.RefundedAmount.Amount == 7_000_000
+                    && e.IsFullRefund),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

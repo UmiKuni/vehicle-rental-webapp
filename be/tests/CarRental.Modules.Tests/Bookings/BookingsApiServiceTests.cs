@@ -320,7 +320,60 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == created.Value.Id
                     && e.PenaltyAmount.Amount == 600_000
-                    && e.RefundableAmount.Amount == 6_400_000),
+                    && e.RefundableAmount.Amount == 6_400_000
+                    && e.CancelledBy == "Customer"
+                    && e.OwnerId == harness.OwnerId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task OwnerCancelAsync_WhenPaid_ShouldRefund100PercentReleaseHoldAndPublishOwnerCancelledEvent()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+        var start = Now.AddDays(2);
+        var end = start.AddDays(2);
+
+        var created = (await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, start, end, "HCMC", false, null))).Value;
+
+        // Pending cannot be owner-cancelled (must use Reject)
+        var pendingAttempt = await harness.Service.OwnerCancelAsync(created.Id, harness.OwnerId, "Unavailable");
+        pendingAttempt.IsFailure.Should().BeTrue();
+        pendingAttempt.Error.Code.Should().Be("booking.invalid_state");
+
+        (await harness.Service.ApproveAsync(created.Id, harness.OwnerId)).IsSuccess.Should().BeTrue();
+        (await harness.Service.MarkPaidAsync(created.Id, Guid.NewGuid(), Now.AddMinutes(5))).IsSuccess.Should().BeTrue();
+
+        // Non-owner cannot cancel
+        var nonOwnerAttempt = await harness.Service.OwnerCancelAsync(created.Id, customerId, "Not owner");
+        nonOwnerAttempt.IsFailure.Should().BeTrue();
+        nonOwnerAttempt.Error.Code.Should().Be("booking.not_owner");
+        nonOwnerAttempt.Error.Type.Should().Be(ErrorType.Forbidden);
+
+        var result = await harness.Service.OwnerCancelAsync(created.Id, harness.OwnerId, "Vehicle breakdown");
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(nameof(BookingStatus.Cancelled));
+        result.Value.TotalPaid.Should().Be(7_000_000m);
+        result.Value.PenaltyAmount.Should().Be(0m);
+        result.Value.RefundAmount.Should().Be(7_000_000m);
+        result.Value.CancellationReason.Should().Be("Vehicle breakdown");
+
+        harness.AvailabilityMock.Verify(
+            x => x.ReleaseHoldAsync(vehicleId, created.Id, It.IsAny<CancellationToken>()),
+            Times.Once);
+        harness.OutboxMock.Verify(
+            x => x.PublishAsync(
+                It.Is<BookingCancelled>(e =>
+                    e.BookingId == created.Id
+                    && e.CustomerId == customerId
+                    && e.OwnerId == harness.OwnerId
+                    && e.CancelledBy == "Owner"
+                    && e.PenaltyAmount.Amount == 0
+                    && e.RefundableAmount.Amount == 7_000_000),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -502,7 +555,9 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == booking1.Id
                     && e.PenaltyAmount.Amount == 600_000
-                    && e.RefundableAmount.Amount == 6_400_000),
+                    && e.RefundableAmount.Amount == 6_400_000
+                    && e.CancelledBy == "Admin"
+                    && e.OwnerId == harness.OwnerId),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -520,7 +575,9 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == booking2.Id
                     && e.PenaltyAmount.Amount == 0
-                    && e.RefundableAmount.Amount == 7_000_000),
+                    && e.RefundableAmount.Amount == 7_000_000
+                    && e.CancelledBy == "Admin"
+                    && e.OwnerId == harness.OwnerId),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

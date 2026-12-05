@@ -174,4 +174,27 @@ public class PricingDomainTests
         action.Should().Throw<DomainException>()
             .Which.Code.Should().Be("policy.non_monotonic_refund");
     }
+
+    [Fact]
+    public void CalculateQuote_30DaysInAdvance_And_StandardPolicy_ShouldRefund100PercentAt48hPlus()
+    {
+        var plan = PricingPlan.Create(
+            Guid.NewGuid(),
+            new Money(500_000, "VND"),
+            new Money(700_000, "VND"),
+            new Money(5_000_000, "VND"),
+            300,
+            Now).Value;
+
+        var start = Now.AddDays(30);
+        var end = start.AddDays(2);
+        var quoteResult = plan.CalculateQuote(DateTimeRange.Create(start, end).Value);
+
+        quoteResult.IsSuccess.Should().BeTrue();
+        quoteResult.Value.Total.Amount.Should().BeGreaterThan(0);
+
+        var refundPercentage = CancellationPolicy.Standard.GetRefundPercentage(TimeSpan.FromDays(30));
+
+        refundPercentage.Should().Be(100m);
+    }
 }

@@ -318,4 +318,120 @@ public class BookingsModuleTests
         denied.Error.Code.Should().Be("booking.not_participant");
         denied.Error.Type.Should().Be(ErrorType.Forbidden);
     }
+
+    [Fact]
+    public void Request_And_Approve_ShouldEnforce30DayAdvanceHorizonAndCapPaymentDeadline()
+    {
+        var maxBoundaryStart = Now.AddDays(30);
+        var maxBoundaryBooking = RequestDefaultBooking(
+            period: new DateTimeRange(maxBoundaryStart, maxBoundaryStart.AddDays(2)));
+        maxBoundaryBooking.IsSuccess.Should().BeTrue();
+
+        var tooFarStart = Now.AddDays(30).AddMinutes(1);
+        var tooFarBooking = RequestDefaultBooking(
+            period: new DateTimeRange(tooFarStart, tooFarStart.AddDays(2)));
+        tooFarBooking.IsFailure.Should().BeTrue();
+        tooFarBooking.Error.Code.Should().Be("booking.too_far_in_advance");
+
+        // Approve when start time has already passed -> Conflict
+        var startedBooking = RequestDefaultBooking(
+            period: new DateTimeRange(Now.AddMinutes(30), Now.AddDays(1))).Value;
+        var lateApprove = startedBooking.Approve(OwnerId, Now.AddMinutes(30));
+        lateApprove.IsFailure.Should().BeTrue();
+        lateApprove.Error.Code.Should().Be("booking.already_started");
+        lateApprove.Error.Type.Should().Be(ErrorType.Conflict);
+
+        // Approve within 2h of StartTime -> PaymentDeadline capped at StartTime
+        var nearStart = Now.AddHours(1);
+        var nearBooking = RequestDefaultBooking(
+            period: new DateTimeRange(nearStart, nearStart.AddDays(1))).Value;
+        var nearApprove = nearBooking.Approve(OwnerId, Now);
+        nearApprove.IsSuccess.Should().BeTrue();
+        nearBooking.PaymentDeadline.Should().Be(nearStart);
+    }
+
+    [Fact]
+    public void StartTrip_ShouldEnforcePickupEarlyGraceWindowAndEndTimeBoundary()
+    {
+        var booking = RequestDefaultBooking().Value; // StartTime = Now + 2d, EndTime = Now + 5d
+        booking.Approve(OwnerId, Now);
+        booking.MarkPaid(Guid.NewGuid(), Now);
+
+        var tooEarly = booking.StartTrip(StartTime.AddHours(-2).AddMinutes(-1));
+        tooEarly.IsFailure.Should().BeTrue();
+        tooEarly.Error.Code.Should().Be("booking.pickup_too_early");
+        tooEarly.Error.Type.Should().Be(ErrorType.Conflict);
+
+        var expired = booking.StartTrip(EndTime);
+        expired.IsFailure.Should().BeTrue();
+        expired.Error.Code.Should().Be("booking.window_expired");
+        expired.Error.Type.Should().Be(ErrorType.Conflict);
+
+        var withinGrace = booking.StartTrip(StartTime.AddHours(-2));
+        withinGrace.IsSuccess.Should().BeTrue();
+        booking.Status.Should().Be(BookingStatus.InProgress);
+    }
+
+    [Fact]
+    public void OwnerCancel_OnConfirmedOrPaid_ShouldRefund100PercentWithZeroPenalty()
+    {
+        // Confirmed -> 0 penalty, 0 refund
+        var confirmedBooking = RequestDefaultBooking().Value;
+        confirmedBooking.Approve(OwnerId, Now);
+        var confirmedCancel = confirmedBooking.OwnerCancel(OwnerId, "Vehicle damaged prior to pickup", Now.AddMinutes(10));
+        confirmedCancel.IsSuccess.Should().BeTrue();
+        confirmedBooking.Status.Should().Be(BookingStatus.Cancelled);
+        confirmedCancel.Value.TotalPaid.Amount.Should().Be(0);
+        confirmedCancel.Value.PenaltyAmount.Amount.Should().Be(0);
+        confirmedCancel.Value.RefundableAmount.Amount.Should().Be(0);
+        confirmedBooking.StatusHistory.Last().Reason.Should().Be("Cancelled by owner: Vehicle damaged prior to pickup");
+
+        // Paid -> 0 penalty, 100% refund of rent + cleaning fee + deposit
+        var paidBooking = RequestDefaultBooking(
+            quoteTotal: Money.Of(2_100_000),
+            cleaningFee: Money.Of(100_000),
+            depositAmount: Money.Of(5_000_000)).Value;
+        paidBooking.Approve(OwnerId, Now);
+        paidBooking.MarkPaid(Guid.NewGuid(), Now.AddMinutes(5));
+
+        var paidCancel = paidBooking.OwnerCancel(OwnerId, "Emergency maintenance", Now.AddMinutes(15));
+        paidCancel.IsSuccess.Should().BeTrue();
+        paidBooking.Status.Should().Be(BookingStatus.Cancelled);
+        paidCancel.Value.TotalPaid.Amount.Should().Be(7_100_000);
+        paidCancel.Value.PenaltyAmount.Amount.Should().Be(0);
+        paidCancel.Value.RefundableAmount.Amount.Should().Be(7_100_000);
+        paidBooking.StatusHistory.Last().Reason.Should().Be("Cancelled by owner: Emergency maintenance");
+    }
+
+    [Fact]
+    public void OwnerCancel_WhenUnauthorizedBlankReasonOrInvalidState_ShouldFail()
+    {
+        var pending = RequestDefaultBooking().Value;
+
+        var blankReason = pending.OwnerCancel(OwnerId, "   ", Now);
+        blankReason.IsFailure.Should().BeTrue();
+        blankReason.Error.Code.Should().Be("booking.reason_required");
+
+        var notOwner = pending.OwnerCancel(Guid.NewGuid(), "Reason", Now);
+        notOwner.IsFailure.Should().BeTrue();
+        notOwner.Error.Code.Should().Be("booking.not_owner");
+        notOwner.Error.Type.Should().Be(ErrorType.Forbidden);
+
+        var onPending = pending.OwnerCancel(OwnerId, "Cannot accept", Now);
+        onPending.IsFailure.Should().BeTrue();
+        onPending.Error.Code.Should().Be("booking.invalid_state");
+
+        var inProgress = RequestDefaultBooking().Value;
+        inProgress.Approve(OwnerId, Now);
+        inProgress.MarkPaid(Guid.NewGuid(), Now);
+        inProgress.StartTrip(StartTime);
+        var onInProgress = inProgress.OwnerCancel(OwnerId, "Mid-trip", StartTime.AddHours(1));
+        onInProgress.IsFailure.Should().BeTrue();
+        onInProgress.Error.Code.Should().Be("booking.trip_in_progress");
+
+        inProgress.CompleteTrip(EndTime);
+        var onCompleted = inProgress.OwnerCancel(OwnerId, "After trip", EndTime.AddHours(1));
+        onCompleted.IsFailure.Should().BeTrue();
+        onCompleted.Error.Code.Should().Be("booking.terminal_state");
+    }
 }

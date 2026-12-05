@@ -271,7 +271,57 @@ internal sealed class BookingApiService : IBookingApi
                 booking.CustomerId,
                 outcome.PenaltyAmount,
                 outcome.RefundableAmount,
-                outcome.EffectiveReason),
+                outcome.EffectiveReason,
+                cancelledBy: "Customer",
+                ownerId: booking.OwnerId),
+            ct);
+
+        return new BookingCancellationResultDto(
+            booking.Id.Value,
+            booking.Status.ToString(),
+            outcome.TotalPaid.Amount,
+            outcome.PenaltyAmount.Amount,
+            outcome.RefundableAmount.Amount,
+            outcome.EffectiveReason,
+            now);
+    }
+
+    public async Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(
+        Guid bookingId,
+        Guid ownerId,
+        string reason,
+        CancellationToken ct = default)
+    {
+        var bookingResult = await GetBookingOrFailAsync(bookingId, readOnly: false, ct);
+        if (bookingResult.IsFailure)
+            return bookingResult.Error;
+
+        var booking = bookingResult.Value;
+        var now = _clock.GetUtcNow();
+
+        var cancelResult = booking.OwnerCancel(ownerId, reason, now);
+        if (cancelResult.IsFailure)
+            return cancelResult.Error;
+
+        var outcome = cancelResult.Value;
+
+        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        if (saveResult.IsFailure)
+            return saveResult.Error;
+
+        await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
+
+        await _eventOutbox.PublishAsync(
+            new BookingCancelled(
+                Guid.CreateVersion7(),
+                now,
+                booking.Id.Value,
+                booking.CustomerId,
+                outcome.PenaltyAmount,
+                outcome.RefundableAmount,
+                outcome.EffectiveReason,
+                cancelledBy: "Owner",
+                ownerId: booking.OwnerId),
             ct);
 
         return new BookingCancellationResultDto(
@@ -318,7 +368,9 @@ internal sealed class BookingApiService : IBookingApi
                 booking.CustomerId,
                 outcome.PenaltyAmount,
                 outcome.RefundableAmount,
-                outcome.EffectiveReason),
+                outcome.EffectiveReason,
+                cancelledBy: "Admin",
+                ownerId: booking.OwnerId),
             ct);
 
         return await MapToDetailDtoAsync(booking, null, ct);

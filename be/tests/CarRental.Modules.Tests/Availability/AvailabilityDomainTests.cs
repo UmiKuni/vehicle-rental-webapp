@@ -215,4 +215,46 @@ public class AvailabilityDomainTests
         overlaps(booked).Should().BeFalse();      // [5, 7) adjacent to [2, 5) -> no overlap
         overlaps(blocked).Should().BeFalse();     // [7, 9) disjoint from [2, 5)
     }
+
+    [Fact]
+    public void PlaceHold_And_ConfirmHold_ShouldLock30DayAdvanceAndFullWeekAgainstOverlaps()
+    {
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
+
+        // EXT-01: 30-day advance hold confirmed -> Booked with no expiry
+        var advanceBookingId = Guid.NewGuid();
+        var advanceRange = DateTimeRange.Create(Now.AddDays(30), Now.AddDays(32)).Value;
+        calendar.PlaceHold(advanceBookingId, advanceRange, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+        calendar.ConfirmHold(advanceBookingId, Now.AddHours(1)).IsSuccess.Should().BeTrue();
+
+        var advanceEntry = calendar.Entries.Single(e => e.BookingId == advanceBookingId);
+        advanceEntry.Type.Should().Be(CalendarEntryType.Booked);
+        advanceEntry.ExpiresAt.Should().BeNull();
+
+        // EXT-02: Monday-to-next-Monday booking locks the entire 7-day window
+        var weekBookingId = Guid.NewGuid();
+        var monday = Now.AddDays(3);
+        var nextMonday = monday.AddDays(7);
+        var weekRange = DateTimeRange.Create(monday, nextMonday).Value;
+        calendar.PlaceHold(weekBookingId, weekRange, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+
+        var midWeekHold = calendar.PlaceHold(
+            Guid.NewGuid(),
+            DateTimeRange.Create(monday.AddDays(2), monday.AddDays(4)).Value,
+            TimeSpan.FromHours(12),
+            Now);
+        midWeekHold.IsFailure.Should().BeTrue();
+        midWeekHold.Error.Code.Should().Be("availability.slot_unavailable");
+
+        var midWeekBlock = calendar.Block(
+            CalendarEntryType.Maintenance,
+            DateTimeRange.Create(monday.AddDays(5), nextMonday.AddDays(1)).Value,
+            Now);
+        midWeekBlock.IsFailure.Should().BeTrue();
+        midWeekBlock.Error.Code.Should().Be("availability.slot_unavailable");
+
+        // Adjacent slot starting at nextMonday is available
+        var afterWeek = DateTimeRange.Create(nextMonday, nextMonday.AddDays(2)).Value;
+        calendar.IsAvailable(afterWeek, Now).Should().BeTrue();
+    }
 }
