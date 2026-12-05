@@ -113,6 +113,16 @@ services:
     networks:
       - carrental-network
 
+  # Local SMTP sink and web inbox for development emails
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks:
+      - carrental-network
+
 volumes:
   postgres_data:
     name: carrental_postgres_data
