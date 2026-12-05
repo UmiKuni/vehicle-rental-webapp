@@ -9,16 +9,22 @@ namespace CarRental.Modules.Users.Entities;
 public class User : AggregateRoot<UserId>
 {
     private readonly List<IdentityDocument> _identityDocuments = new();
+    private readonly List<ExternalLogin> _externalLogins = new();
 
     public string Email { get; private set; } = string.Empty;
-    public string Phone { get; private set; } = string.Empty;
-    public string PasswordHash { get; private set; } = string.Empty;
+    public string? Phone { get; private set; }
+    public string? PasswordHash { get; private set; }
+    public bool EmailVerified { get; private set; }
+    public DateTimeOffset? EmailVerifiedAt { get; private set; }
     public UserRole Role { get; private set; }
     public UserStatus Status { get; private set; }
+
+    public bool HasPassword => !string.IsNullOrWhiteSpace(PasswordHash);
 
     public CustomerProfile? CustomerProfile { get; private set; }
     public OwnerProfile? OwnerProfile { get; private set; }
     public IReadOnlyCollection<IdentityDocument> IdentityDocuments => _identityDocuments.AsReadOnly();
+    public IReadOnlyCollection<ExternalLogin> ExternalLogins => _externalLogins.AsReadOnly();
 
     public bool IsIdVerified => _identityDocuments.Any(
         d => d.Type == DocumentType.CCCD && d.VerificationStatus == DocumentVerificationStatus.Verified);
@@ -30,12 +36,14 @@ public class User : AggregateRoot<UserId>
 
     private User() { }
 
-    private User(UserId id, string email, string phone, string passwordHash)
+    private User(UserId id, string email, string? phone, string? passwordHash, bool emailVerified = false, DateTimeOffset? emailVerifiedAt = null)
     {
         Id = id;
         Email = email.Trim().ToLowerInvariant();
-        Phone = phone.Trim();
-        PasswordHash = passwordHash;
+        Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        PasswordHash = string.IsNullOrWhiteSpace(passwordHash) ? null : passwordHash;
+        EmailVerified = emailVerified;
+        EmailVerifiedAt = emailVerifiedAt;
         Role = UserRole.Customer;
         Status = UserStatus.Active;
     }
@@ -54,6 +62,31 @@ public class User : AggregateRoot<UserId>
         return Result.Success(new User(UserId.New(), email, phone, passwordHash));
     }
 
+    public static Result<User> RegisterExternal(
+        string email,
+        string? fullName,
+        bool emailVerified,
+        DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return Result.Failure<User>(UsersErrors.InvalidEmail);
+
+        var user = new User(
+            UserId.New(),
+            email,
+            phone: null,
+            passwordHash: null,
+            emailVerified: emailVerified,
+            emailVerifiedAt: emailVerified ? now : null);
+
+        if (!string.IsNullOrWhiteSpace(fullName))
+        {
+            user.CustomerProfile = new CustomerProfile(user.Id, fullName.Trim(), string.Empty);
+        }
+
+        return Result.Success(user);
+    }
+
     public static Result<User> RegisterAdmin(string email, string phone, string passwordHash)
     {
         var result = Register(email, phone, passwordHash);
@@ -62,6 +95,63 @@ public class User : AggregateRoot<UserId>
 
         result.Value.Role = UserRole.Admin;
         return result;
+    }
+
+    public Result MarkEmailVerified(DateTimeOffset verifiedAt)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure(UsersErrors.BannedAccount);
+
+        if (!EmailVerified)
+        {
+            EmailVerified = true;
+            EmailVerifiedAt = verifiedAt;
+        }
+
+        return Result.Success();
+    }
+
+    public Result SetPassword(string passwordHash)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure(UsersErrors.BannedAccount);
+
+        if (string.IsNullOrWhiteSpace(passwordHash))
+            return Result.Failure(UsersErrors.InvalidPassword);
+
+        PasswordHash = passwordHash;
+        return Result.Success();
+    }
+
+    public Result<ExternalLogin> LinkExternalLogin(string provider, string providerUserId, string? email, DateTimeOffset now)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure<ExternalLogin>(UsersErrors.BannedAccount);
+
+        var normalizedProvider = provider.Trim().ToLowerInvariant();
+        if (_externalLogins.Any(x => x.Provider == normalizedProvider))
+            return Result.Failure<ExternalLogin>(UsersErrors.ExternalLoginAlreadyLinked);
+
+        var login = new ExternalLogin(Guid.CreateVersion7(), Id, normalizedProvider, providerUserId, email, now);
+        _externalLogins.Add(login);
+        return Result.Success(login);
+    }
+
+    public Result UnlinkExternalLogin(string provider)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure(UsersErrors.BannedAccount);
+
+        var normalizedProvider = provider.Trim().ToLowerInvariant();
+        var existing = _externalLogins.FirstOrDefault(x => x.Provider == normalizedProvider);
+        if (existing is null)
+            return Result.Failure(UsersErrors.ExternalLoginNotFound);
+
+        if (!HasPassword && _externalLogins.Count <= 1)
+            return Result.Failure(UsersErrors.CannotUnlinkLastLoginMethod);
+
+        _externalLogins.Remove(existing);
+        return Result.Success();
     }
 
     public Result UpdateProfile(string fullName, string address)

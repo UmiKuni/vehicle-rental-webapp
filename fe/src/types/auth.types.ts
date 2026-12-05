@@ -29,6 +29,8 @@ export interface CurrentUserResponse {
   isIdVerified: boolean
   isDriverLicenseVerified: boolean
   isVerified: boolean
+  emailVerified: boolean
+  hasPassword: boolean
 }
 
 export interface AuthUser {
