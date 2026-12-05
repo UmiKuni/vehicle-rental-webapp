@@ -63,6 +63,12 @@ internal static class BookingsErrors
 
     public static Error BookingWindowExpired => Error.Conflict("booking.window_expired", "Cannot start a trip after the booking end time has passed.");
 
+    public static Error InvalidRentalPurpose => Error.Validation("booking.invalid_rental_purpose", "Rental purpose must be one of: Personal, Business, FamilyTrip, AirportTransfer, Event, Other.");
+
+    public static Error PurposeNoteRequired => Error.Validation("booking.purpose_note_required", "Purpose note is required when rental purpose is 'Other'.");
+
+    public static Error PurposeNoteTooLong => Error.Validation("booking.purpose_note_too_long", "Purpose note cannot exceed 500 characters.");
+
     public static Error CustomerNotEligible(string reason) =>
         Error.Validation(
             "booking.customer_not_eligible",

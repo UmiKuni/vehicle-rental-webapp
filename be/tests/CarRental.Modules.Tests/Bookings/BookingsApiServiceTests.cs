@@ -632,6 +632,58 @@ public class BookingsApiServiceTests
         var badAdminCancel = adminCancelValidator.Validate(new AdminCancelBookingRequest("  ", "Owner"));
         badAdminCancel.IsValid.Should().BeFalse();
         badAdminCancel.Errors.Should().Contain(e => e.ErrorCode == "booking.reason_required");
+
+        var badPurpose = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Racing"));
+        badPurpose.IsValid.Should().BeFalse();
+        badPurpose.Errors.Should().Contain(e => e.ErrorCode == "booking.invalid_rental_purpose");
+
+        var otherWithoutNote = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "   "));
+        otherWithoutNote.IsValid.Should().BeFalse();
+        otherWithoutNote.Errors.Should().Contain(e => e.ErrorCode == "booking.purpose_note_required");
+
+        var tooLongNote = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Business", PurposeNote: new string('x', Booking.MaxPurposeNoteLength + 1)));
+        tooLongNote.IsValid.Should().BeFalse();
+        tooLongNote.Errors.Should().Contain(e => e.ErrorCode == "booking.purpose_note_too_long");
+
+        createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "Company retreat"))
+            .IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithPurpose_ShouldPersistAndProjectAcrossDtos()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var invalidPurpose = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Unknown"));
+        invalidPurpose.IsFailure.Should().BeTrue();
+        invalidPurpose.Error.Code.Should().Be("booking.invalid_rental_purpose");
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "  Airport pickup for VIP  "));
+        created.IsSuccess.Should().BeTrue();
+        created.Value.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        created.Value.PurposeNote.Should().Be("Airport pickup for VIP");
+
+        var summaries = await harness.Service.GetMyBookingsAsync(customerId);
+        summaries.IsSuccess.Should().BeTrue();
+        summaries.Value.Items.Should().ContainSingle(s =>
+            s.Id == created.Value.Id
+            && s.Purpose == nameof(RentalPurpose.Other)
+            && s.PurposeNote == "Airport pickup for VIP");
+
+        var rentalDetails = await harness.Service.GetRentalDetailsAsync(created.Value.Id);
+        rentalDetails.IsSuccess.Should().BeTrue();
+        rentalDetails.Value.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        rentalDetails.Value.PurposeNote.Should().Be("Airport pickup for VIP");
     }
 
     private static (

@@ -259,7 +259,9 @@ public static class DevelopmentDataSeeder
             Money.Of(2_000_000),
             policyTiers,
             now,
-            BookingId.From(SeedBookingId));
+            BookingId.From(SeedBookingId),
+            purpose: RentalPurpose.FamilyTrip,
+            purposeNote: "Seed weekend family trip");
         if (result.IsFailure)
             throw new InvalidOperationException($"Could not create seed booking: {result.Error.Message}");
 

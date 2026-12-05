@@ -1,4 +1,5 @@
 using CarRental.Modules.Bookings.Contracts.Dtos;
+using CarRental.Modules.Bookings.Contracts.Enums;
 using CarRental.Modules.Bookings.Entities;
 using CarRental.Modules.Bookings.Errors;
 using FluentValidation;
@@ -32,6 +33,23 @@ internal sealed class CreateBookingRequestValidator : AbstractValidator<CreateBo
             .Must(loc => !string.IsNullOrWhiteSpace(loc))
             .WithErrorCode(BookingsErrors.InvalidLocation.Code)
             .WithMessage(BookingsErrors.InvalidLocation.Message);
+
+        RuleFor(x => x.Purpose)
+            .Must(p => Booking.TryParseRentalPurpose(p, out _))
+            .WithErrorCode(BookingsErrors.InvalidRentalPurpose.Code)
+            .WithMessage(BookingsErrors.InvalidRentalPurpose.Message);
+
+        RuleFor(x => x.PurposeNote)
+            .Must(n => !string.IsNullOrWhiteSpace(n))
+            .When(x => Booking.TryParseRentalPurpose(x.Purpose, out var parsed) && parsed == RentalPurpose.Other)
+            .WithErrorCode(BookingsErrors.PurposeNoteRequired.Code)
+            .WithMessage(BookingsErrors.PurposeNoteRequired.Message);
+
+        RuleFor(x => x.PurposeNote)
+            .Must(n => n!.Trim().Length <= Booking.MaxPurposeNoteLength)
+            .When(x => !string.IsNullOrWhiteSpace(x.PurposeNote))
+            .WithErrorCode(BookingsErrors.PurposeNoteTooLong.Code)
+            .WithMessage(BookingsErrors.PurposeNoteTooLong.Message);
     }
 }
 

@@ -434,4 +434,96 @@ public class BookingsModuleTests
         onCompleted.IsFailure.Should().BeTrue();
         onCompleted.Error.Code.Should().Be("booking.terminal_state");
     }
+
+    [Fact]
+    public void Request_WithRentalPurpose_ShouldValidateEnumOtherNoteAndLength()
+    {
+        var businessResult = Booking.Request(
+            CustomerId,
+            OwnerId,
+            VehicleId,
+            ValidPeriod,
+            "123 Nguyen Hue, D1, HCMC",
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            StandardPolicyTiers,
+            Now,
+            purpose: RentalPurpose.Business,
+            purposeNote: "  Client visit in Binh Duong  ");
+        businessResult.IsSuccess.Should().BeTrue();
+        businessResult.Value.Purpose.Should().Be(RentalPurpose.Business);
+        businessResult.Value.PurposeNote.Should().Be("Client visit in Binh Duong");
+
+        var otherWithNote = Booking.Request(
+            CustomerId,
+            OwnerId,
+            VehicleId,
+            ValidPeriod,
+            "123 Nguyen Hue, D1, HCMC",
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            StandardPolicyTiers,
+            Now,
+            purpose: RentalPurpose.Other,
+            purposeNote: "Wedding photoshoot");
+        otherWithNote.IsSuccess.Should().BeTrue();
+        otherWithNote.Value.Purpose.Should().Be(RentalPurpose.Other);
+        otherWithNote.Value.PurposeNote.Should().Be("Wedding photoshoot");
+
+        var invalidEnum = Booking.Request(
+            CustomerId,
+            OwnerId,
+            VehicleId,
+            ValidPeriod,
+            "123 Nguyen Hue, D1, HCMC",
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            StandardPolicyTiers,
+            Now,
+            purpose: (RentalPurpose)999);
+        invalidEnum.IsFailure.Should().BeTrue();
+        invalidEnum.Error.Code.Should().Be("booking.invalid_rental_purpose");
+
+        var otherMissingNote = Booking.Request(
+            CustomerId,
+            OwnerId,
+            VehicleId,
+            ValidPeriod,
+            "123 Nguyen Hue, D1, HCMC",
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            StandardPolicyTiers,
+            Now,
+            purpose: RentalPurpose.Other,
+            purposeNote: "   ");
+        otherMissingNote.IsFailure.Should().BeTrue();
+        otherMissingNote.Error.Code.Should().Be("booking.purpose_note_required");
+
+        var tooLongNote = Booking.Request(
+            CustomerId,
+            OwnerId,
+            VehicleId,
+            ValidPeriod,
+            "123 Nguyen Hue, D1, HCMC",
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            StandardPolicyTiers,
+            Now,
+            purpose: RentalPurpose.Personal,
+            purposeNote: new string('a', Booking.MaxPurposeNoteLength + 1));
+        tooLongNote.IsFailure.Should().BeTrue();
+        tooLongNote.Error.Code.Should().Be("booking.purpose_note_too_long");
+
+        Booking.TryParseRentalPurpose(null, out var defaulted).Should().BeTrue();
+        defaulted.Should().Be(RentalPurpose.Personal);
+        Booking.TryParseRentalPurpose("familytrip", out var parsed).Should().BeTrue();
+        parsed.Should().Be(RentalPurpose.FamilyTrip);
+        Booking.TryParseRentalPurpose("2", out _).Should().BeFalse();
+        Booking.TryParseRentalPurpose("Racing", out _).Should().BeFalse();
+    }
 }

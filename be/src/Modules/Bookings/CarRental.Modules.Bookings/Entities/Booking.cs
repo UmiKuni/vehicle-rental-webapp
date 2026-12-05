@@ -12,6 +12,7 @@ internal class Booking : AggregateRoot<BookingId>
     public static readonly TimeSpan PaymentWindowDuration = TimeSpan.FromHours(2);
     public static readonly TimeSpan MaxAdvanceBookingHorizon = TimeSpan.FromDays(30);
     public static readonly TimeSpan PickupEarlyGraceWindow = TimeSpan.FromHours(2);
+    public const int MaxPurposeNoteLength = 500;
     public static readonly IReadOnlyList<string> AllowedPenaltyParties = ["Customer", "Owner", "None"];
 
     private readonly List<BookingLineItem> _lineItems = new();
@@ -24,6 +25,8 @@ internal class Booking : AggregateRoot<BookingId>
     public DateTimeOffset StartTime { get; private set; }
     public DateTimeOffset EndTime { get; private set; }
     public string PickupLocation { get; private set; } = string.Empty;
+    public RentalPurpose Purpose { get; private set; }
+    public string? PurposeNote { get; private set; }
     public DateTimeOffset? PaymentDeadline { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -42,6 +45,8 @@ internal class Booking : AggregateRoot<BookingId>
         Guid vehicleId,
         DateTimeRange period,
         string pickupLocation,
+        RentalPurpose purpose,
+        string? purposeNote,
         IEnumerable<BookingLineItem> lineItems,
         CancellationPolicySnapshot policy,
         DateTimeOffset now)
@@ -54,12 +59,32 @@ internal class Booking : AggregateRoot<BookingId>
         StartTime = period.Start;
         EndTime = period.End;
         PickupLocation = pickupLocation.Trim();
+        Purpose = purpose;
+        PurposeNote = purposeNote;
         CreatedAt = now;
         UpdatedAt = now;
         PolicySnapshot = policy;
 
         _lineItems.AddRange(lineItems);
         _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), id, BookingStatus.Pending, now, "Booking requested"));
+    }
+
+    public static bool TryParseRentalPurpose(string? value, out RentalPurpose parsed)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            parsed = RentalPurpose.Personal;
+            return true;
+        }
+
+        var trimmed = value.Trim();
+        if (int.TryParse(trimmed, out _))
+        {
+            parsed = default;
+            return false;
+        }
+
+        return Enum.TryParse(trimmed, ignoreCase: true, out parsed) && Enum.IsDefined(parsed);
     }
 
     public static bool IsValidPenaltyParty(string? penaltyParty)
@@ -93,7 +118,9 @@ internal class Booking : AggregateRoot<BookingId>
         Money depositAmount,
         IEnumerable<CancellationRefundTierInput>? policyTiers,
         DateTimeOffset now,
-        BookingId? bookingId = null)
+        BookingId? bookingId = null,
+        RentalPurpose purpose = RentalPurpose.Personal,
+        string? purposeNote = null)
     {
         var inputValidation = ValidateCreateInput(customerId, vehicleId);
         if (inputValidation.IsFailure)
@@ -119,6 +146,16 @@ internal class Booking : AggregateRoot<BookingId>
 
         if (string.IsNullOrWhiteSpace(pickupLocation))
             return BookingsErrors.InvalidLocation;
+
+        if (!Enum.IsDefined(purpose))
+            return BookingsErrors.InvalidRentalPurpose;
+
+        var normalizedNote = string.IsNullOrWhiteSpace(purposeNote) ? null : purposeNote.Trim();
+        if (purpose == RentalPurpose.Other && normalizedNote is null)
+            return BookingsErrors.PurposeNoteRequired;
+
+        if (normalizedNote is not null && normalizedNote.Length > MaxPurposeNoteLength)
+            return BookingsErrors.PurposeNoteTooLong;
 
         if (quoteTotal is null || quoteTotal.Amount <= 0)
             return BookingsErrors.MissingRentItem;
@@ -161,6 +198,8 @@ internal class Booking : AggregateRoot<BookingId>
             vehicleId,
             period,
             pickupLocation,
+            purpose,
+            normalizedNote,
             lineItems,
             policy,
             now);

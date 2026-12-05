@@ -67,6 +67,9 @@ internal sealed class BookingApiService : IBookingApi
         if (inputValidation.IsFailure)
             return inputValidation.Error;
 
+        if (!Booking.TryParseRentalPurpose(request.Purpose, out var purpose))
+            return BookingsErrors.InvalidRentalPurpose;
+
         var periodResult = DateTimeRange.Create(request.StartTime, request.EndTime);
         if (periodResult.IsFailure)
             return BookingsErrors.InvalidDuration;
@@ -95,7 +98,9 @@ internal sealed class BookingApiService : IBookingApi
             cleaningFee,
             quote.DepositAmount,
             policyTiers,
-            now);
+            now,
+            purpose: purpose,
+            purposeNote: request.PurposeNote);
 
         if (bookingResult.IsFailure)
             return bookingResult.Error;
@@ -441,7 +446,9 @@ internal sealed class BookingApiService : IBookingApi
             booking.StartTime,
             booking.EndTime,
             totalRentAmount,
-            depositAmount);
+            depositAmount,
+            booking.Purpose.ToString(),
+            booking.PurposeNote);
     }
 
     public async Task<Result> StartTripAsync(
@@ -641,7 +648,9 @@ internal sealed class BookingApiService : IBookingApi
                 booking.EndTime,
                 booking.Status.ToString(),
                 totalRentAmount,
-                booking.CreatedAt));
+                booking.CreatedAt,
+                booking.Purpose.ToString(),
+                booking.PurposeNote));
         }
 
         return summaries;
@@ -702,7 +711,9 @@ internal sealed class BookingApiService : IBookingApi
             holdExpiresAt,
             booking.CreatedAt,
             lineItems,
-            histories);
+            histories,
+            booking.Purpose.ToString(),
+            booking.PurposeNote);
     }
 
     private static string FormatVehicleModel(VehicleSummaryDto? vehicle) =>

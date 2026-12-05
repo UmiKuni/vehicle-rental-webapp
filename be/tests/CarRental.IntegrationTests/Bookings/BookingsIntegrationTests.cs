@@ -316,4 +316,57 @@ public class BookingsIntegrationTests : IntegrationTestBase
         available.IsSuccess.Should().BeTrue();
         available.Value.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task CreateBooking_WithRentalPurpose_ShouldValidateAndPersistInDatabase()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_book_purpose@example.com",
+            "0901110088",
+            taxCode: "0102030588");
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_book_purpose@example.com",
+            "0901110089");
+
+        var vehicleId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "51A-700.88");
+        var start = DateTimeOffset.UtcNow.AddDays(4);
+        var end = DateTimeOffset.UtcNow.AddDays(6);
+
+        // 1. Invalid purpose -> 400
+        var invalidResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "InvalidPurpose"));
+        invalidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 2. Other without PurposeNote -> 400
+        var missingNoteResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: " "));
+        missingNoteResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 3. Valid Other with PurposeNote -> 201 and persisted across GET detail and list
+        var createResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: "Company team offsite"));
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await createResp.Content.ReadFromJsonAsync<BookingDetailDto>();
+        created.Should().NotBeNull();
+        created!.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        created.PurposeNote.Should().Be("Company team offsite");
+
+        var getByIdResp = await customerClient.GetAsync($"/api/bookings/{created.Id}");
+        getByIdResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fetched = await getByIdResp.Content.ReadFromJsonAsync<BookingDetailDto>();
+        fetched!.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        fetched.PurposeNote.Should().Be("Company team offsite");
+
+        var myResp = await customerClient.GetAsync("/api/bookings/me?page=1&pageSize=10");
+        myResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var myBookings = await myResp.Content.ReadFromJsonAsync<PagedResult<BookingSummaryDto>>();
+        myBookings!.Items.Should().ContainSingle(b =>
+            b.Id == created.Id
+            && b.Purpose == nameof(RentalPurpose.Other)
+            && b.PurposeNote == "Company team offsite");
+    }
 }
