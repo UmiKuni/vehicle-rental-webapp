@@ -362,6 +362,32 @@ public class BookingsApiServiceTests
     }
 
     [Fact]
+    public async Task CompleteTripAsync_WithNegativeOverKmFee_ShouldFailWithoutSavingOrPublishing()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        var bookingId = created.Value.Id;
+
+        (await harness.Service.ApproveAsync(bookingId, harness.OwnerId)).IsSuccess.Should().BeTrue();
+        (await harness.Service.MarkPaidAsync(bookingId, Guid.NewGuid(), Now.AddMinutes(15))).IsSuccess.Should().BeTrue();
+        (await harness.Service.StartTripAsync(bookingId, Now.AddDays(2))).IsSuccess.Should().BeTrue();
+
+        var completeResult = await harness.Service.CompleteTripAsync(bookingId, -50_000m, Now.AddDays(4));
+
+        completeResult.IsFailure.Should().BeTrue();
+        completeResult.Error.Code.Should().Be("booking.invalid_fee");
+        harness.Bookings[bookingId].Status.Should().Be(BookingStatus.InProgress);
+        harness.OutboxMock.Verify(
+            x => x.PublishAsync(It.IsAny<BookingCompleted>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task GetMyBookings_And_GetById_ShouldValidateFilterAndParticipantAccess()
     {
         var harness = CreateHarness();

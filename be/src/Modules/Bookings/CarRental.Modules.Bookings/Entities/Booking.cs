@@ -8,6 +8,10 @@ namespace CarRental.Modules.Bookings.Entities;
 
 internal class Booking : AggregateRoot<BookingId>
 {
+    public static readonly TimeSpan PendingHoldDuration = TimeSpan.FromHours(12);
+    public static readonly TimeSpan PaymentWindowDuration = TimeSpan.FromHours(2);
+    public static readonly IReadOnlyList<string> AllowedPenaltyParties = ["Customer", "Owner", "None"];
+
     private readonly List<BookingLineItem> _lineItems = new();
     private readonly List<BookingStatusHistory> _statusHistory = new();
 
@@ -56,25 +60,45 @@ internal class Booking : AggregateRoot<BookingId>
         _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), id, BookingStatus.Pending, now, "Booking requested"));
     }
 
+    public static bool IsValidPenaltyParty(string? penaltyParty)
+    {
+        if (string.IsNullOrWhiteSpace(penaltyParty))
+            return true;
+
+        var trimmed = penaltyParty.Trim();
+        return AllowedPenaltyParties.Any(p => string.Equals(p, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static Result ValidateCreateInput(Guid customerId, Guid vehicleId)
+    {
+        if (customerId == Guid.Empty)
+            return BookingsErrors.InvalidCustomer;
+
+        if (vehicleId == Guid.Empty)
+            return BookingsErrors.InvalidVehicle;
+
+        return Result.Success();
+    }
+
     public static Result<Booking> Request(
         Guid customerId,
         Guid ownerId,
         Guid vehicleId,
         DateTimeRange period,
         string pickupLocation,
-        IReadOnlyList<BookingLineItem> lineItems,
-        CancellationPolicySnapshot policy,
+        Money quoteTotal,
+        Money? cleaningFee,
+        Money depositAmount,
+        IEnumerable<CancellationRefundTierInput>? policyTiers,
         DateTimeOffset now,
         BookingId? bookingId = null)
     {
-        if (customerId == Guid.Empty)
-            return BookingsErrors.InvalidCustomer;
+        var inputValidation = ValidateCreateInput(customerId, vehicleId);
+        if (inputValidation.IsFailure)
+            return inputValidation.Error;
 
         if (ownerId == Guid.Empty)
             return BookingsErrors.InvalidOwner;
-
-        if (vehicleId == Guid.Empty)
-            return BookingsErrors.InvalidVehicle;
 
         if (customerId == ownerId)
             return BookingsErrors.CustomerIsOwner;
@@ -91,19 +115,40 @@ internal class Booking : AggregateRoot<BookingId>
         if (string.IsNullOrWhiteSpace(pickupLocation))
             return BookingsErrors.InvalidLocation;
 
-        if (lineItems == null || lineItems.Count == 0)
-            return BookingsErrors.MissingLineItems;
-
-        if (!lineItems.Any(l => l.Type == BookingLineItemType.Rent))
+        if (quoteTotal is null || quoteTotal.Amount <= 0)
             return BookingsErrors.MissingRentItem;
 
-        if (!lineItems.Any(l => l.Type == BookingLineItemType.Deposit))
+        if (depositAmount is null)
             return BookingsErrors.MissingDepositItem;
 
-        if (policy == null)
-            return BookingsErrors.MissingPolicy;
-
         var id = bookingId ?? BookingId.New();
+        var cleaningAmount = cleaningFee is not null && cleaningFee.Amount > 0 ? cleaningFee.Amount : 0L;
+        var rentAmount = Math.Max(0L, quoteTotal.Amount - cleaningAmount);
+
+        var lineItems = new List<BookingLineItem>
+        {
+            new(Guid.CreateVersion7(), id, BookingLineItemType.Rent, Money.Of(rentAmount, quoteTotal.Currency))
+        };
+
+        if (cleaningAmount > 0)
+        {
+            lineItems.Add(new BookingLineItem(
+                Guid.CreateVersion7(),
+                id,
+                BookingLineItemType.CleaningFee,
+                Money.Of(cleaningAmount, cleaningFee!.Currency)));
+        }
+
+        var normalizedDeposit = depositAmount.Amount > 0
+            ? depositAmount
+            : Money.Zero(depositAmount.Currency);
+        lineItems.Add(new BookingLineItem(
+            Guid.CreateVersion7(),
+            id,
+            BookingLineItemType.Deposit,
+            normalizedDeposit));
+
+        var policy = CancellationPolicySnapshot.CreateFromRefundTiers(id, policyTiers);
         return new Booking(
             id,
             customerId,
@@ -125,7 +170,7 @@ internal class Booking : AggregateRoot<BookingId>
             return BookingsErrors.InvalidState(nameof(BookingStatus.Pending), Status);
 
         Status = BookingStatus.Confirmed;
-        PaymentDeadline = now.AddHours(2);
+        PaymentDeadline = now.Add(PaymentWindowDuration);
         UpdatedAt = now;
 
         _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Confirmed, now, "Approved by owner"));
@@ -162,6 +207,43 @@ internal class Booking : AggregateRoot<BookingId>
         return Result.Success();
     }
 
+    public bool IsExpiredAt(DateTimeOffset now) => Status switch
+    {
+        BookingStatus.Pending => CreatedAt.Add(PendingHoldDuration) <= now,
+        BookingStatus.Confirmed => PaymentDeadline.HasValue && PaymentDeadline.Value <= now,
+        _ => false
+    };
+
+    public DateTimeOffset? GetHoldExpiresAt() => Status switch
+    {
+        BookingStatus.Pending => CreatedAt.Add(PendingHoldDuration),
+        BookingStatus.Confirmed => PaymentDeadline,
+        _ => null
+    };
+
+    public bool IsParticipant(Guid userId) =>
+        userId != Guid.Empty && (CustomerId == userId || OwnerId == userId);
+
+    public Result EnsureCanView(Guid actorId, bool isAdmin) =>
+        isAdmin || IsParticipant(actorId) ? Result.Success() : BookingsErrors.NotParticipant;
+
+    public Money GetTotalRentAmount() =>
+        _lineItems
+            .Where(l => l.Type != BookingLineItemType.Deposit)
+            .Aggregate(Money.Zero(), (acc, item) => acc.Add(item.Amount));
+
+    public Money GetDepositAmount() => SumLineItems(BookingLineItemType.Deposit);
+
+    public Money GetBaseRentAndFeesAmount() =>
+        SumLineItems(BookingLineItemType.Rent).Add(SumLineItems(BookingLineItemType.CleaningFee));
+
+    public Money GetPayableAmount() => GetBaseRentAndFeesAmount().Add(GetDepositAmount());
+
+    public Money GetTotalPaid() =>
+        Status is BookingStatus.Paid or BookingStatus.InProgress or BookingStatus.Completed
+            ? GetPayableAmount()
+            : Money.Zero();
+
     public Result<CancellationOutcome> Cancel(Guid actorId, string reason, DateTimeOffset now)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -176,18 +258,19 @@ internal class Booking : AggregateRoot<BookingId>
         if (Status == BookingStatus.InProgress)
             return BookingsErrors.TripInProgress;
 
+        var totalPaid = GetTotalPaid();
         var penalty = Money.Zero();
         var refundable = Money.Zero();
 
         if (Status == BookingStatus.Paid)
         {
-            var rentTotal = SumLineItems(BookingLineItemType.Rent);
-            var depositTotal = SumLineItems(BookingLineItemType.Deposit);
+            var rentAndFees = GetBaseRentAndFeesAmount();
+            var depositTotal = GetDepositAmount();
             var timeUntilStart = StartTime > now ? StartTime - now : TimeSpan.Zero;
 
             if (PolicySnapshot != null)
             {
-                var outcome = PolicySnapshot.Calculate(rentTotal, depositTotal, timeUntilStart);
+                var outcome = PolicySnapshot.Calculate(rentAndFees, depositTotal, timeUntilStart);
                 penalty = outcome.PenaltyAmount;
                 refundable = outcome.RefundableAmount;
             }
@@ -197,11 +280,12 @@ internal class Booking : AggregateRoot<BookingId>
             }
         }
 
+        var trimmedReason = reason.Trim();
         Status = BookingStatus.Cancelled;
         UpdatedAt = now;
 
-        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Cancelled, now, reason.Trim()));
-        return new CancellationOutcome(penalty, refundable);
+        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Cancelled, now, trimmedReason));
+        return new CancellationOutcome(totalPaid, penalty, refundable, trimmedReason);
     }
 
     public Result<CancellationOutcome> AdminCancel(
@@ -217,25 +301,20 @@ internal class Booking : AggregateRoot<BookingId>
             return BookingsErrors.ReasonRequired;
 
         var normalizedParty = penaltyParty?.Trim();
-        if (!string.IsNullOrWhiteSpace(normalizedParty)
-            && !string.Equals(normalizedParty, "Customer", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(normalizedParty, "Owner", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(normalizedParty, "None", StringComparison.OrdinalIgnoreCase))
-        {
+        if (!IsValidPenaltyParty(normalizedParty))
             return BookingsErrors.InvalidPenaltyParty;
-        }
 
         if (IsTerminalState(Status))
             return BookingsErrors.TerminalState(Status);
 
+        var totalPaid = GetTotalPaid();
         var penalty = Money.Zero();
         var refundable = Money.Zero();
 
         if (Status is BookingStatus.Paid or BookingStatus.InProgress)
         {
-            var rentAndFees = SumLineItems(BookingLineItemType.Rent)
-                .Add(SumLineItems(BookingLineItemType.CleaningFee));
-            var depositTotal = SumLineItems(BookingLineItemType.Deposit);
+            var rentAndFees = GetBaseRentAndFeesAmount();
+            var depositTotal = GetDepositAmount();
 
             if (string.Equals(normalizedParty, "Customer", StringComparison.OrdinalIgnoreCase))
             {
@@ -264,23 +343,37 @@ internal class Booking : AggregateRoot<BookingId>
             }
         }
 
+        var trimmedReason = reason.Trim();
+        var formattedReason = string.IsNullOrWhiteSpace(normalizedParty)
+            ? trimmedReason
+            : $"{trimmedReason} (PenaltyParty: {normalizedParty})";
+
         Status = BookingStatus.Cancelled;
         UpdatedAt = now;
 
-        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Cancelled, now, $"Admin cancel: {reason.Trim()}"));
-        return new CancellationOutcome(penalty, refundable);
+        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Cancelled, now, $"Admin cancel: {formattedReason}"));
+        return new CancellationOutcome(totalPaid, penalty, refundable, formattedReason);
     }
 
-    public Result Expire(string reason, DateTimeOffset now)
+    public Result<string> Expire(DateTimeOffset now, string? reason = null)
     {
         if (Status != BookingStatus.Pending && Status != BookingStatus.Confirmed)
             return BookingsErrors.InvalidState($"{nameof(BookingStatus.Pending)} or {nameof(BookingStatus.Confirmed)}", Status);
 
+        if (!IsExpiredAt(now))
+            return BookingsErrors.NotYetExpired;
+
+        var effectiveReason = string.IsNullOrWhiteSpace(reason)
+            ? Status == BookingStatus.Pending
+                ? "Booking request expired (12h owner approval timeout)"
+                : "Payment deadline expired (2h payment timeout)"
+            : reason.Trim();
+
         Status = BookingStatus.Expired;
         UpdatedAt = now;
 
-        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Expired, now, reason));
-        return Result.Success();
+        _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Expired, now, effectiveReason));
+        return effectiveReason;
     }
 
     public Result StartTrip(DateTimeOffset now)
@@ -295,15 +388,32 @@ internal class Booking : AggregateRoot<BookingId>
         return Result.Success();
     }
 
-    public Result CompleteTrip(DateTimeOffset now)
+    public Result CompleteTrip(DateTimeOffset now, decimal? overKmFee = null, string currency = Money.DefaultCurrency)
     {
         if (Status != BookingStatus.InProgress)
             return BookingsErrors.InvalidState(nameof(BookingStatus.InProgress), Status);
+
+        if (overKmFee is < 0m)
+            return BookingsErrors.InvalidFee;
 
         Status = BookingStatus.Completed;
         UpdatedAt = now;
 
         _statusHistory.Add(new BookingStatusHistory(Guid.CreateVersion7(), Id, BookingStatus.Completed, now, "Trip completed"));
+
+        if (overKmFee is > 0m)
+        {
+            var roundedFee = (long)Math.Round(overKmFee.Value, MidpointRounding.AwayFromZero);
+            if (roundedFee > 0)
+            {
+                _lineItems.Add(new BookingLineItem(
+                    Guid.CreateVersion7(),
+                    Id,
+                    BookingLineItemType.OverKmFee,
+                    Money.Of(roundedFee, currency)));
+            }
+        }
+
         return Result.Success();
     }
 

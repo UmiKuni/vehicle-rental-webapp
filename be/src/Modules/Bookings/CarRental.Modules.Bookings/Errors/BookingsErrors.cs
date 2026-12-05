@@ -53,6 +53,8 @@ internal static class BookingsErrors
 
     public static Error InvalidPenaltyParty => Error.Validation("booking.invalid_penalty_party", "Penalty party must be 'Customer', 'Owner', or 'None'.");
 
+    public static Error NotYetExpired => Error.Conflict("booking.not_yet_expired", "Booking has not reached its expiration deadline.");
+
     public static Error CustomerNotEligible(string reason) =>
         Error.Validation(
             "booking.customer_not_eligible",

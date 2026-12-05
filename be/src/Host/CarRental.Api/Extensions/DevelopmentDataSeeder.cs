@@ -241,14 +241,12 @@ public static class DevelopmentDataSeeder
 
         var now = clock.GetUtcNow();
         var period = new DateTimeRange(now.AddDays(2), now.AddDays(5));
-        var policy = new CancellationPolicySnapshot(
-            BookingId.From(SeedBookingId),
-            """{"freeCancellationHours":48,"penaltyPercent":50}""");
-        var lineItems = new List<BookingLineItem>
-        {
-            new(Guid.CreateVersion7(), BookingId.From(SeedBookingId), BookingLineItemType.Rent, Money.Of(1_950_000)),
-            new(Guid.CreateVersion7(), BookingId.From(SeedBookingId), BookingLineItemType.Deposit, Money.Of(2_000_000))
-        };
+        CancellationRefundTierInput[] policyTiers =
+        [
+            new(48, 100m),
+            new(24, 70m),
+            new(0, 0m)
+        ];
 
         var result = Booking.Request(
             customerId,
@@ -256,8 +254,10 @@ public static class DevelopmentDataSeeder
             vehicleId,
             period,
             "Seed pickup - District 1",
-            lineItems,
-            policy,
+            Money.Of(1_950_000),
+            null,
+            Money.Of(2_000_000),
+            policyTiers,
             now,
             BookingId.From(SeedBookingId));
         if (result.IsFailure)

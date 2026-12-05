@@ -1,4 +1,5 @@
 using CarRental.Modules.Bookings.Contracts.Dtos;
+using CarRental.Modules.Bookings.Entities;
 using CarRental.Modules.Bookings.Errors;
 using FluentValidation;
 
@@ -66,17 +67,9 @@ internal sealed class AdminCancelBookingRequestValidator : AbstractValidator<Adm
             .WithMessage(BookingsErrors.ReasonRequired.Message);
 
         RuleFor(x => x.PenaltyParty)
-            .Must(IsValidPenaltyParty)
+            .Must(Booking.IsValidPenaltyParty)
             .When(x => !string.IsNullOrWhiteSpace(x.PenaltyParty))
             .WithErrorCode(BookingsErrors.InvalidPenaltyParty.Code)
             .WithMessage(BookingsErrors.InvalidPenaltyParty.Message);
-    }
-
-    private static bool IsValidPenaltyParty(string? penaltyParty)
-    {
-        var trimmed = penaltyParty?.Trim();
-        return string.Equals(trimmed, "Customer", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "Owner", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "None", StringComparison.OrdinalIgnoreCase);
     }
 }
