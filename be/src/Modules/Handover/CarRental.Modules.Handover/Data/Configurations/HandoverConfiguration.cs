@@ -46,6 +46,8 @@ internal sealed class HandoverConfiguration : IEntityTypeConfiguration<HandoverE
         builder.Property(h => h.ConfirmedByOwnerAt)
             .HasColumnName("confirmed_by_owner_at");
 
+        builder.Ignore(h => h.ConfirmedAt);
+
         builder.Property(h => h.Version)
             .IsRowVersion()
             .HasColumnName("xmin");

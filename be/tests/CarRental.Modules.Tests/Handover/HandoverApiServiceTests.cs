@@ -239,6 +239,30 @@ public class HandoverApiServiceTests
     }
 
     [Fact]
+    public async Task UploadPhotoFileAsync_WhenHandoverConfirmed_ShouldReturnImmutableWithoutUploading()
+    {
+        var harness = CreateHarness();
+        var handover = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(handover.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, handover.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(handover.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(handover.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x99, 0xAA, 0xBB, 0xCC };
+        var expectedHash = Convert.ToHexStringLower(SHA256.HashData(imageBytes));
+        await using var stream = new MemoryStream(imageBytes);
+
+        var uploadAfterConfirm = await harness.Service.UploadPhotoFileAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoFileRequest("FrontLeft", stream, "after-confirm.jpg", "image/jpeg", Now));
+
+        uploadAfterConfirm.IsFailure.Should().BeTrue();
+        uploadAfterConfirm.Error.Code.Should().Be("handover.immutable");
+        harness.ImageStorage.Contains($"handover/{harness.BookingId:N}/{expectedHash}.jpg").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetByBookingAndById_ShouldEnforceParticipantOrAdmin()
     {
         var harness = CreateHarness();
