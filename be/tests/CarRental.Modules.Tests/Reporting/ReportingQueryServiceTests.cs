@@ -135,6 +135,35 @@ public class ReportingQueryServiceTests
     }
 
     [Fact]
+    public async Task GetDashboardStatsAsync_ShouldRoundMonthlyPlatformFeeConsistentlyWithTripCommission()
+    {
+        var harness = CreateHarness();
+
+        harness.UsersApiMock
+            .Setup(x => x.GetAllUsersAsync(1, 1, null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new PagedResult<AdminUserDto>([], 1, 1, 1)));
+        harness.FleetApiMock
+            .Setup(x => x.GetPublishedVehiclesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success<IReadOnlyList<VehicleSummaryDto>>([]));
+        harness.RepositoryMock
+            .Setup(x => x.GetDashboardMetricsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardProjectionMetrics(0, 0, 1));
+
+        var day = DailyBookingStats.Create(new DateOnly(2026, 11, 15));
+        day.ApplyPaymentSucceeded(2_555m, Now);
+
+        harness.RepositoryMock
+            .Setup(x => x.GetDailyStatsRangeAsync(It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([day]);
+
+        var result = await harness.Service.GetDashboardStatsAsync();
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TotalRevenueThisMonth.Should().Be(2_555m);
+        result.Value.TotalPlatformFeeCollected.Should().Be(256m);
+    }
+
+    [Fact]
     public async Task GetDailyStatsAsync_ShouldFillMissingDatesWithZerosAndUseDefaultSevenDayRange()
     {
         // 2026-11-15 20:00:00 UTC -> 2026-11-16 03:00:00 UTC+7

@@ -85,4 +85,12 @@ internal sealed class DailyBookingStats : Entity<DateOnly>
         TotalRevenue = Math.Max(0m, TotalRevenue - amount);
         return true;
     }
+
+    public static decimal CalculateMonthlyPlatformFee(decimal totalRevenue) =>
+        BookingReportProjection.CalculatePlatformCommission(totalRevenue);
+
+    public static decimal CalculateCancellationRatePercent(int totalCancelled, int totalBookings) =>
+        totalBookings <= 0
+            ? 0m
+            : Math.Round(Math.Max(0, totalCancelled) * 100m / totalBookings, 2);
 }
