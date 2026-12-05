@@ -256,4 +256,37 @@ public class PaymentsEventHandlerTests
         dueDeposit.SettledAt.Should().Be(currentTime);
         dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task DepositAutoReleaseService_ShouldSkipDepositsWhoseWindowHasNotElapsed()
+    {
+        var currentTime = Now.AddHours(10);
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(currentTime);
+
+        var notDueDeposit = Deposit.Hold(Guid.NewGuid(), Money.Of(5_000_000), Now).Value;
+        notDueDeposit.ScheduleAutoReleaseAfterReturn(Now).IsSuccess.Should().BeTrue();
+
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetDueDepositsForReleaseAsync(currentTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([notDueDeposit]);
+
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+
+        var services = new ServiceCollection();
+        services.AddScoped<IPaymentsRepository>(_ => repoMock.Object);
+        services.AddScoped<PaymentsDbContext>(_ => dbContextMock.Object);
+        using var provider = services.BuildServiceProvider();
+
+        var backgroundService = new DepositAutoReleaseService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            clockMock.Object,
+            NullLogger<DepositAutoReleaseService>.Instance);
+
+        var releasedCount = await backgroundService.ReleaseDueDepositsOnceAsync(CancellationToken.None);
+
+        releasedCount.Should().Be(0);
+        notDueDeposit.Status.Should().Be(DepositStatus.Held);
+        dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

@@ -218,4 +218,77 @@ public class PaymentsModuleTests
         markSuccess.Error.Code.Should().Be("payment.invalid_state");
         markSuccess.Error.Type.Should().Be(ErrorType.Conflict);
     }
+
+    [Fact]
+    public void Payment_CreateFromBreakdown_EnsureMatchesAmount_AndCancellationRefund_ShouldEnforceDomainRules()
+    {
+        var paymentResult = Payment.CreateFromBreakdown(BookingId, Money.Of(2_500_000), Money.Of(5_000_000), Now);
+        paymentResult.IsSuccess.Should().BeTrue();
+
+        var payment = paymentResult.Value;
+        payment.Amount.Amount.Should().Be(7_500_000);
+        payment.HasDeposit.Should().BeTrue();
+        payment.CanBeRefunded.Should().BeFalse();
+
+        payment.EnsureMatchesAmount(7_500_000m).IsSuccess.Should().BeTrue();
+        var mismatch = payment.EnsureMatchesAmount(7_000_000m);
+        mismatch.IsFailure.Should().BeTrue();
+        mismatch.Error.Code.Should().Be("payment.amount_mismatch");
+
+        payment.MarkSuccess("TXN-BRK-01", Now.AddMinutes(2)).IsSuccess.Should().BeTrue();
+        payment.CanBeRefunded.Should().BeTrue();
+        payment.RemainingRefundableAmount.Amount.Should().Be(7_500_000);
+
+        payment.Refund(Money.Of(2_000_000), "REF-1", "Partial refund", Now.AddMinutes(10)).IsSuccess.Should().BeTrue();
+        payment.RemainingRefundableAmount.Amount.Should().Be(5_500_000);
+
+        // Clamped to RemainingRefundableAmount
+        payment.CalculateCancellationRefund(Money.Of(6_500_000)).Amount.Should().Be(5_500_000);
+        payment.CalculateCancellationRefund(Money.Of(3_000_000)).Amount.Should().Be(3_000_000);
+
+        var zeroDepositPayment = Payment.CreateFromBreakdown(BookingId, Money.Of(1_000_000), Money.Zero(), Now).Value;
+        zeroDepositPayment.HasDeposit.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Deposit_HoldZero_GetRefundedAmount_StateGuards_And_AutoRelease_ShouldEnforceDomainRules()
+    {
+        var zeroHold = Deposit.Hold(BookingId, Money.Zero(), Now);
+        zeroHold.IsFailure.Should().BeTrue();
+        zeroHold.Error.Code.Should().Be("deposit.invalid_amount");
+
+        var held = Deposit.Hold(BookingId, Money.Of(5_000_000), Now).Value;
+        held.GetRefundedAmount().Amount.Should().Be(0);
+        held.CanBeReleased.Should().BeTrue();
+
+        var premature = held.AutoRelease(Now.AddHours(1));
+        premature.IsFailure.Should().BeTrue();
+        premature.Error.Code.Should().Be("deposit.release_window_not_elapsed");
+
+        held.ScheduleAutoReleaseAfterReturn(Now).IsSuccess.Should().BeTrue();
+        held.ReleaseAfter.Should().Be(Now.AddHours(48));
+
+        var beforeWindow = held.AutoRelease(Now.AddHours(47));
+        beforeWindow.IsFailure.Should().BeTrue();
+        beforeWindow.Error.Code.Should().Be("deposit.release_window_not_elapsed");
+
+        var released = held.AutoRelease(Now.AddHours(48));
+        released.IsSuccess.Should().BeTrue();
+        held.Status.Should().Be(DepositStatus.Released);
+        held.GetRefundedAmount().Amount.Should().Be(5_000_000);
+        held.Notes.Should().Contain("48-hour");
+
+        // Mutating freeze/unfreeze/releaseAfter on non-Held deposit fails
+        held.Freeze().IsFailure.Should().BeTrue();
+        held.Unfreeze().IsFailure.Should().BeTrue();
+        held.ScheduleAutoReleaseAfterReturn(Now).IsFailure.Should().BeTrue();
+
+        var deducted = Deposit.Hold(BookingId, Money.Of(5_000_000), Now).Value;
+        deducted.Deduct(Money.Of(1_500_000), Now, "Damage").IsSuccess.Should().BeTrue();
+        deducted.GetRefundedAmount().Amount.Should().Be(3_500_000);
+
+        var forfeited = Deposit.Hold(BookingId, Money.Of(5_000_000), Now).Value;
+        forfeited.Forfeit(Now, "No show").IsSuccess.Should().BeTrue();
+        forfeited.GetRefundedAmount().Amount.Should().Be(0);
+    }
 }

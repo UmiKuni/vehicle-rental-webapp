@@ -22,6 +22,13 @@ internal class Payment : AggregateRoot<PaymentId>
     public DateTimeOffset? CompletedAt { get; private set; }
     public DateTimeOffset? RefundedAt { get; private set; }
 
+    public bool HasDeposit => DepositPortion.Amount > 0;
+    public Money RemainingRefundableAmount => Money.Of(Math.Max(0L, Amount.Amount - (RefundedAmount?.Amount ?? 0L)), Amount.Currency);
+    public bool CanBeRefunded =>
+        Status is PaymentStatus.Success or PaymentStatus.PartiallyRefunded
+        && !string.IsNullOrWhiteSpace(GatewayTransactionId)
+        && RemainingRefundableAmount.Amount > 0;
+
     private Payment() { }
 
     private Payment(
@@ -61,6 +68,27 @@ internal class Payment : AggregateRoot<PaymentId>
 
         return Result.Success(new Payment(PaymentId.New(), bookingId, amount, depositPortion, now));
     }
+
+    public static Result<Payment> CreateFromBreakdown(
+        Guid bookingId,
+        Money rentAmount,
+        Money depositAmount,
+        DateTimeOffset now)
+    {
+        if (rentAmount is null)
+            return Result.Failure<Payment>(PaymentsErrors.InvalidAmount);
+
+        if (depositAmount is null)
+            return Result.Failure<Payment>(PaymentsErrors.InvalidDepositPortion);
+
+        var totalAmount = rentAmount.Add(depositAmount);
+        return CreatePending(bookingId, totalAmount, depositAmount, now);
+    }
+
+    public Result EnsureMatchesAmount(decimal receivedAmount) =>
+        receivedAmount == Amount.Amount
+            ? Result.Success()
+            : PaymentsErrors.AmountMismatch;
 
     public Result SetPaymentMethod(PaymentMethod method)
     {
@@ -109,6 +137,15 @@ internal class Payment : AggregateRoot<PaymentId>
         CompletedAt = now;
 
         return Result.Success();
+    }
+
+    public Money CalculateCancellationRefund(Money? requestedRefundable)
+    {
+        if (!CanBeRefunded || requestedRefundable is null || requestedRefundable.Amount <= 0)
+            return Money.Zero(Amount.Currency);
+
+        var clamped = Math.Min(requestedRefundable.Amount, RemainingRefundableAmount.Amount);
+        return Money.Of(clamped, Amount.Currency);
     }
 
     public Result ValidateRefund(Money refundAmount, string reason)
