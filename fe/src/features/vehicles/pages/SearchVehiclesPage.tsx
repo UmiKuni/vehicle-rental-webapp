@@ -20,15 +20,22 @@ function nextDateInputValue(value: string) {
   return localDateInputValue(date)
 }
 
+function addDaysToDateInput(value: string, days: number) {
+  const date = new Date(`${value}T12:00:00`)
+  date.setDate(date.getDate() + days)
+  return localDateInputValue(date)
+}
+
 export default function SearchVehiclesPage() {
   const navigate = useNavigate()
   const routerLocation = useRouterLocation()
+  const today = localDateInputValue()
+  const maxBookingDate = addDaysToDateInput(today, 30)
   const [hasSavedFilters] = useState(() => {
     try { return Boolean(sessionStorage.getItem('vehicle-search-filters')) } catch { return false }
   })
   const [filters, setFilters] = useState<VehicleFilterParams>(() => {
     try {
-      const today = localDateInputValue()
       const saved = sessionStorage.getItem('vehicle-search-filters')
       if (!saved) return { category: 'ALL', transmission: 'ALL', pickupAt: today }
       const parsed = JSON.parse(saved) as VehicleFilterParams
@@ -37,7 +44,7 @@ export default function SearchVehiclesPage() {
         category: 'ALL',
         transmission: 'ALL',
         ...parsed,
-        pickupAt: savedPickup && savedPickup >= today ? savedPickup : today,
+        pickupAt: savedPickup && savedPickup >= today && savedPickup <= maxBookingDate ? savedPickup : today,
         returnAt: parsed.returnAt?.slice(0, 10),
       }
     } catch {
@@ -109,19 +116,27 @@ export default function SearchVehiclesPage() {
   useEffect(() => {
     const state = routerLocation.state as { resumeBookingVehicleId?: string; resumeBookingVehicle?: Vehicle; pickupAt?: string; returnAt?: string } | null
     if (!state?.resumeBookingVehicleId) return
+    const requestedPickup = state.pickupAt?.slice(0, 10)
+    const pickupAt = requestedPickup && requestedPickup >= today && requestedPickup <= maxBookingDate
+      ? requestedPickup
+      : today
+    const requestedReturn = state.returnAt?.slice(0, 10)
+    const returnAt = requestedReturn && requestedReturn > pickupAt
+      ? requestedReturn
+      : nextDateInputValue(pickupAt)
     const vehicle = sortedVehicles.find((item) => item.id === state.resumeBookingVehicleId)
       ?? (state.resumeBookingVehicle?.id === state.resumeBookingVehicleId ? state.resumeBookingVehicle : undefined)
     if (!vehicle) return
     const timer = window.setTimeout(() => {
       setSelectedVehicleForBooking(vehicle)
-      setFilters((current) => ({ ...current, pickupAt: state.pickupAt?.slice(0, 10), returnAt: state.returnAt?.slice(0, 10) }))
+      setFilters((current) => ({ ...current, pickupAt, returnAt }))
       navigate(`${routerLocation.pathname}${routerLocation.search}`, {
         replace: true,
-        state: { pickupAt: state.pickupAt, returnAt: state.returnAt },
+        state: { pickupAt, returnAt },
       })
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [sortedVehicles, routerLocation.state, routerLocation.pathname, routerLocation.search, navigate])
+  }, [sortedVehicles, routerLocation.state, routerLocation.pathname, routerLocation.search, navigate, today, maxBookingDate])
 
   return (
     <div className={`vehicle-search-page ${isExpanded ? 'is-expanded' : ''}`}>
@@ -132,7 +147,8 @@ export default function SearchVehiclesPage() {
           <span><small>Pickup date</small><input
             type="date"
             aria-label="Pickup date"
-            min={localDateInputValue()}
+            min={today}
+            max={maxBookingDate}
             value={filters.pickupAt ?? localDateInputValue()}
             onChange={(event) => {
               const pickupAt = event.target.value || localDateInputValue()

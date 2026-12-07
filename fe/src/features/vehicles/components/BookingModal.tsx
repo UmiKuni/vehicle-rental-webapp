@@ -42,8 +42,9 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const tomorrowDate = new Date()
   tomorrowDate.setDate(tomorrowDate.getDate() + 1)
   const tomorrow = toDateInputValue(tomorrowDate)
+  const maxStartDate = addDaysToDateInput(toDateInputValue(new Date()), 30)
   const requestedStart = initialStartDate?.slice(0, 10)
-  const initialStart = requestedStart && requestedStart >= tomorrow ? requestedStart : tomorrow
+  const initialStart = requestedStart && requestedStart >= tomorrow && requestedStart <= maxStartDate ? requestedStart : tomorrow
   const requestedEnd = initialEndDate?.slice(0, 10)
 
   const [startDate, setStartDate] = useState(initialStart)
@@ -51,7 +52,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const [pickupLocation, setPickupLocation] = useState('Vehicle rental station')
   const [purpose, setPurpose] = useState<RentalPurpose>('Personal')
   const [purposeNote, setPurposeNote] = useState('')
-  const validDates = startDate >= tomorrow && endDate > startDate
+  const validDates = startDate >= tomorrow && startDate <= maxStartDate && endDate > startDate
   const availability = useQuery({
     queryKey: ['vehicle-availability', vehicle?.id, startDate, endDate],
     queryFn: () => availabilityApi.check(vehicle!.id, startDate, endDate),
@@ -189,6 +190,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
             startDate={startDate}
             endDate={endDate}
             tomorrow={tomorrow}
+            maxStartDate={maxStartDate}
             pickupLocation={pickupLocation}
             onStartDateChange={setStartDate}
             onEndDateChange={setEndDate}
@@ -221,7 +223,9 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
           />
           {validDates && quote.isLoading && <p className="text-xs text-muted-foreground">Calculating rental quote…</p>}
           {quote.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not calculate the rental quote. <button type="button" className="underline" onClick={() => void quote.refetch()}>Try again</button></p>}
-          {!validDates && <p role="alert" className="text-xs font-medium text-destructive">Return date must be after pickup date.</p>}
+          {endDate <= startDate && <p role="alert" className="text-xs font-medium text-destructive">Return date must be after pickup date.</p>}
+          {startDate < tomorrow && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be at least tomorrow.</p>}
+          {startDate > maxStartDate && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be within 30 days from today.</p>}
           {validDates && availability.isLoading && <p className="text-xs text-muted-foreground">Checking vehicle availability…</p>}
           {availability.data?.isAvailable === false && <p role="alert" className="text-xs font-medium text-destructive">{availability.data.conflictReason || 'This vehicle is not available for the selected dates.'}</p>}
           {availability.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not check availability. <button type="button" className="underline" onClick={() => void availability.refetch()}>Try again</button></p>}

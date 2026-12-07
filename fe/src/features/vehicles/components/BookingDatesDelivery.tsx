@@ -4,6 +4,7 @@ interface BookingDatesDeliveryProps {
   startDate: string
   endDate: string
   tomorrow: string
+  maxStartDate: string
   pickupLocation: string
   onStartDateChange: (value: string) => void
   onEndDateChange: (value: string) => void
@@ -14,6 +15,7 @@ export function BookingDatesDelivery({
   startDate,
   endDate,
   tomorrow,
+  maxStartDate,
   pickupLocation,
   onStartDateChange,
   onEndDateChange,
@@ -26,7 +28,7 @@ export function BookingDatesDelivery({
           Pick-up date
           <span className="relative mt-1 block">
             <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input type="date" value={startDate} min={tomorrow} onChange={(event) => onStartDateChange(event.target.value)} className="h-11 w-full rounded-xl border border-border bg-muted/40 pl-9 pr-2 text-xs font-medium text-foreground focus:border-[#1a8a9d] focus:outline-none" />
+            <input type="date" value={startDate} min={tomorrow} max={maxStartDate} onChange={(event) => onStartDateChange(event.target.value)} className="h-11 w-full rounded-xl border border-border bg-muted/40 pl-9 pr-2 text-xs font-medium text-foreground focus:border-[#1a8a9d] focus:outline-none" />
           </span>
         </label>
         <label className="block text-[11px] font-semibold text-muted-foreground">
