@@ -12,7 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
 import { useAuth } from '@/shared/contexts/AuthContext'
-import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
 import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { useGoogleLogin } from '../hooks/useGoogleLogin'
 
@@ -82,7 +81,6 @@ export default function LoginPage() {
 
         {/* Right Form Column (App Native Form) */}
         <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
-          <div className="mb-3 flex justify-end"><ThemeToggle /></div>
           {/* Mobile-only App Icon Header */}
           <div className="mb-5 flex items-center gap-2.5 md:hidden">
             <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
@@ -138,6 +136,7 @@ export default function LoginPage() {
             <FormField
               htmlFor="password"
               label="Password"
+              rightAction={!isAdminLogin && !isOwnerLogin ? <Link to="/forgot-password" className="font-semibold text-[#176f70] underline-offset-2 transition-colors hover:text-[#125d5e] hover:underline">Forgot password?</Link> : undefined}
               error={errors.password?.message}
             >
               <div className="relative">
@@ -171,9 +170,8 @@ export default function LoginPage() {
             >
               Sign In
             </Button>
-            {!isAdminLogin && !isOwnerLogin && <div className="flex justify-end"><Link to="/forgot-password" className="text-xs font-semibold text-[#176f70] hover:underline">Forgot password?</Link></div>}
           </form>
-          {!isAdminLogin && !isOwnerLogin && <div className="mt-4"><GoogleSignInButton onCredential={handleGoogleCredential} /></div>}
+          {!isAdminLogin && !isOwnerLogin && <div className="mt-1.5"><GoogleSignInButton onCredential={handleGoogleCredential} /></div>}
         </div>
       </div>
 

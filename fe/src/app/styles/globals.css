@@ -455,6 +455,7 @@ body:has(.vehicle-search-page),
   flex: none;
   margin-top: 0;
 }
+.search-map-date { top: 126px; }
 .home-step-top { justify-content: flex-start; }
 .home-step-index { color: #367a64; font-size: 11px; letter-spacing: .06em; }
 @media (prefers-reduced-motion: reduce) {
