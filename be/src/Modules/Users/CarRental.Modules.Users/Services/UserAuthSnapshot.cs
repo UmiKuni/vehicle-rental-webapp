@@ -6,7 +6,8 @@ internal sealed record UserAuthSnapshot(
     UserStatus Status,
     UserRole Role,
     bool IsIdVerified,
-    bool IsDriverLicenseVerified)
+    bool IsDriverLicenseVerified,
+    bool EmailVerified)
 {
     public bool IsVerified => IsIdVerified && IsDriverLicenseVerified;
 }
