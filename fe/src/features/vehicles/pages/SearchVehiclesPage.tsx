@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom'
+import { CalendarDays } from 'lucide-react'
 import type { Vehicle, VehicleFilterParams } from '@/types/vehicle.types'
 import { useVehicles } from '../hooks/useVehicles'
 import { VehicleFilterBar } from '../components/VehicleFilterBar'
@@ -9,6 +10,16 @@ import { BookingModal } from '../components/BookingModal'
 import { reverseGeocode } from '../lib/reverseGeocode'
 import { useDebounce } from '@/shared/hooks/useDebounce'
 
+function localDateInputValue(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function nextDateInputValue(value: string) {
+  const date = new Date(`${value}T12:00:00`)
+  date.setDate(date.getDate() + 1)
+  return localDateInputValue(date)
+}
+
 export default function SearchVehiclesPage() {
   const navigate = useNavigate()
   const routerLocation = useRouterLocation()
@@ -17,18 +28,20 @@ export default function SearchVehiclesPage() {
   })
   const [filters, setFilters] = useState<VehicleFilterParams>(() => {
     try {
+      const today = localDateInputValue()
       const saved = sessionStorage.getItem('vehicle-search-filters')
-      if (!saved) return { category: 'ALL', transmission: 'ALL' }
+      if (!saved) return { category: 'ALL', transmission: 'ALL', pickupAt: today }
       const parsed = JSON.parse(saved) as VehicleFilterParams
+      const savedPickup = parsed.pickupAt?.slice(0, 10)
       return {
         category: 'ALL',
         transmission: 'ALL',
         ...parsed,
-        pickupAt: parsed.pickupAt?.slice(0, 10),
+        pickupAt: savedPickup && savedPickup >= today ? savedPickup : today,
         returnAt: parsed.returnAt?.slice(0, 10),
       }
     } catch {
-      return { category: 'ALL', transmission: 'ALL' }
+      return { category: 'ALL', transmission: 'ALL', pickupAt: localDateInputValue() }
     }
   })
   const [location, setLocation] = useState(() => {
@@ -40,7 +53,7 @@ export default function SearchVehiclesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVehicleForBooking, setSelectedVehicleForBooking] = useState<Vehicle | null>(null)
   const debouncedSearch = useDebounce(filters.search, 300)
-  const queryFilters = { ...filters, search: debouncedSearch }
+  const queryFilters = { ...filters, pickupAt: undefined, returnAt: undefined, search: debouncedSearch }
   const { data: vehicles = [], isLoading, isError, refetch } = useVehicles(queryFilters)
 
   const sortedVehicles = useMemo(() => vehicles, [vehicles])
@@ -114,6 +127,23 @@ export default function SearchVehiclesPage() {
     <div className={`vehicle-search-page ${isExpanded ? 'is-expanded' : ''}`}>
       <VehicleFilterBar location={location} locationFromGoogle={locationFromGoogle} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
       <div className="search-map-stage">
+        <label className="search-map-date">
+          <CalendarDays size={16} aria-hidden="true" />
+          <span><small>Pickup date</small><input
+            type="date"
+            aria-label="Pickup date"
+            min={localDateInputValue()}
+            value={filters.pickupAt ?? localDateInputValue()}
+            onChange={(event) => {
+              const pickupAt = event.target.value || localDateInputValue()
+              setFilters((current) => ({
+                ...current,
+                pickupAt,
+                returnAt: current.returnAt && current.returnAt <= pickupAt ? nextDateInputValue(pickupAt) : current.returnAt,
+              }))
+            }}
+          /></span>
+        </label>
         <GoongVehicleMap
           vehicles={sortedVehicles}
           selectedVehicleId={selectedVehicle?.id}
@@ -133,7 +163,7 @@ export default function SearchVehiclesPage() {
         error={isError}
         onExpandedChange={setIsExpanded}
         onRetry={() => void refetch()}
-        onClearFilters={() => setFilters({ category: 'ALL', transmission: 'ALL' })}
+        onClearFilters={() => setFilters((current) => ({ category: 'ALL', transmission: 'ALL', pickupAt: current.pickupAt, returnAt: current.returnAt }))}
         onBook={setSelectedVehicleForBooking}
         onViewDetails={(car) => navigate(`/vehicles/${car.id}`, { state: { pickupAt: filters.pickupAt, returnAt: filters.returnAt } })}
       />

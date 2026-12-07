@@ -24,6 +24,7 @@ export interface OwnerVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  location: { latitude: number; longitude: number }
   address: string
 }
 
@@ -115,6 +116,16 @@ export const ownerApi = {
     longitude: number
     address: string
   }) => (await apiClient.post<OwnerVehicle>('/fleet/vehicles', payload)).data,
+
+  updateVehicle: async (vehicleId: string, payload: {
+    brandId: string
+    modelId: string
+    transmission: 'Auto' | 'Manual'
+    seats: number
+    latitude: number
+    longitude: number
+    address: string
+  }) => (await apiClient.put<OwnerVehicle>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}`, payload)).data,
 
   configurePricing: async (vehicleId: string, ownerId: string, prices: { weekday: number; weekend: number; deposit: number; kmLimit: number }) =>
     apiClient.put(`/pricing/vehicles/${encodeURIComponent(vehicleId)}`, {
