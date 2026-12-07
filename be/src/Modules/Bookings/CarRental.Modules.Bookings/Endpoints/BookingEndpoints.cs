@@ -150,6 +150,25 @@ public static class BookingEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+        // 7b. Cancel booking by owner (100% refund to customer)
+        group.MapPut("/{id:guid}/owner-cancel", async (
+            Guid id,
+            CancelBookingRequest request,
+            ClaimsPrincipal principal,
+            IBookingApi api,
+            CancellationToken ct) =>
+            (await api.OwnerCancelAsync(id, GetUserId(principal), request.Reason, ct)).ToHttpResult())
+        .WithValidation<CancelBookingRequest>()
+        .WithName("OwnerCancelBooking")
+        .RequireAuthorization("OwnerOnly")
+        .WithSummary("Chủ xe hủy đơn đã xác nhận/đã thanh toán (hoàn 100% cho khách)")
+        .WithDescription("Cancels a confirmed or paid booking by the vehicle owner with zero penalty and full refund to the customer.")
+        .Produces<BookingCancellationResultDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
         // 8. Admin force cancellation
         group.MapPut("/{id:guid}/admin-cancel", async (
             Guid id,

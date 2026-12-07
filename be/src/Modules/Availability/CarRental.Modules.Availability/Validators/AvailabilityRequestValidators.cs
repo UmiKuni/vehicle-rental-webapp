@@ -1,5 +1,5 @@
 using CarRental.Modules.Availability.Contracts.Dtos;
-using CarRental.Modules.Availability.Contracts.Enums;
+using CarRental.Modules.Availability.Entities;
 using CarRental.Modules.Availability.Errors;
 using FluentValidation;
 
@@ -23,7 +23,7 @@ internal sealed class BlockScheduleRequestValidator : AbstractValidator<BlockSch
             .WithMessage(AvailabilityErrors.InvalidRange.Message);
 
         RuleFor(x => x.Type)
-            .Must(type => type is null or CalendarEntryType.OwnerBlocked or CalendarEntryType.Maintenance)
+            .Must(type => type is null || VehicleCalendar.IsBlockEntryType(type.Value))
             .WithErrorCode(AvailabilityErrors.InvalidBlockType.Code)
             .WithMessage(AvailabilityErrors.InvalidBlockType.Message);
     }

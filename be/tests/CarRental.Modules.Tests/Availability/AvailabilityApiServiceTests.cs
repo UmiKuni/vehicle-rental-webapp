@@ -335,6 +335,49 @@ public class AvailabilityApiServiceTests
         blockResult.Error.Type.Should().Be(ErrorType.Conflict);
     }
 
+    [Fact]
+    public async Task PlaceHoldAsync_WhenExpiredHoldExists_ShouldFlushExpiredHoldBeforeSavingNewHold()
+    {
+        var harness = CreateHarness(Guid.NewGuid());
+        var vehicleId = Guid.NewGuid();
+        var expiredBookingId = Guid.NewGuid();
+        var newBookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+
+        (await harness.Service.PlaceHoldAsync(vehicleId, expiredBookingId, range, TimeSpan.FromHours(1)))
+            .IsSuccess.Should().BeTrue();
+
+        harness.AdvanceTime(TimeSpan.FromHours(2));
+
+        var result = await harness.Service.PlaceHoldAsync(vehicleId, newBookingId, range, TimeSpan.FromHours(2));
+
+        result.IsSuccess.Should().BeTrue();
+        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
+        harness.Calendars[vehicleId].Entries.Should().ContainSingle(e => e.BookingId == newBookingId);
+    }
+
+    [Fact]
+    public async Task BlockAsync_WhenExpiredHoldExists_ShouldFlushExpiredHoldBeforeSavingBlock()
+    {
+        var ownerId = Guid.NewGuid();
+        var harness = CreateHarness(ownerId);
+        var vehicleId = Guid.NewGuid();
+        var expiredBookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+
+        (await harness.Service.PlaceHoldAsync(vehicleId, expiredBookingId, range, TimeSpan.FromHours(1)))
+            .IsSuccess.Should().BeTrue();
+
+        harness.AdvanceTime(TimeSpan.FromHours(2));
+
+        var result = await harness.Service.BlockAsync(vehicleId, ownerId, range, "Owner trip", CalendarEntryType.OwnerBlocked);
+
+        result.IsSuccess.Should().BeTrue();
+        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
+        harness.Calendars[vehicleId].Entries.Should().ContainSingle(e =>
+            e.Type == CalendarEntryType.OwnerBlocked && e.Reason == "Owner trip");
+    }
+
     private static (
         AvailabilityApiService Service,
         Mock<AvailabilityDbContext> DbContextMock,

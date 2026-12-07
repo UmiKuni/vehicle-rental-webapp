@@ -69,9 +69,7 @@ internal sealed class ConfirmHandoverRequestValidator : AbstractValidator<Confir
     }
 
     private static bool BeValidConfirmationRole(string? role) =>
-        !string.IsNullOrWhiteSpace(role) &&
-        (string.Equals(role.Trim(), "Customer", StringComparison.OrdinalIgnoreCase)
-         || string.Equals(role.Trim(), "Owner", StringComparison.OrdinalIgnoreCase));
+        Entities.Handover.TryParseConfirmationRole(role, out _);
 }
 
 internal static class HandoverValidationRules

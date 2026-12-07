@@ -72,46 +72,12 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (depositMoneyResult.IsFailure)
             return depositMoneyResult.Error;
 
-        if (!IsValidReturnUrl(returnUrl))
-            return PaymentsErrors.InvalidReturnUrl;
-
-        var now = _clock.GetUtcNow();
-        var paymentResult = await GetOrCreatePendingPaymentAsync(
+        return await CreateCheckoutCoreAsync(
             bookingId,
-            totalMoneyResult.Value,
-            depositMoneyResult.Value,
             method,
-            now,
+            returnUrl,
+            now => Payment.CreatePending(bookingId, totalMoneyResult.Value, depositMoneyResult.Value, now),
             ct);
-        if (paymentResult.IsFailure)
-            return paymentResult.Error;
-
-        var payment = paymentResult.Value;
-        var clientIp = ExtractClientIp(_httpContextAccessor?.HttpContext);
-
-        var sessionResult = await _gateway.CreateCheckoutSessionAsync(
-            new GatewayCheckoutRequest(
-                payment.Id.Value,
-                payment.BookingId,
-                payment.Amount.Amount,
-                payment.Amount.Currency,
-                payment.Method,
-                returnUrl.Trim(),
-                now,
-                clientIp),
-            ct);
-        if (sessionResult.IsFailure)
-            return sessionResult.Error;
-
-        var session = sessionResult.Value;
-        return new PaymentCheckoutDto(
-            payment.Id.Value,
-            payment.BookingId,
-            payment.Amount.Amount,
-            payment.Method,
-            session.PaymentUrl,
-            session.QrCodeUrl,
-            session.ExpiresAt);
     }
 
     public async Task<Result<PaymentCheckoutDto>> InitiateCheckoutAsync(
@@ -133,13 +99,19 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (!string.Equals(details.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
             return PaymentsErrors.BookingNotPayable;
 
-        var totalPayable = details.TotalRentAmount + details.SecurityDepositAmount;
-        return await CreateCheckoutAsync(
+        var rentMoneyResult = ToMoneyResult(details.TotalRentAmount, PaymentsErrors.InvalidAmount, allowZero: true);
+        if (rentMoneyResult.IsFailure)
+            return rentMoneyResult.Error;
+
+        var depositMoneyResult = ToMoneyResult(details.SecurityDepositAmount, PaymentsErrors.InvalidDepositPortion, allowZero: true);
+        if (depositMoneyResult.IsFailure)
+            return depositMoneyResult.Error;
+
+        return await CreateCheckoutCoreAsync(
             details.BookingId,
-            totalPayable,
-            details.SecurityDepositAmount,
             method,
             request.ReturnUrl,
+            now => Payment.CreateFromBreakdown(details.BookingId, rentMoneyResult.Value, depositMoneyResult.Value, now),
             ct);
     }
 
@@ -216,8 +188,9 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (payment is null)
             return PaymentsErrors.PaymentNotFound;
 
-        if (request.Amount != payment.Amount.Amount)
-            return PaymentsErrors.AmountMismatch;
+        var amountCheck = payment.EnsureMatchesAmount(request.Amount);
+        if (amountCheck.IsFailure)
+            return amountCheck.Error;
 
         var now = _clock.GetUtcNow();
         var payloadJson = JsonSerializer.Serialize(request);
@@ -415,7 +388,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             payment.Status.ToString(),
             payment.Amount.Amount,
             totalRefunded,
-            payment.Amount.Amount - totalRefunded,
+            payment.RemainingRefundableAmount.Amount,
             payment.RefundTransactionId!,
             payment.RefundReason!,
             payment.RefundedAt!.Value);
@@ -482,7 +455,10 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (depositResult.IsFailure)
             return depositResult.Error;
 
-        depositResult.Value.Freeze();
+        var freezeResult = depositResult.Value.Freeze();
+        if (freezeResult.IsFailure)
+            return freezeResult;
+
         await _dbContext.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -588,12 +564,59 @@ internal sealed class PaymentsApiService : IPaymentsApi
         }
     }
 
+    private async Task<Result<PaymentCheckoutDto>> CreateCheckoutCoreAsync(
+        Guid bookingId,
+        PaymentMethod method,
+        string returnUrl,
+        Func<DateTimeOffset, Result<Payment>> createPayment,
+        CancellationToken ct)
+    {
+        if (!IsValidReturnUrl(returnUrl))
+            return PaymentsErrors.InvalidReturnUrl;
+
+        var now = _clock.GetUtcNow();
+        var paymentResult = await GetOrCreatePendingPaymentAsync(
+            bookingId,
+            method,
+            now,
+            createPayment,
+            ct);
+        if (paymentResult.IsFailure)
+            return paymentResult.Error;
+
+        var payment = paymentResult.Value;
+        var clientIp = ExtractClientIp(_httpContextAccessor?.HttpContext);
+
+        var sessionResult = await _gateway.CreateCheckoutSessionAsync(
+            new GatewayCheckoutRequest(
+                payment.Id.Value,
+                payment.BookingId,
+                payment.Amount.Amount,
+                payment.Amount.Currency,
+                payment.Method,
+                returnUrl.Trim(),
+                now,
+                clientIp),
+            ct);
+        if (sessionResult.IsFailure)
+            return sessionResult.Error;
+
+        var session = sessionResult.Value;
+        return new PaymentCheckoutDto(
+            payment.Id.Value,
+            payment.BookingId,
+            payment.Amount.Amount,
+            payment.Method,
+            session.PaymentUrl,
+            session.QrCodeUrl,
+            session.ExpiresAt);
+    }
+
     private async Task<Result<Payment>> GetOrCreatePendingPaymentAsync(
         Guid bookingId,
-        Money totalMoney,
-        Money depositMoney,
         PaymentMethod method,
         DateTimeOffset now,
+        Func<DateTimeOffset, Result<Payment>> createPayment,
         CancellationToken ct)
     {
         await using var bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
@@ -614,7 +637,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             return existing;
         }
 
-        var createResult = Payment.CreatePending(bookingId, totalMoney, depositMoney, now);
+        var createResult = createPayment(now);
         if (createResult.IsFailure)
             return createResult.Error;
 
@@ -682,7 +705,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
 
     private async Task<Result> EnsureDepositHeldAsync(Payment payment, DateTimeOffset now, CancellationToken ct)
     {
-        if (payment.DepositPortion.Amount <= 0)
+        if (!payment.HasDeposit)
             return Result.Success();
 
         var existingDeposit = await _repository.GetDepositByBookingIdAsync(payment.BookingId, ct);
@@ -815,7 +838,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             deposit.Amount.Amount,
             deposit.Status.ToString(),
             deposit.DeductedAmount.Amount,
-            CalculateRefundedAmount(deposit),
+            deposit.GetRefundedAmount().Amount,
             deposit.IsFrozen ? "Deposit is frozen pending dispute resolution." : deposit.Notes,
             deposit.SettledAt ?? now);
 
@@ -825,16 +848,9 @@ internal sealed class PaymentsApiService : IPaymentsApi
             deposit.Status.ToString(),
             deposit.Amount.Amount,
             deposit.DeductedAmount.Amount,
-            CalculateRefundedAmount(deposit),
+            deposit.GetRefundedAmount().Amount,
             deposit.SettledAt ?? timestamp,
             deposit.Notes);
-
-    private static decimal CalculateRefundedAmount(Deposit deposit) => deposit.Status switch
-    {
-        DepositStatus.Released => deposit.Amount.Amount,
-        DepositStatus.Deducted => Math.Max(0m, deposit.Amount.Amount - deposit.DeductedAmount.Amount),
-        _ => 0m
-    };
 
     private async Task<Guid> ResolveBookingIdForOrderAsync(Guid orderGuid, CancellationToken ct)
     {

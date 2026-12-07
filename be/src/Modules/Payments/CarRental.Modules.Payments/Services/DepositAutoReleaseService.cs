@@ -56,7 +56,7 @@ internal sealed class DepositAutoReleaseService : BackgroundService
         var releasedCount = 0;
         foreach (var deposit in dueDeposits)
         {
-            var releaseResult = deposit.Release(now);
+            var releaseResult = deposit.AutoRelease(now);
             if (releaseResult.IsSuccess)
                 releasedCount++;
         }

@@ -36,4 +36,7 @@ internal class HandoverContext : Entity<Guid>
     {
         IsActive = false;
     }
+
+    public int GetBillableDays() =>
+        Math.Max(1, (int)Math.Ceiling((EndTime - StartTime).TotalDays));
 }
