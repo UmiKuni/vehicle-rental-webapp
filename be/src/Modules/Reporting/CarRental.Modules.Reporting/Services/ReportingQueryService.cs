@@ -17,13 +17,10 @@ internal sealed class ReportingQueryService(
     TimeProvider clock,
     ICacheService? cacheService = null) : IReportingQueries
 {
-    private const decimal PlatformCommissionRate = 0.10m;
-    private const int MaxDailyStatsSpanDays = 365;
-
     public async Task<Result<AdminDashboardStatsDto>> GetDashboardStatsAsync(CancellationToken ct = default)
     {
-        var vnNow = GetVnNow();
-        var cacheKey = ReportingCacheKeys.AdminDashboard(vnNow.Year, vnNow.Month);
+        var period = ReportingBillingPeriod.CurrentFor(clock.GetUtcNow());
+        var cacheKey = ReportingCacheKeys.AdminDashboard(period.Year, period.Month);
         if (cacheService is not null)
         {
             var cached = await cacheService.GetAsync<AdminDashboardStatsDto>(cacheKey, ct);
@@ -31,7 +28,7 @@ internal sealed class ReportingQueryService(
                 return cached;
         }
 
-        var (monthStartUtc, monthEndUtc, monthStartDate, monthEndDate) = GetVnMonthRangeUtc(vnNow.Year, vnNow.Month);
+        var (monthStartUtc, monthEndUtc, monthStartDate, monthEndDate) = period.ToUtcRange();
 
         var totalUsers = await GetTotalUsersSafeAsync(ct);
         var totalVehicles = await GetTotalVehiclesSafeAsync(ct);
@@ -39,12 +36,10 @@ internal sealed class ReportingQueryService(
         var monthlyStats = await repository.GetDailyStatsRangeAsync(monthStartDate, monthEndDate, ct);
 
         var totalRevenueThisMonth = monthlyStats.Sum(s => s.TotalRevenue);
-        var totalPlatformFee = totalRevenueThisMonth * PlatformCommissionRate;
+        var totalPlatformFee = DailyBookingStats.CalculateMonthlyPlatformFee(totalRevenueThisMonth);
         var totalBookings = monthlyStats.Sum(s => s.TotalBookings);
         var totalCancelled = monthlyStats.Sum(s => s.CancellationCount);
-        var cancellationRate = totalBookings == 0
-            ? 0m
-            : Math.Round(totalCancelled * 100m / totalBookings, 2);
+        var cancellationRate = DailyBookingStats.CalculateCancellationRatePercent(totalCancelled, totalBookings);
 
         var dto = new AdminDashboardStatsDto(
             TotalUsers: totalUsers,
@@ -67,15 +62,15 @@ internal sealed class ReportingQueryService(
         DateOnly? to,
         CancellationToken ct = default)
     {
-        var rangeResult = ResolveAndValidateDateRange(from, to);
+        var rangeResult = ReportingDateRange.Create(from, to, clock.GetUtcNow());
         if (rangeResult.IsFailure)
             return rangeResult.Error;
 
-        var (startDate, endDate) = rangeResult.Value;
-        var existingStats = await repository.GetDailyStatsRangeAsync(startDate, endDate, ct);
+        var range = rangeResult.Value;
+        var existingStats = await repository.GetDailyStatsRangeAsync(range.StartDate, range.EndDate, ct);
 
         return Result.Success<IReadOnlyList<DailyBookingStatsDto>>(
-            BuildDailyStatsSeries(startDate, endDate, existingStats));
+            BuildDailyStatsSeries(range.StartDate, range.EndDate, existingStats));
     }
 
     public async Task<Result<OwnerRevenueReportDto>> GetOwnerRevenueAsync(
@@ -87,12 +82,12 @@ internal sealed class ReportingQueryService(
         if (ownerId == Guid.Empty)
             return ReportingErrors.InvalidOwner;
 
-        var periodResult = ValidatePeriod(month, year, GetVnNow());
+        var periodResult = ReportingBillingPeriod.Create(month, year, clock.GetUtcNow());
         if (periodResult.IsFailure)
             return periodResult.Error;
 
-        var (targetMonth, targetYear) = periodResult.Value;
-        var cacheKey = ReportingCacheKeys.OwnerRevenue(ownerId, targetYear, targetMonth);
+        var period = periodResult.Value;
+        var cacheKey = ReportingCacheKeys.OwnerRevenue(ownerId, period.Year, period.Month);
         if (cacheService is not null)
         {
             var cached = await cacheService.GetAsync<OwnerRevenueReportDto>(cacheKey, ct);
@@ -100,15 +95,15 @@ internal sealed class ReportingQueryService(
                 return cached;
         }
 
-        var (startUtc, endUtc, _, _) = GetVnMonthRangeUtc(targetYear, targetMonth);
+        var (startUtc, endUtc, _, _) = period.ToUtcRange();
 
         var projections = await repository.GetOwnerTripsInRangeAsync(ownerId, startUtc, endUtc, ct);
         var trips = projections.Select(MapTripRevenueItem).ToList();
 
         var dto = new OwnerRevenueReportDto(
             OwnerId: ownerId,
-            Month: targetMonth,
-            Year: targetYear,
+            Month: period.Month,
+            Year: period.Year,
             TotalTrips: trips.Count,
             GrossRevenue: trips.Sum(t => t.GrossRent),
             PlatformCommissionTotal: trips.Sum(t => t.PlatformCommission),
@@ -119,46 +114,6 @@ internal sealed class ReportingQueryService(
             await cacheService.SetAsync(cacheKey, dto, ReportingCacheKeys.CacheTtl, ct);
 
         return dto;
-    }
-
-    private DateTimeOffset GetVnNow() =>
-        clock.GetUtcNow().ToOffset(DailyBookingStats.PlatformTimeZoneOffset);
-
-    private static (DateTimeOffset StartUtc, DateTimeOffset EndUtc, DateOnly StartDate, DateOnly EndDate)
-        GetVnMonthRangeUtc(int year, int month)
-    {
-        var startVn = new DateTimeOffset(year, month, 1, 0, 0, 0, DailyBookingStats.PlatformTimeZoneOffset);
-        var startDate = new DateOnly(year, month, 1);
-        var endDate = startDate.AddMonths(1).AddDays(-1);
-        return (startVn.ToUniversalTime(), startVn.AddMonths(1).ToUniversalTime(), startDate, endDate);
-    }
-
-    private Result<(DateOnly StartDate, DateOnly EndDate)> ResolveAndValidateDateRange(
-        DateOnly? from,
-        DateOnly? to)
-    {
-        var today = DailyBookingStats.ToBucketDate(clock.GetUtcNow());
-        var startDate = from ?? today.AddDays(-6);
-        var endDate = to ?? today;
-
-        if (endDate < startDate)
-            return ReportingErrors.InvalidDateRange;
-
-        if (endDate.DayNumber - startDate.DayNumber > MaxDailyStatsSpanDays)
-            return ReportingErrors.RangeTooLarge;
-
-        return (startDate, endDate);
-    }
-
-    private static Result<(int Month, int Year)> ValidatePeriod(int? month, int? year, DateTimeOffset vnNow)
-    {
-        var targetMonth = month ?? vnNow.Month;
-        var targetYear = year ?? vnNow.Year;
-
-        if (targetMonth < 1 || targetMonth > 12 || targetYear < 2000 || targetYear > 2100)
-            return ReportingErrors.InvalidPeriod;
-
-        return (targetMonth, targetYear);
     }
 
     private static IReadOnlyList<DailyBookingStatsDto> BuildDailyStatsSeries(
@@ -181,9 +136,7 @@ internal sealed class ReportingQueryService(
 
     private static OwnerTripRevenueItemDto MapTripRevenueItem(BookingReportProjection projection)
     {
-        var grossRent = Math.Max(0m, projection.RentAmount - projection.RefundedAmount);
-        var commission = Math.Round(grossRent * PlatformCommissionRate, 0);
-        var netIncome = grossRent - commission;
+        var (grossRent, commission, netIncome) = projection.CalculateRevenueBreakdown();
 
         return new OwnerTripRevenueItemDto(
             BookingId: projection.Id,

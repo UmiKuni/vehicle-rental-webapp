@@ -7,6 +7,8 @@ namespace CarRental.Modules.Handover.Entities;
 
 internal class Handover : AggregateRoot<HandoverId>
 {
+    public static readonly TimeSpan PickupEarlyGraceWindow = TimeSpan.FromHours(2);
+
     private static readonly PhotoCorner[] MandatoryCorners =
     [
         PhotoCorner.FrontLeft,
@@ -25,6 +27,11 @@ internal class Handover : AggregateRoot<HandoverId>
     public DateTimeOffset? ConfirmedByCustomerAt { get; private set; }
     public DateTimeOffset? ConfirmedByOwnerAt { get; private set; }
     public VehicleCondition? Condition { get; private set; }
+
+    public DateTimeOffset? ConfirmedAt =>
+        Status == HandoverStatus.Confirmed
+            ? (ConfirmedByCustomerAt >= ConfirmedByOwnerAt ? ConfirmedByCustomerAt : ConfirmedByOwnerAt)
+            : null;
 
     public IReadOnlyCollection<HandoverPhoto> Photos => _photos.AsReadOnly();
 
@@ -46,6 +53,7 @@ internal class Handover : AggregateRoot<HandoverId>
     public static Result<Handover> Start(
         HandoverContext ctx,
         HandoverType type,
+        string bookingStatus,
         Guid startedBy,
         DateTimeOffset serverNow)
     {
@@ -58,13 +66,51 @@ internal class Handover : AggregateRoot<HandoverId>
         if (startedBy != ctx.CustomerId && startedBy != ctx.OwnerId)
             return HandoverErrors.NotParticipant;
 
+        if (type == HandoverType.Pickup && !string.Equals(bookingStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            return HandoverErrors.BookingNotReadyForPickup;
+
+        if (type == HandoverType.Return && !string.Equals(bookingStatus, "InProgress", StringComparison.OrdinalIgnoreCase))
+            return HandoverErrors.BookingNotInProgress;
+
+        if (type == HandoverType.Pickup)
+        {
+            if (serverNow < ctx.StartTime.Subtract(PickupEarlyGraceWindow))
+                return HandoverErrors.PickupTooEarly;
+
+            if (serverNow >= ctx.EndTime)
+                return HandoverErrors.BookingWindowExpired;
+        }
+
         return new Handover(HandoverId.New(), ctx.BookingId, type, serverNow);
     }
 
+    public static bool TryParseConfirmationRole(string? role, out HandoverConfirmationRole parsed)
+    {
+        parsed = default;
+        var trimmed = role?.Trim();
+        if (string.Equals(trimmed, nameof(HandoverConfirmationRole.Customer), StringComparison.OrdinalIgnoreCase))
+        {
+            parsed = HandoverConfirmationRole.Customer;
+            return true;
+        }
+
+        if (string.Equals(trimmed, nameof(HandoverConfirmationRole.Owner), StringComparison.OrdinalIgnoreCase))
+        {
+            parsed = HandoverConfirmationRole.Owner;
+            return true;
+        }
+
+        return false;
+    }
+
+    public Result EnsureMutable() =>
+        Status == HandoverStatus.Draft ? Result.Success() : HandoverErrors.Immutable;
+
     public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt)
     {
-        if (Status != HandoverStatus.Draft)
-            return HandoverErrors.Immutable;
+        var mutableResult = EnsureMutable();
+        if (mutableResult.IsFailure)
+            return mutableResult.Error;
 
         if (string.IsNullOrWhiteSpace(storageKey))
             return HandoverErrors.InvalidPhoto;
@@ -91,8 +137,9 @@ internal class Handover : AggregateRoot<HandoverId>
 
     public Result SetCondition(int odo, int fuelLevel, string? damageNote)
     {
-        if (Status != HandoverStatus.Draft)
-            return HandoverErrors.Immutable;
+        var mutableResult = EnsureMutable();
+        if (mutableResult.IsFailure)
+            return mutableResult.Error;
 
         if (odo < 0)
             return HandoverErrors.InvalidOdometer;
@@ -114,16 +161,21 @@ internal class Handover : AggregateRoot<HandoverId>
 
     public Result Confirm(
         Guid actorId,
+        HandoverConfirmationRole role,
         Guid customerId,
         Guid ownerId,
         DateTimeOffset now,
         int? pickupOdometer = null)
     {
-        if (Status != HandoverStatus.Draft)
-            return HandoverErrors.AlreadyConfirmed;
-
         if (actorId != customerId && actorId != ownerId)
             return HandoverErrors.NotParticipant;
+
+        var expectedActorId = role == HandoverConfirmationRole.Customer ? customerId : ownerId;
+        if (actorId != expectedActorId)
+            return HandoverErrors.RoleMismatch;
+
+        if (Status != HandoverStatus.Draft)
+            return HandoverErrors.AlreadyConfirmed;
 
         if (Condition == null)
             return HandoverErrors.MissingCondition;
@@ -137,12 +189,11 @@ internal class Handover : AggregateRoot<HandoverId>
                 return HandoverErrors.MissingMandatoryPhoto(corner);
         }
 
-        if (actorId == customerId)
+        if (role == HandoverConfirmationRole.Customer)
         {
             ConfirmedByCustomerAt = now;
         }
-
-        if (actorId == ownerId)
+        else
         {
             ConfirmedByOwnerAt = now;
         }
@@ -153,5 +204,32 @@ internal class Handover : AggregateRoot<HandoverId>
         }
 
         return Result.Success();
+    }
+
+    public int? CalculateDrivenDistanceKm(int? pickupOdometer)
+    {
+        if (Type != HandoverType.Return || Condition is null || !pickupOdometer.HasValue)
+            return null;
+
+        return Condition.Odometer - pickupOdometer.Value;
+    }
+
+    public decimal? CalculateOverKmFee(
+        HandoverContext context,
+        int? pickupOdometer,
+        int kmLimitPerDay,
+        decimal overKmRate)
+    {
+        if (Type != HandoverType.Return || context is null)
+            return null;
+
+        var drivenKm = CalculateDrivenDistanceKm(pickupOdometer);
+        if (!drivenKm.HasValue)
+            return null;
+
+        var days = context.GetBillableDays();
+        var allowedKm = Math.Max(0, kmLimitPerDay) * days;
+        var overKm = Math.Max(0, drivenKm.Value - allowedKm);
+        return overKm * Math.Max(0m, overKmRate);
     }
 }

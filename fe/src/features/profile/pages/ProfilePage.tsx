@@ -9,6 +9,7 @@ import { VerificationBadge } from '../components/VerificationBadge'
 import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { getInitials } from '@/shared/utils'
+import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
 
 // ─── Sub-components to keep this file under 250 lines ────────────────────────
 
@@ -23,6 +24,14 @@ function ProfileSkeleton() {
 }
 
 function KycPendingBanner({ kyc }: { kyc: NonNullable<ReturnType<typeof useKycStatus>['data']> }) {
+  const documentState = (type: 'CCCD' | 'GPLX', verified: boolean) => {
+    if (verified) return 'Verified'
+    const status = kyc.documents?.find((document) => document.type === type)?.verificationStatus.toLowerCase()
+    if (status === 'pending') return 'Awaiting administrator review'
+    if (status === 'rejected') return 'Rejected — resubmission needed'
+    return 'Not submitted'
+  }
+
   return (
     <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
       <div className="flex items-start gap-3">
@@ -32,8 +41,8 @@ function KycPendingBanner({ kyc }: { kyc: NonNullable<ReturnType<typeof useKycSt
             Verification in progress
           </p>
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            {kyc.isIdVerified ? 'National ID is verified.' : 'National ID verification is still needed.'}{' '}
-            {kyc.isDriverLicenseVerified ? "Driver's license is verified." : "Driver's license verification is still needed."}
+            National ID: {documentState('CCCD', Boolean(kyc.isIdVerified))}.{' '}
+            Driver's license: {documentState('GPLX', Boolean(kyc.isDriverLicenseVerified))}.
           </p>
         </div>
       </div>
@@ -166,6 +175,14 @@ export default function ProfilePage() {
       {isCustomer && kycStatus === 'REJECTED' && <KycRejectedBanner reason={kyc?.rejectionReason} />}
 
       {/* ── Account Info Card ── */}
+      <div className="mx-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+        <div>
+          <p className="text-sm font-semibold text-foreground">Appearance</p>
+          <p className="mt-1 text-xs text-muted-foreground">Choose light or dark mode</p>
+        </div>
+        <ThemeToggle />
+      </div>
+
       <div className="mx-4 rounded-2xl border border-border bg-card p-4 space-y-0.5">
         <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
           Account Information
@@ -176,13 +193,13 @@ export default function ProfilePage() {
       </div>
 
       {/* ── KYC Info Card (if verified or pending) ── */}
-      {isCustomer && (kycStatus === 'VERIFIED' || kycStatus === 'PENDING') && kyc && (
+      {isCustomer && (kycStatus === 'VERIFIED' || kycStatus === 'PENDING' || kycStatus === 'REJECTED') && kyc && (
         <div className="mx-4 rounded-2xl border border-border bg-card p-4">
           <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Verification Profile
           </p>
-          <InfoRow icon={CreditCard} label="National ID" value={kyc.isIdVerified ? 'Verified' : 'Not verified'} />
-          <InfoRow icon={Shield} label="Driver's license" value={kyc.isDriverLicenseVerified ? 'Verified' : 'Not verified'} />
+          <InfoRow icon={CreditCard} label="National ID" value={kyc.documents?.find((document) => document.type === 'CCCD')?.verificationStatus ?? 'Not submitted'} />
+          <InfoRow icon={Shield} label="Driver's license" value={kyc.documents?.find((document) => document.type === 'GPLX')?.verificationStatus ?? 'Not submitted'} />
           {kyc.documents?.map((document) => <InfoRow key={document.documentId} icon={FileImage} label={`${document.type} document`} value={document.verificationStatus} />)}
         </div>
       )}

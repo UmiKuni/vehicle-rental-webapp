@@ -57,7 +57,7 @@ public class HandoverApiServiceTests
             });
 
         var allErrors = fieldErrors.Concat(propertyErrors).Concat(methodErrors).ToList();
-        allErrors.Should().HaveCount(20);
+        allErrors.Should().HaveCount(22);
 
         foreach (var (name, error) in allErrors)
         {
@@ -95,6 +95,14 @@ public class HandoverApiServiceTests
         var alreadyExists = allErrors.Single(e => e.Name == "AlreadyExistsForType").Error;
         alreadyExists.Code.Should().Be("handover.already_exists");
         alreadyExists.Type.Should().Be(ErrorType.Conflict);
+
+        var pickupTooEarly = allErrors.Single(e => e.Name == "PickupTooEarly").Error;
+        pickupTooEarly.Code.Should().Be("handover.pickup_too_early");
+        pickupTooEarly.Type.Should().Be(ErrorType.Conflict);
+
+        var bookingWindowExpired = allErrors.Single(e => e.Name == "BookingWindowExpired").Error;
+        bookingWindowExpired.Code.Should().Be("handover.booking_window_expired");
+        bookingWindowExpired.Type.Should().Be(ErrorType.Conflict);
     }
 
     [Fact]
@@ -213,10 +221,21 @@ public class HandoverApiServiceTests
         uploadResult.IsSuccess.Should().BeTrue();
         uploadResult.Value.Corner.Should().Be("FrontRight");
         uploadResult.Value.StorageKey.Should().StartWith($"handover/{harness.BookingId:N}/");
+        uploadResult.Value.StorageKey.Should().EndWith(".jpg");
         uploadResult.Value.FileHash.Should().Be(expectedHash);
         uploadResult.Value.ViewUrl.Should().StartWith($"https://storage.carrental.vn/private/{uploadResult.Value.StorageKey}?exp=")
             .And.Contain("&sig=");
         harness.ImageStorage.Contains(uploadResult.Value.StorageKey).Should().BeTrue();
+
+        var replacementBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x55, 0x66, 0x77, 0x88 };
+        await using var replacementStream = new MemoryStream(replacementBytes);
+        var replacementResult = await harness.Service.UploadPhotoFileAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoFileRequest("FrontRight", replacementStream, "front-right-2.jpg", "image/jpeg", Now));
+        replacementResult.IsSuccess.Should().BeTrue();
+        harness.ImageStorage.Contains(uploadResult.Value.StorageKey).Should().BeFalse("replaced corner photo should be deleted from storage");
+        harness.ImageStorage.Contains(replacementResult.Value.StorageKey).Should().BeTrue();
 
         await using var invalidStream = new MemoryStream([1, 2, 3]);
         var invalidType = await harness.Service.UploadPhotoFileAsync(
@@ -225,6 +244,30 @@ public class HandoverApiServiceTests
             new UploadHandoverPhotoFileRequest("Dash", invalidStream, "doc.pdf", "application/pdf", Now));
         invalidType.IsFailure.Should().BeTrue();
         invalidType.Error.Code.Should().Be("storage.unsupported_content_type");
+    }
+
+    [Fact]
+    public async Task UploadPhotoFileAsync_WhenHandoverConfirmed_ShouldReturnImmutableWithoutUploading()
+    {
+        var harness = CreateHarness();
+        var handover = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(handover.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, handover.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(handover.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(handover.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x99, 0xAA, 0xBB, 0xCC };
+        var expectedHash = Convert.ToHexStringLower(SHA256.HashData(imageBytes));
+        await using var stream = new MemoryStream(imageBytes);
+
+        var uploadAfterConfirm = await harness.Service.UploadPhotoFileAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoFileRequest("FrontLeft", stream, "after-confirm.jpg", "image/jpeg", Now));
+
+        uploadAfterConfirm.IsFailure.Should().BeTrue();
+        uploadAfterConfirm.Error.Code.Should().Be("handover.immutable");
+        harness.ImageStorage.Contains($"handover/{harness.BookingId:N}/{expectedHash}.jpg").Should().BeFalse();
     }
 
     [Fact]

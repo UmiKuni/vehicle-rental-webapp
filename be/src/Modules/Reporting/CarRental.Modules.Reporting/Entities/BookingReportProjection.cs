@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CarRental.BuildingBlocks.Domain;
 
 namespace CarRental.Modules.Reporting.Entities;
@@ -20,6 +21,17 @@ internal static class BookingProjectionStatus
 /// </summary>
 internal sealed class BookingReportProjection : Entity<Guid>
 {
+    public const decimal PlatformCommissionRate = 0.10m;
+
+    public static Expression<Func<BookingReportProjection, bool>> RevenueEligibleExpression =>
+        p => p.Status != BookingProjectionStatus.Cancelled
+             && p.Status != BookingProjectionStatus.Rejected
+             && p.Status != BookingProjectionStatus.Expired
+             && (p.Status == BookingProjectionStatus.Paid
+                 || p.Status == BookingProjectionStatus.InProgress
+                 || p.Status == BookingProjectionStatus.Completed
+                 || p.PaidAmount > 0m);
+
     public Guid OwnerId { get; private set; }
     public Guid VehicleId { get; private set; }
     public string VehiclePlate { get; private set; } = string.Empty;
@@ -153,4 +165,24 @@ internal sealed class BookingReportProjection : Entity<Guid>
     {
         Status = BookingProjectionStatus.Expired;
     }
+
+    public static decimal CalculatePlatformCommission(decimal grossAmount) =>
+        Math.Round(Math.Max(0m, grossAmount) * PlatformCommissionRate, 0);
+
+    public (decimal GrossRent, decimal PlatformCommission, decimal NetIncome) CalculateRevenueBreakdown()
+    {
+        var grossRent = Math.Max(0m, RentAmount - RefundedAmount);
+        var commission = CalculatePlatformCommission(grossRent);
+        var netIncome = grossRent - commission;
+        return (grossRent, commission, netIncome);
+    }
+
+    public bool IsRevenueEligible() =>
+        Status != BookingProjectionStatus.Cancelled
+        && Status != BookingProjectionStatus.Rejected
+        && Status != BookingProjectionStatus.Expired
+        && (Status is BookingProjectionStatus.Paid
+            or BookingProjectionStatus.InProgress
+            or BookingProjectionStatus.Completed
+            || PaidAmount > 0m);
 }

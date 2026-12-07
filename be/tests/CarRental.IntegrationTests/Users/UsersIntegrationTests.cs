@@ -1,7 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using CarRental.BuildingBlocks.Storage;
 using CarRental.IntegrationTests.Fixtures;
 using CarRental.Modules.Users.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts.Enums;
@@ -26,7 +29,8 @@ public class UsersIntegrationTests : IntegrationTestBase
         var request = new RegisterUserDto(
             "renter1@example.com",
             "0901234567",
-            "SecurePassword123!");
+            "SecurePassword123!",
+            "Renter One");
 
         var response = await Client.PostAsJsonAsync("/api/users/register", request);
 
@@ -51,7 +55,8 @@ public class UsersIntegrationTests : IntegrationTestBase
         var request = new RegisterUserDto(
             "duplicate@example.com",
             "0901111222",
-            "Password123!");
+            "Password123!",
+            "Duplicate User");
 
         var firstResponse = await Client.PostAsJsonAsync("/api/users/register", request);
         firstResponse.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -65,7 +70,7 @@ public class UsersIntegrationTests : IntegrationTestBase
     {
         var email = "login_test@example.com";
         var password = "ValidPassword123!";
-        await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0902223344", password));
+        await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0902223344", password, "Login Test"));
 
         var response = await Client.PostAsJsonAsync("/api/users/login", new LoginUserDto(email, password));
 
@@ -80,7 +85,7 @@ public class UsersIntegrationTests : IntegrationTestBase
     public async Task Login_InvalidPassword_ShouldReturn401Unauthorized()
     {
         var email = "wrong_pwd@example.com";
-        await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0903334455", "CorrectPassword123!"));
+        await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0903334455", "CorrectPassword123!", "Wrong Pwd User"));
 
         var response = await Client.PostAsJsonAsync("/api/users/login", new LoginUserDto(email, "WrongPassword!"));
 
@@ -92,7 +97,7 @@ public class UsersIntegrationTests : IntegrationTestBase
     {
         var email = "refresh_test@example.com";
         var password = "Password123!";
-        var regResponse = await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0904445566", password));
+        var regResponse = await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(email, "0904445566", password, "Refresh Test"));
         var initialAuth = await regResponse.Content.ReadFromJsonAsync<AuthResultDto>();
 
         var response = await Client.PostAsJsonAsync("/api/users/refresh", new RefreshTokenDto(initialAuth!.RefreshToken));
@@ -125,11 +130,71 @@ public class UsersIntegrationTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task GetMe_UnverifiedCustomer_ShouldReturnDatabaseBackedIdentityAndEmptyProfile()
+    {
+        var regResponse = await Client.PostAsJsonAsync(
+            "/api/users/register",
+            new RegisterUserDto("me_unverified@example.com", "0905112233", "SecurePassword123!", ""));
+        regResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var authResult = await regResponse.Content.ReadFromJsonAsync<AuthResultDto>();
+        authResult.Should().NotBeNull();
+
+        using var authClient = Factory.CreateClient();
+        authClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authResult!.AccessToken);
+
+        var meResponse = await authClient.GetAsync("/api/users/me");
+        meResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var me = await meResponse.Content.ReadFromJsonAsync<CurrentUserDto>();
+        me.Should().NotBeNull();
+        me!.UserId.Should().Be(authResult.UserId);
+        me.Email.Should().Be("me_unverified@example.com");
+        me.Phone.Should().Be("0905112233");
+        me.FullName.Should().BeEmpty();
+        me.Address.Should().BeEmpty();
+        me.Role.Should().Be(UserRole.Customer.ToString());
+        me.IsIdVerified.Should().BeFalse();
+        me.IsDriverLicenseVerified.Should().BeFalse();
+        me.IsVerified.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetMe_AfterProfileUpdate_ShouldReturnLatestProfileFromDatabase()
+    {
+        var (authClient, userId) = await CreateAuthenticatedCustomerClientAsync("me_profile@example.com", "0905445566");
+
+        var updateDto = new UpdateProfileDto("Nguyen Van Me", "456 Tran Hung Dao, District 5, HCMC");
+        var updateResponse = await authClient.PutAsJsonAsync($"/api/users/{userId}/profile", updateDto);
+        updateResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var meResponse = await authClient.GetAsync("/api/users/me");
+        meResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var me = await meResponse.Content.ReadFromJsonAsync<CurrentUserDto>();
+
+        var profileResponse = await authClient.GetAsync($"/api/users/{userId}/profile");
+        profileResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profile = await profileResponse.Content.ReadFromJsonAsync<UserProfileDto>();
+
+        me.Should().NotBeNull();
+        profile.Should().NotBeNull();
+        me!.UserId.Should().Be(profile!.UserId);
+        me.Email.Should().Be(profile.Email);
+        me.Phone.Should().Be(profile.Phone);
+        me.FullName.Should().Be("Nguyen Van Me").And.Be(profile.FullName);
+        me.Address.Should().Be("456 Tran Hung Dao, District 5, HCMC").And.Be(profile.Address);
+        me.Role.Should().Be(UserRole.Customer.ToString());
+        me.IsIdVerified.Should().BeTrue();
+        me.IsDriverLicenseVerified.Should().BeTrue();
+        me.IsVerified.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Logout_ValidToken_ShouldImmediatelyRevokeAccessToken()
     {
         var regResponse = await Client.PostAsJsonAsync(
             "/api/users/register",
-            new RegisterUserDto("logout_revoke@example.com", "0906667788", "SecurePassword123!"));
+            new RegisterUserDto("logout_revoke@example.com", "0906667788", "SecurePassword123!", "Logout Revoke"));
         regResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var authResult = await regResponse.Content.ReadFromJsonAsync<AuthResultDto>();
         authResult.Should().NotBeNull();
@@ -185,5 +250,49 @@ public class UsersIntegrationTests : IntegrationTestBase
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("status").GetInt32().Should().Be(400);
         body.RootElement.GetProperty("errorCode").GetString().Should().Be("request.missing_body");
+    }
+
+    [Fact]
+    public async Task UploadIdentityDocument_PdfAndReplacement_ShouldPersistPdfKeyReturnSignedUrlAndDeleteOldAsset()
+    {
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "pdf_kyc@example.com",
+            "0909112233",
+            verified: false);
+
+        using var firstForm = new MultipartFormDataContent();
+        var firstPdfContent = new ByteArrayContent("%PDF-1.7 first cccd document"u8.ToArray());
+        firstPdfContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        firstForm.Add(firstPdfContent, "file", "cccd-v1.pdf");
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        var firstResponse = await customerClient.PostAsync("/api/users/me/documents/CCCD", firstForm);
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstStatus = await firstResponse.Content.ReadFromJsonAsync<UserVerificationStatusDto>(jsonOptions);
+        firstStatus.Should().NotBeNull();
+        var firstDoc = firstStatus!.Documents.Should().ContainSingle(d => d.Type == DocumentType.CCCD).Subject;
+        firstDoc.StorageKey.Should().EndWith(".pdf");
+        firstDoc.AccessUrl.Should().NotBeNullOrWhiteSpace();
+
+        var storage = Factory.Services.GetRequiredService<IImageStorage>().Should().BeOfType<InMemoryImageStorage>().Subject;
+        storage.Contains(firstDoc.StorageKey).Should().BeTrue();
+
+        using var secondForm = new MultipartFormDataContent();
+        var secondPdfContent = new ByteArrayContent("%PDF-1.7 updated cccd document"u8.ToArray());
+        secondPdfContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        secondForm.Add(secondPdfContent, "file", "cccd-v2.pdf");
+
+        var secondResponse = await customerClient.PostAsync("/api/users/me/documents/CCCD", secondForm);
+        secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondStatus = await secondResponse.Content.ReadFromJsonAsync<UserVerificationStatusDto>(jsonOptions);
+        var secondDoc = secondStatus!.Documents.Should().ContainSingle(d => d.Type == DocumentType.CCCD).Subject;
+        secondDoc.StorageKey.Should().EndWith(".pdf").And.NotBe(firstDoc.StorageKey);
+
+        storage.Contains(firstDoc.StorageKey).Should().BeFalse("re-uploading a KYC document should clean up the previous storage asset");
+        storage.Contains(secondDoc.StorageKey).Should().BeTrue();
     }
 }

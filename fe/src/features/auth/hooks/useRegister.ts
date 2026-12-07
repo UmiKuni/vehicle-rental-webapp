@@ -18,7 +18,7 @@ export function useRegister() {
       // Exclude confirmPassword when calling backend API
       const payload: RegisterRequest = {
         email: data.email,
-        fullName: data.fullName,
+        fullName: data.fullname,
         phone: data.phone,
         password: data.password,
       }

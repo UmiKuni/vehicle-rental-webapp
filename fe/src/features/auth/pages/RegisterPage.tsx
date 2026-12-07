@@ -10,6 +10,7 @@ import { Input } from '@/shared/components/ui/Input'
 import { FormField } from '@/shared/components/ui/FormField'
 import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
+import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
 
 export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false)
@@ -26,7 +27,7 @@ export default function RegisterPage() {
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
-      fullName: '',
+      fullname: '',
       email: '',
       phone: '',
       password: '',
@@ -36,7 +37,7 @@ export default function RegisterPage() {
 
   useEffect(() => {
     if (!error) return
-    const validFields = ['fullName', 'email', 'phone', 'password', 'confirmPassword']
+    const validFields = ['fullname', 'email', 'phone', 'password', 'confirmPassword']
     Object.entries(getFieldErrors(error)).forEach(([field, messages]) => {
       const name = field.charAt(0).toLowerCase() + field.slice(1)
       if (validFields.includes(name) && messages[0]) {
@@ -78,6 +79,7 @@ export default function RegisterPage() {
 
         {/* Right Form Column (App Native Form) */}
           <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
+          <div className="mb-3 flex justify-end"><ThemeToggle /></div>
           {/* Mobile-only App Icon Header */}
             <div className="mb-5 flex items-center gap-2.5 md:hidden">
               <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
@@ -101,22 +103,22 @@ export default function RegisterPage() {
           {/* Greeting */}
           <div className="mb-4">
             <h2 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">Create an account</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Enter your details below to create your account.
-            </p>
           </div>
 
           {/* Form */}
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
             <div className="grid grid-cols-1 gap-3">
-              <FormField label="Full name" error={errors.fullName?.message}>
+              <FormField htmlFor="fullname" label="Full name" error={errors.fullname?.message}>
                 <div className="relative">
                   <User className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
                   <Input
+                    id="fullname"
                     placeholder="John Doe"
                     autoFocus
+                    aria-invalid={!!errors.fullname}
+                    aria-describedby={errors.fullname ? 'fullname-error' : undefined}
                     className="h-11 rounded-lg bg-slate-50 text-sm font-semibold dark:bg-zinc-800/60 pl-10 focus-visible:border-[#287f7e]"
-                    {...register('fullName')}
+                    {...register('fullname')}
                   />
                 </div>
               </FormField>
@@ -124,26 +126,32 @@ export default function RegisterPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Email" error={errors.email?.message}>
+              <FormField htmlFor="email" label="Email" error={errors.email?.message}>
                 <div className="relative">
                   <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
                   <Input
+                    id="email"
                     type="email"
                     placeholder="a@gmail.com"
                     autoComplete="email"
+                    aria-invalid={!!errors.email}
+                    aria-describedby={errors.email ? 'email-error' : undefined}
                     className="h-11 rounded-lg bg-slate-50 text-sm font-semibold dark:bg-zinc-800/60 pl-10 focus-visible:border-[#287f7e]"
                     {...register('email')}
                   />
                 </div>
               </FormField>
 
-              <FormField label="Phone number" error={errors.phone?.message}>
+              <FormField htmlFor="phone" label="Phone number" error={errors.phone?.message}>
                 <div className="relative">
                   <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
                   <Input
+                    id="phone"
                     type="tel"
                     placeholder="0912345678"
                     autoComplete="tel"
+                    aria-invalid={!!errors.phone}
+                    aria-describedby={errors.phone ? 'phone-error' : undefined}
                     className="h-11 rounded-lg bg-slate-50 text-sm font-semibold dark:bg-zinc-800/60 pl-10 focus-visible:border-[#287f7e]"
                     {...register('phone')}
                   />
@@ -152,42 +160,48 @@ export default function RegisterPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Password" error={errors.password?.message}>
+              <FormField htmlFor="new-password" label="Password" error={errors.password?.message}>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
                   <Input
+                    id="new-password"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="••••••••"
                     autoComplete="new-password"
+                    aria-invalid={!!errors.password}
+                    aria-describedby={errors.password ? 'new-password-error' : undefined}
                     className="h-11 rounded-lg bg-slate-50 text-sm font-semibold dark:bg-zinc-800/60 pl-10 pr-9 focus-visible:border-[#287f7e]"
                     {...register('password')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1"
-                    aria-label={showPassword ? 'Hide' : 'Show'}
+                    className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-muted hover:text-zinc-700"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                   </button>
                 </div>
               </FormField>
 
-              <FormField label="Confirm password" error={errors.confirmPassword?.message}>
+              <FormField htmlFor="confirm-password" label="Confirm password" error={errors.confirmPassword?.message}>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-zinc-400 pointer-events-none" />
                   <Input
+                    id="confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
                     placeholder="••••••••"
                     autoComplete="new-password"
+                    aria-invalid={!!errors.confirmPassword}
+                    aria-describedby={errors.confirmPassword ? 'confirm-password-error' : undefined}
                     className="h-11 rounded-lg bg-slate-50 text-sm font-semibold dark:bg-zinc-800/60 pl-10 pr-9 focus-visible:border-[#287f7e]"
                     {...register('confirmPassword')}
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1"
-                    aria-label={showConfirmPassword ? 'Hide' : 'Show'}
+                    className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-500 hover:bg-muted hover:text-zinc-700"
+                    aria-label={showConfirmPassword ? 'Hide password confirmation' : 'Show password confirmation'}
                   >
                     {showConfirmPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                   </button>

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CalendarCheck } from 'lucide-react'
 import { useBooking } from '../hooks/useBookings'
 import { BookingCard } from '../components/BookingCard'
+import { RentalJourney } from '../components/RentalJourney'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import { ErrorState } from '@/shared/components/common/StateViews'
 import { ROUTES } from '@/shared/constants'
@@ -40,6 +41,7 @@ export default function BookingDetailPage() {
       {isLoading && <CardSkeleton />}
       {isError && <ErrorState message="Booking details could not be loaded." onRetry={() => void refetch()} />}
       {!isLoading && !isError && booking && <>
+        <RentalJourney booking={booking} />
         <BookingCard booking={booking} />
         {booking.status === 'COMPLETED' && !reviewSubmitted && <form onSubmit={(event) => { event.preventDefault(); if (!review.trim() || submitReview.isPending) return; submitReview.mutate() }} className="space-y-3 rounded-2xl border border-border bg-card p-4">
           <div><h2 className="text-sm font-bold text-foreground">Review this trip</h2><p className="mt-1 text-xs text-muted-foreground">Your feedback helps other renters make a decision.</p></div>
@@ -48,12 +50,13 @@ export default function BookingDetailPage() {
           <button type="submit" disabled={submitReview.isPending || !review.trim()} className="h-10 w-full rounded-xl bg-[#1a8a9d] text-sm font-bold text-white disabled:opacity-50">{submitReview.isPending ? 'Submitting…' : 'Submit review'}</button>
         </form>}
         {booking.status === 'COMPLETED' && reviewSubmitted && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700">Thanks for sharing your review.</p>}
-        <div className="grid grid-cols-2 gap-2">
-          {booking.status === 'CONFIRMED' && <Link to={`/bookings/${booking.id}/payment`} className="flex h-11 items-center justify-center rounded-xl bg-[#1a8a9d] text-xs font-bold text-white">Payment</Link>}
-          {booking.status === 'PAID' && <Link to={`/bookings/${booking.id}/pickup`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Pickup inspection</Link>}
-          {(booking.status === 'ACTIVE' || booking.status === 'IN_PROGRESS') && <Link to={`/bookings/${booking.id}/return`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Return inspection</Link>}
-          {booking.status === 'COMPLETED' && <Link to={`/bookings/${booking.id}/settlement`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Settlement &amp; deposit refund</Link>}
-        </div>
+        {(booking.status === 'PAID' || booking.status === 'ACTIVE' || booking.status === 'IN_PROGRESS' || booking.status === 'COMPLETED') && (
+          <div className="grid grid-cols-2 gap-2">
+            {booking.status === 'PAID' && <Link to={`/bookings/${booking.id}/pickup`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Pickup inspection</Link>}
+            {(booking.status === 'ACTIVE' || booking.status === 'IN_PROGRESS') && <Link to={`/bookings/${booking.id}/return`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Return inspection</Link>}
+            {booking.status === 'COMPLETED' && <Link to={`/bookings/${booking.id}/settlement`} className="flex h-11 items-center justify-center rounded-xl border border-border bg-card text-xs font-semibold text-foreground">Settlement &amp; deposit refund</Link>}
+          </div>
+        )}
       </>}
     </main>
   )

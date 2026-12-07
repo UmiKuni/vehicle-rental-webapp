@@ -15,7 +15,6 @@ namespace CarRental.Modules.Bookings.Services;
 internal sealed class BookingExpirationService : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan PendingHoldDuration = TimeSpan.FromHours(12);
     private static readonly TimeSpan LeaderLockTtl = TimeSpan.FromSeconds(55);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -73,33 +72,22 @@ internal sealed class BookingExpirationService : BackgroundService
         var eventOutbox = scope.ServiceProvider.GetRequiredService<IEventOutbox>();
 
         var now = _clock.GetUtcNow();
-        var holdCutoff = now - PendingHoldDuration;
+        var holdCutoff = now - Booking.PendingHoldDuration;
 
         var pendingIds = await repository.GetExpiredPendingIdsAsync(holdCutoff, ct);
         var confirmedIds = await repository.GetExpiredConfirmedIdsAsync(now, ct);
 
         var expired = new List<(Booking Booking, string Reason)>();
 
-        foreach (var id in pendingIds)
+        foreach (var id in pendingIds.Concat(confirmedIds))
         {
             var booking = await repository.GetByIdAsync(id, ct);
             if (booking is null)
                 continue;
 
-            const string reason = "Owner approval hold window (12h) expired.";
-            if (booking.Expire(reason, now).IsSuccess)
-                expired.Add((booking, reason));
-        }
-
-        foreach (var id in confirmedIds)
-        {
-            var booking = await repository.GetByIdAsync(id, ct);
-            if (booking is null)
-                continue;
-
-            const string reason = "Payment deadline expired.";
-            if (booking.Expire(reason, now).IsSuccess)
-                expired.Add((booking, reason));
+            var expireResult = booking.Expire(now);
+            if (expireResult.IsSuccess)
+                expired.Add((booking, expireResult.Value));
         }
 
         if (expired.Count == 0)

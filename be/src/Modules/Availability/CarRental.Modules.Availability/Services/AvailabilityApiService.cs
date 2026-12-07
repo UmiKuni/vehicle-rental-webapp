@@ -10,6 +10,7 @@ using CarRental.Modules.Availability.Entities;
 using CarRental.Modules.Availability.Errors;
 using CarRental.Modules.Fleet.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -88,8 +89,9 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         DateTimeOffset? to = null,
         CancellationToken ct = default)
     {
-        if (vehicleId == Guid.Empty)
-            return AvailabilityErrors.InvalidVehicle;
+        var vehicleValidation = VehicleCalendar.ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation.Error;
 
         if (from.HasValue && to.HasValue && to.Value <= from.Value)
             return AvailabilityErrors.InvalidRange;
@@ -125,9 +127,20 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         for (var attempt = 0; attempt <= MaxConcurrencyRetries; attempt++)
         {
             var now = _clock.GetUtcNow();
-            await _repository.DeleteExpiredHoldsAsync(vehicleId, now, ct);
+            await using var transaction = await BeginRelationalTransactionAsync(ct);
 
-            var calendar = await GetOrCreateCalendarAsync(vehicleId, now, ct);
+            var calendarResult = await GetOrCreateCalendarAsync(vehicleId, now, ct);
+            if (calendarResult.IsFailure)
+                return calendarResult.Error;
+
+            var calendar = calendarResult.Value;
+
+            var flushOutcome = await FlushExpiredHoldsIfAnyAsync(calendar, vehicleId, attempt, now, transaction, ct);
+            if (flushOutcome.ShouldRetry)
+                continue;
+            if (flushOutcome.Result.IsFailure)
+                return flushOutcome.Result;
+
             var result = calendar.PlaceHold(bookingId, range, ttl, now);
             if (result.IsFailure)
                 return result;
@@ -141,9 +154,14 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
 
             if (saveOutcome.ShouldRetry)
             {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(ct);
                 _repository.ClearChangeTracker();
                 continue;
             }
+
+            if (saveOutcome.Result.IsSuccess && transaction is not null)
+                await transaction.CommitAsync(ct);
 
             return saveOutcome.Result;
         }
@@ -273,9 +291,20 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         for (var attempt = 0; attempt <= MaxConcurrencyRetries; attempt++)
         {
             var now = _clock.GetUtcNow();
-            await _repository.DeleteExpiredHoldsAsync(vehicleId, now, ct);
+            await using var transaction = await BeginRelationalTransactionAsync(ct);
 
-            var calendar = await GetOrCreateCalendarAsync(vehicleId, now, ct);
+            var calendarResult = await GetOrCreateCalendarAsync(vehicleId, now, ct);
+            if (calendarResult.IsFailure)
+                return calendarResult.Error;
+
+            var calendar = calendarResult.Value;
+
+            var flushOutcome = await FlushExpiredHoldsIfAnyAsync(calendar, vehicleId, attempt, now, transaction, ct);
+            if (flushOutcome.ShouldRetry)
+                continue;
+            if (flushOutcome.Result.IsFailure)
+                return flushOutcome.Result.Error;
+
             var blockResult = calendar.Block(type, range, now, reason);
             if (blockResult.IsFailure)
                 return blockResult.Error;
@@ -289,9 +318,14 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
 
             if (saveOutcome.ShouldRetry)
             {
+                if (transaction is not null)
+                    await transaction.RollbackAsync(ct);
                 _repository.ClearChangeTracker();
                 continue;
             }
+
+            if (saveOutcome.Result.IsSuccess && transaction is not null)
+                await transaction.CommitAsync(ct);
 
             return saveOutcome.Result.IsFailure
                 ? saveOutcome.Result.Error
@@ -361,7 +395,45 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return AvailabilityErrors.SlotUnavailable;
     }
 
-    private async Task<VehicleCalendar> GetOrCreateCalendarAsync(
+    private async Task<IDbContextTransaction?> BeginRelationalTransactionAsync(CancellationToken ct)
+    {
+        var database = _dbContext.Database;
+        if (database is null || !database.IsRelational())
+            return null;
+
+        return await database.BeginTransactionAsync(ct);
+    }
+
+    private async Task<(bool ShouldRetry, Result Result)> FlushExpiredHoldsIfAnyAsync(
+        VehicleCalendar calendar,
+        Guid vehicleId,
+        int attempt,
+        DateTimeOffset now,
+        IDbContextTransaction? transaction,
+        CancellationToken ct)
+    {
+        if (calendar.ExpireHolds(now) <= 0)
+            return (false, Result.Success());
+
+        var expireSaveOutcome = await TrySaveChangesWithRetryAsync(
+            vehicleId,
+            attempt,
+            AvailabilityErrors.SlotUnavailable,
+            handleUniqueViolation: false,
+            ct);
+
+        if (expireSaveOutcome.ShouldRetry)
+        {
+            if (transaction is not null)
+                await transaction.RollbackAsync(ct);
+            _repository.ClearChangeTracker();
+            return (true, Result.Success());
+        }
+
+        return (false, expireSaveOutcome.Result);
+    }
+
+    private async Task<Result<VehicleCalendar>> GetOrCreateCalendarAsync(
         Guid vehicleId,
         DateTimeOffset now,
         CancellationToken ct)
@@ -370,7 +442,11 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         if (calendar is not null)
             return calendar;
 
-        calendar = VehicleCalendar.Create(vehicleId, now);
+        var calendarResult = VehicleCalendar.Create(vehicleId, now);
+        if (calendarResult.IsFailure)
+            return calendarResult.Error;
+
+        calendar = calendarResult.Value;
         _repository.Add(calendar);
         return calendar;
     }
@@ -435,8 +511,9 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
 
     private static Result ValidateVehicleAndRange(Guid vehicleId, DateTimeRange? range)
     {
-        if (vehicleId == Guid.Empty)
-            return AvailabilityErrors.InvalidVehicle;
+        var vehicleValidation = VehicleCalendar.ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation;
 
         if (range is null)
             return AvailabilityErrors.InvalidRange;
@@ -446,8 +523,9 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
 
     private static Result ValidateVehicleAndBooking(Guid vehicleId, Guid bookingId)
     {
-        if (vehicleId == Guid.Empty)
-            return AvailabilityErrors.InvalidVehicle;
+        var vehicleValidation = VehicleCalendar.ValidateVehicleId(vehicleId);
+        if (vehicleValidation.IsFailure)
+            return vehicleValidation;
 
         if (bookingId == Guid.Empty)
             return AvailabilityErrors.InvalidBooking;

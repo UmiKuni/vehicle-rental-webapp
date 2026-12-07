@@ -1,3 +1,5 @@
+using CarRental.Modules.Bookings.Contracts.Enums;
+
 namespace CarRental.Modules.Bookings.Contracts.Dtos;
 
 public sealed record BookingRentalDetailsDto(
@@ -9,5 +11,7 @@ public sealed record BookingRentalDetailsDto(
     DateTimeOffset StartTime,
     DateTimeOffset EndTime,
     decimal TotalRentAmount,
-    decimal SecurityDepositAmount);
+    decimal SecurityDepositAmount,
+    string Purpose = nameof(RentalPurpose.Personal),
+    string? PurposeNote = null);
 

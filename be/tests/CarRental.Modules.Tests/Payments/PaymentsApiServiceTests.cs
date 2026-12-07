@@ -315,6 +315,10 @@ public class PaymentsApiServiceTests
         details.Value.Status.Should().Be(DepositStatus.Deducted);
         details.Value.DeductedAmount.Should().Be(1_000_000m);
         details.Value.IsFrozen.Should().BeFalse();
+
+        var freezeSettled = await harness.Service.FreezeDepositAsync(bookingId);
+        freezeSettled.IsFailure.Should().BeTrue();
+        freezeSettled.Error.Code.Should().Be("deposit.invalid_state");
     }
 
     [Fact]

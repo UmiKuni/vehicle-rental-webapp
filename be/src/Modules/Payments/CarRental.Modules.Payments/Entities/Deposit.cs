@@ -8,6 +8,8 @@ namespace CarRental.Modules.Payments.Entities;
 
 internal class Deposit : AggregateRoot<DepositId>
 {
+    public static readonly TimeSpan PostReturnDisputeWindow = TimeSpan.FromHours(48);
+
     public Guid BookingId { get; private set; }
     public Money Amount { get; private set; } = null!;
     public DepositStatus Status { get; private set; }
@@ -16,6 +18,8 @@ internal class Deposit : AggregateRoot<DepositId>
     public bool IsFrozen { get; private set; }
     public DateTimeOffset? SettledAt { get; private set; }
     public string? Notes { get; private set; }
+
+    public bool CanBeReleased => Status == DepositStatus.Held && !IsFrozen;
 
     private Deposit() { }
 
@@ -39,25 +43,61 @@ internal class Deposit : AggregateRoot<DepositId>
         if (bookingId == Guid.Empty)
             return Result.Failure<Deposit>(PaymentsErrors.DepositInvalidBooking);
 
-        if (amount == null || amount.Amount < 0)
+        if (amount == null || amount.Amount <= 0)
             return Result.Failure<Deposit>(PaymentsErrors.DepositInvalidAmount);
 
         return Result.Success(new Deposit(DepositId.New(), bookingId, amount, now));
     }
 
-    public void Freeze()
+    public Money GetRefundedAmount() => Status switch
     {
+        DepositStatus.Released => Amount,
+        DepositStatus.Deducted => Money.Of(Math.Max(0L, Amount.Amount - DeductedAmount.Amount), Amount.Currency),
+        _ => Money.Zero(Amount.Currency)
+    };
+
+    public Result Freeze()
+    {
+        if (Status != DepositStatus.Held)
+            return PaymentsErrors.DepositInvalidState("Held", Status);
+
         IsFrozen = true;
+        return Result.Success();
     }
 
-    public void Unfreeze()
+    public Result Unfreeze()
     {
+        if (Status != DepositStatus.Held)
+            return PaymentsErrors.DepositInvalidState("Held", Status);
+
         IsFrozen = false;
+        return Result.Success();
     }
 
-    public void SetReleaseAfter(DateTimeOffset releaseAfter)
+    public Result SetReleaseAfter(DateTimeOffset releaseAfter)
     {
+        if (Status != DepositStatus.Held)
+            return PaymentsErrors.DepositInvalidState("Held", Status);
+
         ReleaseAfter = releaseAfter;
+        return Result.Success();
+    }
+
+    public Result ScheduleAutoReleaseAfterReturn(DateTimeOffset returnConfirmedAt) =>
+        SetReleaseAfter(returnConfirmedAt.Add(PostReturnDisputeWindow));
+
+    public Result AutoRelease(DateTimeOffset now)
+    {
+        if (Status != DepositStatus.Held)
+            return PaymentsErrors.DepositInvalidState("Held", Status);
+
+        if (IsFrozen)
+            return PaymentsErrors.Frozen;
+
+        if (!ReleaseAfter.HasValue || ReleaseAfter.Value > now)
+            return PaymentsErrors.ReleaseWindowNotElapsed;
+
+        return Release(now, "Auto-released after 48-hour post-return window");
     }
 
     public Result Release(DateTimeOffset now, string? note = null)
