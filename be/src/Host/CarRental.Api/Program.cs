@@ -85,6 +85,9 @@ builder.Services.Configure<RouteHandlerOptions>(options =>
 
 builder.Services.AddCarRentalOpenApi();
 
+// Liveness endpoint for Azure Container Apps probes (GET /health).
+builder.Services.AddHealthChecks();
+
 var app = builder.Build();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -128,6 +131,8 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
         }); //http://localhost:8080/scalar/v1
     }
 }
+
+app.MapHealthChecks("/health").AllowAnonymous();
 
 // Map Module Endpoints
 app.MapPricingEndpoints();
