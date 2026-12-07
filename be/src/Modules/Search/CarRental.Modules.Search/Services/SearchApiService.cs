@@ -5,6 +5,7 @@ using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Search.Contracts;
 using CarRental.Modules.Search.Contracts.Dtos;
 using CarRental.Modules.Search.Data;
+using CarRental.Modules.Search.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarRental.Modules.Search.Services;
@@ -61,7 +62,7 @@ public sealed class SearchApiService : ISearchApi
 
         var query = _dbContext.VehicleSearchDocuments
             .AsNoTracking()
-            .Where(d => d.IsPublished && d.PriceFrom.HasValue);
+            .Where(VehicleSearchDocument.VisibleExpression);
 
         if (!string.IsNullOrWhiteSpace(request.Brand))
             query = query.Where(d => d.Brand.ToLower().Contains(request.Brand.Trim().ToLower()));
@@ -79,14 +80,13 @@ public sealed class SearchApiService : ISearchApi
         if (center is not null)
         {
             var radius = request.RadiusKm!.Value;
-            var latitudeDelta = radius / 111.045;
-            var longitudeDelta = radius / (111.045 * Math.Max(Math.Cos(center.Latitude * Math.PI / 180), 0.01));
+            var bounds = center.GetBoundingBox(radius);
             query = query.Where(d =>
                 d.Location != null &&
-                d.Location.Latitude >= center.Latitude - latitudeDelta &&
-                d.Location.Latitude <= center.Latitude + latitudeDelta &&
-                d.Location.Longitude >= center.Longitude - longitudeDelta &&
-                d.Location.Longitude <= center.Longitude + longitudeDelta);
+                d.Location.Latitude >= bounds.MinLatitude &&
+                d.Location.Latitude <= bounds.MaxLatitude &&
+                d.Location.Longitude >= bounds.MinLongitude &&
+                d.Location.Longitude <= bounds.MaxLongitude);
         }
 
         var documents = await query

@@ -23,8 +23,8 @@ public class FleetIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Camry");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Toyota").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Camry").Value;
 
         db.VehicleBrands.Add(brand);
         db.VehicleModels.Add(model);

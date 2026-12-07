@@ -557,13 +557,23 @@ public static class DevelopmentDataSeeder
         foreach (var brand in Brands)
         {
             if (!await fleet.VehicleBrands.AnyAsync(item => item.Id == brand.Id))
-                fleet.VehicleBrands.Add(new VehicleBrand(brand.Id, brand.Name));
+            {
+                var result = VehicleBrand.Create(brand.Id, brand.Name);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleBrands.Add(result.Value);
+            }
         }
 
         foreach (var model in Models)
         {
             if (!await fleet.VehicleModels.AnyAsync(item => item.Id == model.Id))
-                fleet.VehicleModels.Add(new VehicleModel(model.Id, model.BrandId, model.Name));
+            {
+                var result = VehicleModel.Create(model.Id, model.BrandId, model.Name);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleModels.Add(result.Value);
+            }
         }
 
         await fleet.SaveChangesAsync();

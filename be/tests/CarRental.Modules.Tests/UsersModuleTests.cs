@@ -91,6 +91,56 @@ public class UsersModuleTests
     }
 
     [Fact]
+    public void UpdateVerificationProfile_WithoutExistingProfile_ShouldUseDefaultNameAndProvidedAddress()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+
+        var result = user.UpdateVerificationProfile(null, "123 Nguyen Hue");
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("Verified Customer");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WithNameAndNoAddress_ShouldPreserveExistingAddress()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.UpdateProfile("Old Name", "123 Nguyen Hue");
+
+        var result = user.UpdateVerificationProfile("New Name", null);
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("New Name");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WithoutName_WhenProfileExists_ShouldLeaveProfileUnchanged()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.UpdateProfile("Existing Name", "123 Nguyen Hue");
+
+        var result = user.UpdateVerificationProfile(null, "456 Le Loi");
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("Existing Name");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WhenBanned_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.Ban(Guid.NewGuid(), "Violation");
+
+        var result = user.UpdateVerificationProfile(null, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
     public void AddIdentityDocument_SameType_ShouldReplacePreviousDocument()
     {
         var user = User.Register("user@test.com", "0901234567", "pwd").Value;
@@ -116,6 +166,30 @@ public class UsersModuleTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
+    public void SubmitIdentityDocument_WithoutNewStorageKey_WhenBanned_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+        user.Ban(Guid.NewGuid(), "Violation");
+
+        var result = user.SubmitIdentityDocument(DocumentType.CCCD, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
+    public void SubmitIdentityDocument_WithoutStorageKey_WhenDocumentExists_ShouldSucceed()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+
+        var result = user.SubmitIdentityDocument(DocumentType.CCCD, null);
+
+        result.IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -153,6 +227,35 @@ public class UsersModuleTests
         var doc = user.IdentityDocuments.First();
         doc.VerificationStatus.Should().Be(DocumentVerificationStatus.Rejected);
         doc.RejectReason.Should().Be("Image is blurry");
+    }
+
+    [Fact]
+    public void VerifyDocument_WhenRejectedWithoutReason_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+        var document = user.IdentityDocuments.Single();
+
+        var result = user.VerifyDocument(document.Id, Guid.NewGuid(), false);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.reject_reason_required");
+        document.VerificationStatus.Should().Be(DocumentVerificationStatus.Pending);
+    }
+
+    [Theory]
+    [InlineData(DocumentType.CCCD, "123456789", true)]
+    [InlineData(DocumentType.CCCD, "12345678", false)]
+    [InlineData(DocumentType.GPLX, "123456789012", true)]
+    [InlineData(DocumentType.GPLX, "12345678901", false)]
+    public void IdentityDocument_ValidateNumber_ShouldApplyDocumentSpecificRules(
+        DocumentType type,
+        string number,
+        bool expectedSuccess)
+    {
+        var result = IdentityDocument.ValidateNumber(type, number);
+
+        result.IsSuccess.Should().Be(expectedSuccess);
     }
 
     [Fact]
@@ -417,11 +520,29 @@ public class UsersModuleTests
 
         var replacedById = Guid.NewGuid();
         var revokeTime = now.AddHours(2);
-        token.Revoke(replacedById, revokeTime);
+        var result = token.Revoke(replacedById, revokeTime);
 
+        result.IsSuccess.Should().BeTrue();
         token.IsActiveAt(revokeTime).Should().BeFalse();
         token.RevokedAt.Should().Be(revokeTime);
         token.ReplacedByTokenId.Should().Be(replacedById);
+
+        var duplicateRevoke = token.Revoke(Guid.NewGuid(), revokeTime.AddMinutes(1));
+        duplicateRevoke.IsSuccess.Should().BeFalse();
+        token.RevokedAt.Should().Be(revokeTime);
+        token.ReplacedByTokenId.Should().Be(replacedById);
+    }
+
+    [Fact]
+    public void User_IsVerified_AdminDoesNotRequireIdentityDocuments()
+    {
+        User.IsVerifiedFor(UserRole.Admin, false, false).Should().BeTrue();
+    }
+
+    [Fact]
+    public void User_IsVerified_NonAdminRequiresBothIdentityDocuments()
+    {
+        User.IsVerifiedFor(UserRole.Customer, true, false).Should().BeFalse();
     }
 
     // =========================================================================

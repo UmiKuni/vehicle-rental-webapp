@@ -20,4 +20,6 @@ internal static class ReviewsErrors
 
     public static Error MissingReason => Error.Validation("review.missing_reason", "A moderation reason is required to hide a review.");
 
+    public static Error InvalidState => Error.Conflict("review.invalid_state", "Review is not in a state that allows this moderation action.");
+
 }

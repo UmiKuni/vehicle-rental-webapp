@@ -10,4 +10,6 @@ internal static class NotificationsErrors
 
     public static Error InvalidDedupKey => Error.Validation("notification.invalid_dedup_key", "Deduplication key is required.");
 
+    public static Error InvalidState => Error.Conflict("notification.invalid_state", "A completed notification cannot change state.");
+
 }

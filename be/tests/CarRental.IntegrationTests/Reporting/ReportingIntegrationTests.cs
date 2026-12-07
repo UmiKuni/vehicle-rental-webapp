@@ -29,8 +29,8 @@ public class ReportingIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Mazda");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "CX-5");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Mazda").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "CX-5").Value;
         var vehicle = Vehicle.Create(
             ownerId,
             plateNumber,

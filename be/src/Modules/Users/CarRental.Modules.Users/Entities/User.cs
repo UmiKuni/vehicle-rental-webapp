@@ -32,7 +32,10 @@ public class User : AggregateRoot<UserId>
     public bool IsDriverLicenseVerified => _identityDocuments.Any(
         d => d.Type == DocumentType.GPLX && d.VerificationStatus == DocumentVerificationStatus.Verified);
 
-    public bool IsVerified => Role == UserRole.Admin || (IsIdVerified && IsDriverLicenseVerified);
+    public bool IsVerified => IsVerifiedFor(Role, IsIdVerified, IsDriverLicenseVerified);
+
+    public static bool IsVerifiedFor(UserRole role, bool isIdVerified, bool isDriverLicenseVerified) =>
+        role == UserRole.Admin || (isIdVerified && isDriverLicenseVerified);
 
     private User() { }
 
@@ -50,16 +53,25 @@ public class User : AggregateRoot<UserId>
 
     public static Result<User> Register(string email, string phone, string passwordHash)
     {
-        if (string.IsNullOrWhiteSpace(email))
-            return Result.Failure<User>(UsersErrors.InvalidEmail);
-
-        if (string.IsNullOrWhiteSpace(phone))
-            return Result.Failure<User>(UsersErrors.InvalidPhone);
+        var contactValidation = ValidateRegistrationContact(email, phone);
+        if (contactValidation.IsFailure)
+            return Result.Failure<User>(contactValidation.Error);
 
         if (string.IsNullOrWhiteSpace(passwordHash))
             return Result.Failure<User>(UsersErrors.InvalidPassword);
 
         return Result.Success(new User(UserId.New(), email, phone, passwordHash));
+    }
+
+    public static Result ValidateRegistrationContact(string email, string phone)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return Result.Failure(UsersErrors.InvalidEmail);
+
+        if (string.IsNullOrWhiteSpace(phone))
+            return Result.Failure(UsersErrors.InvalidPhone);
+
+        return Result.Success();
     }
 
     public static Result<User> RegisterExternal(
@@ -174,6 +186,22 @@ public class User : AggregateRoot<UserId>
         return Result.Success();
     }
 
+    public Result UpdateVerificationProfile(string? fullName, string? address)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure(UsersErrors.BannedProfile);
+
+        if (string.IsNullOrWhiteSpace(fullName) && CustomerProfile is not null)
+            return Result.Success();
+
+        var resolvedFullName = string.IsNullOrWhiteSpace(fullName)
+            ? "Verified Customer"
+            : fullName.Trim();
+        var resolvedAddress = address ?? CustomerProfile?.Address ?? string.Empty;
+
+        return UpdateProfile(resolvedFullName, resolvedAddress);
+    }
+
     public Result AddIdentityDocument(DocumentType type, string storageKey)
     {
         if (Status == UserStatus.Banned)
@@ -182,6 +210,7 @@ public class User : AggregateRoot<UserId>
         if (string.IsNullOrWhiteSpace(storageKey))
             return Result.Failure(UsersErrors.InvalidDocument);
 
+        storageKey = storageKey.Trim();
         var existing = _identityDocuments.FirstOrDefault(d => d.Type == type);
         if (existing is null)
         {
@@ -193,6 +222,19 @@ public class User : AggregateRoot<UserId>
         }
 
         return Result.Success();
+    }
+
+    public Result SubmitIdentityDocument(DocumentType type, string? storageKey)
+    {
+        if (Status == UserStatus.Banned)
+            return Result.Failure(UsersErrors.BannedDocuments);
+
+        if (!string.IsNullOrWhiteSpace(storageKey))
+            return AddIdentityDocument(type, storageKey);
+
+        return _identityDocuments.Any(document => document.Type == type)
+            ? Result.Success()
+            : Result.Failure(UsersErrors.DocumentMissing);
     }
 
     public Result VerifyDocumentByTypeMock(DocumentType type, string? storageKey = null)
@@ -272,9 +314,13 @@ public class User : AggregateRoot<UserId>
         if (doc == null)
             return Result.Failure(UsersErrors.DocumentNotFound);
 
-        doc.Verify(ok, reason);
-        return Result.Success();
+        return doc.Verify(ok, reason);
     }
+
+    public Result EnsureCanAuthenticate() =>
+        Status == UserStatus.Banned
+            ? Result.Failure(UsersErrors.BannedAccount)
+            : Result.Success();
 
     public Result Ban(Guid adminId, string reason)
     {
