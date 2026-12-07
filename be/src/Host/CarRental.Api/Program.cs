@@ -110,7 +110,9 @@ app.UseAuthorization();
 app.UseMiddleware<RateLimitingMiddleware>();
 
 // Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+if (app.Environment.IsDevelopment() ||
+    app.Environment.IsEnvironment("Testing") ||
+    app.Environment.IsStaging())
 {
     await app.ApplyMigrationsAsync();
 

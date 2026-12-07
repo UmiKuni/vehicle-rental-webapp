@@ -65,8 +65,8 @@ terraform apply tfplan
 
 After the first apply:
 
-1. Initialize extensions on the `carrental` database using `be/scripts/init-db.sql` (or EF Core migrations).
-2. Build and push the `carrental-api` image to ACR and deploy it to the Container App (run the `Backend CD (Staging)` workflow). Keep `container_image` at its quickstart default for the first apply, because the new ACR is still empty.
+1. Initialize required PostgreSQL extensions on the `carrental` database using `be/scripts/init-db.sql`.
+2. Build and push the `carrental-api` image to ACR and deploy it to the Container App (run the `Backend CD (Staging)` workflow). Keep `container_image` at its quickstart default for the first apply, because the new ACR is still empty. The app applies EF migrations at startup in `Staging`; development-only seed data and Scalar endpoints stay disabled.
 3. Once an image that serves `GET /health` is deployed, set `enable_health_probes = true` in `infra/terraform.tfvars` and re-apply so Container Apps enables HTTP liveness and readiness probes.
 
 Notes:
