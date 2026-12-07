@@ -10,6 +10,8 @@ export interface OwnerBooking {
   status: string
   totalAmount: number
   createdAt: string
+  purpose?: string
+  purposeNote?: string | null
 }
 
 export interface OwnerVehicle {
@@ -44,7 +46,11 @@ export interface OwnerBookingDetail extends OwnerBooking {
   pickupLocation: string
   totalRentAmount: number
   securityDepositAmount: number
+  purpose?: string
+  purposeNote?: string | null
 }
+
+export interface PublicRenterProfile { userId: string; fullName: string }
 
 export interface OwnerRevenueReport {
   ownerId: string
@@ -99,6 +105,12 @@ export const ownerApi = {
 
   rejectBooking: async (bookingId: string, reason: string) =>
     apiClient.put(`/bookings/${encodeURIComponent(bookingId)}/reject`, { reason }),
+
+  ownerCancelBooking: async (bookingId: string, reason: string) =>
+    apiClient.put(`/bookings/${encodeURIComponent(bookingId)}/owner-cancel`, { reason }),
+
+  getPublicRenterProfile: async (userId: string) =>
+    (await apiClient.get<PublicRenterProfile>(`/users/${encodeURIComponent(userId)}/public-profile`)).data,
 
   getBrands: async () => (await apiClient.get<VehicleBrand[]>('/fleet/brands')).data,
 

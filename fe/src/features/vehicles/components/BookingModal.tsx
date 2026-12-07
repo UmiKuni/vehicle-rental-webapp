@@ -4,7 +4,7 @@ import apiClient from '@/shared/lib/axios'
 import { ShieldAlert, LogIn } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Vehicle } from '@/types/vehicle.types'
-import type { Booking } from '@/types/booking.types'
+import type { Booking, RentalPurpose } from '@/types/booking.types'
 import { useCreateBooking } from '@/features/bookings/hooks/useBookings'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { availabilityApi, pricingApi } from '@/features/vehicles/api/vehicle.api'
@@ -49,6 +49,8 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const [startDate, setStartDate] = useState(initialStart)
   const [endDate, setEndDate] = useState(requestedEnd && requestedEnd > initialStart ? requestedEnd : addDaysToDateInput(initialStart, 2))
   const [pickupLocation, setPickupLocation] = useState('Vehicle rental station')
+  const [purpose, setPurpose] = useState<RentalPurpose>('Personal')
+  const [purposeNote, setPurposeNote] = useState('')
   const validDates = startDate >= tomorrow && endDate > startDate
   const availability = useQuery({
     queryKey: ['vehicle-availability', vehicle?.id, startDate, endDate],
@@ -108,7 +110,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
       return
     }
     if (isOwnerAccount) return
-    if (!validDates || !pickupLocation.trim() || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || availability.isLoading || availability.data?.isAvailable === false || quote.isLoading || quote.isError) return
+    if (!validDates || !pickupLocation.trim() || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || availability.isLoading || availability.data?.isAvailable === false || quote.isLoading || quote.isError) return
 
     createBooking(
       {
@@ -116,6 +118,8 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
         startDate,
         endDate,
         pickupLocation: pickupLocation.trim(),
+        purpose,
+        purposeNote: purpose === 'Other' ? purposeNote.trim() : undefined,
       },
       {
         onSuccess: (booking) => {
@@ -191,6 +195,14 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
             onPickupLocationChange={setPickupLocation}
           />
 
+          <div className="space-y-2">
+            <label htmlFor="booking-purpose" className="block text-xs font-semibold text-foreground">Purpose of rental</label>
+            <select id="booking-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value as RentalPurpose)} className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground">
+              <option value="Personal">Personal</option><option value="Business">Business</option><option value="FamilyTrip">Family trip</option><option value="AirportTransfer">Airport transfer</option><option value="Event">Event</option><option value="Other">Other</option>
+            </select>
+            {purpose === 'Other' && <div><label htmlFor="booking-purpose-note" className="mb-1 block text-xs text-muted-foreground">Tell us the purpose</label><textarea id="booking-purpose-note" value={purposeNote} onChange={(event) => setPurposeNote(event.target.value.slice(0, 500))} maxLength={500} required rows={2} className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground" placeholder="Reason for this rental"/><p className="mt-1 text-right text-[10px] text-muted-foreground">{purposeNote.length}/500</p></div>}
+          </div>
+
           {/* Booking contact is managed by the user account API. */}
           {user && (
             <div className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-[11px] text-muted-foreground">
@@ -222,7 +234,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
               form="booking-form"
               type="submit"
               loading={isPending}
-              disabled={isOwnerAccount || !validDates || !pickupLocation.trim() || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || availability.isLoading || availability.isError || availability.data?.isAvailable === false || quote.isLoading || quote.isError}
+              disabled={isOwnerAccount || !validDates || !pickupLocation.trim() || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || availability.isLoading || availability.isError || availability.data?.isAvailable === false || quote.isLoading || quote.isError}
               className="w-full h-12 rounded-xl bg-[#1a8a9d] hover:bg-[#147485] text-white font-bold text-sm shadow-md transition-all active-press"
             >
               Confirm Booking · {new Intl.NumberFormat('en-US').format(totalAmount)} VND

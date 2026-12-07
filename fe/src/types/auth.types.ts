@@ -40,6 +40,8 @@ export interface AuthUser {
   fullName: string
   role: UserRole
   avatar?: string
+  emailVerified?: boolean
+  hasPassword?: boolean
 }
 
 export type UserRole = 'ADMIN' | 'MANAGER' | 'STAFF' | 'OWNER' | 'CUSTOMER' | 'GUEST'

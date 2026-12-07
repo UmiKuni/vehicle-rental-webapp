@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -13,6 +13,8 @@ import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
+import { useGoogleLogin } from '../hooks/useGoogleLogin'
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
@@ -24,6 +26,8 @@ export default function LoginPage() {
   const isOwnerLogin = location.pathname === ROUTES.OWNER_LOGIN
   const isStandaloneLogin = location.pathname === ROUTES.LOGIN || isOwnerLogin
   const { mutate: login, isPending, error } = useLogin(setPortalChoice)
+  const googleLogin = useGoogleLogin()
+  const handleGoogleCredential = useCallback((credential: string) => { void googleLogin(credential) }, [googleLogin])
 
   const {
     register,
@@ -167,7 +171,9 @@ export default function LoginPage() {
             >
               Sign In
             </Button>
+            {!isAdminLogin && !isOwnerLogin && <div className="flex justify-end"><Link to="/forgot-password" className="text-xs font-semibold text-[#176f70] hover:underline">Forgot password?</Link></div>}
           </form>
+          {!isAdminLogin && !isOwnerLogin && <div className="mt-4"><GoogleSignInButton onCredential={handleGoogleCredential} /></div>}
         </div>
       </div>
 

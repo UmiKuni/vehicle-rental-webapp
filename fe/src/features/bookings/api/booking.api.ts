@@ -11,6 +11,8 @@ interface BookingSummaryDto {
   status: string
   totalAmount?: number
   createdAt: string
+  purpose?: string
+  purposeNote?: string | null
 }
 
 interface BookingDetailDto extends BookingSummaryDto {
@@ -21,6 +23,8 @@ interface BookingDetailDto extends BookingSummaryDto {
   pickupLocation: string
   totalRentAmount: number
   securityDepositAmount: number
+  purpose?: string
+  purposeNote?: string | null
 }
 
 interface PagedBookings {
@@ -81,6 +85,8 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
     pickupLocation: detail.pickupLocation ?? '',
     status: mapStatus(dto.status),
     createdAt: dto.createdAt,
+    purpose: (dto.purpose ?? 'Personal') as Booking['purpose'],
+    purposeNote: dto.purposeNote ?? undefined,
   }
 }
 
@@ -102,6 +108,8 @@ export const bookingApi = {
       pickupLocation: payload.pickupLocation.trim(),
       includeInsurance: false,
       notes: payload.note ?? null,
+      purpose: payload.purpose,
+      purposeNote: payload.purpose === 'Other' ? payload.purposeNote?.trim() : null,
     })
     return mapBooking(data)
   },

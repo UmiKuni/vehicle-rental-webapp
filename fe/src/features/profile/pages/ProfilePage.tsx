@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ShieldAlert, ChevronRight, LogOut, User, Mail, Shield,
@@ -10,6 +11,7 @@ import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { getInitials } from '@/shared/utils'
 import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import { authApi } from '@/features/auth/api/auth.api'
 
 // ─── Sub-components to keep this file under 250 lines ────────────────────────
 
@@ -120,6 +122,25 @@ function InfoRow({ icon: Icon, label, value }: { icon: typeof User; label: strin
   )
 }
 
+function EmailVerificationBanner({ email }: { email: string }) {
+  const [sending, setSending] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const resend = async () => {
+    setSending(true)
+    setFailed(false)
+    try { await authApi.resendVerification(email); setSent(true) }
+    catch { setFailed(true) }
+    finally { setSending(false) }
+  }
+  return <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+    <p className="m-0 text-sm font-semibold text-amber-900 dark:text-amber-200">Verify your email address</p>
+    <p className="mb-0 mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{sent ? `A verification link was sent to ${email}.` : `Confirm ${email} to secure your account and receive account updates.`}</p>
+    {failed && <p role="alert" className="mb-0 mt-2 text-xs text-red-700">Could not request a verification email. Try again.</p>}
+    {!sent && <button type="button" disabled={sending} onClick={() => void resend()} className="mt-3 min-h-10 rounded-lg bg-amber-700 px-4 text-xs font-bold text-white disabled:opacity-50">{sending ? 'Sending…' : 'Resend verification email'}</button>}
+  </div>
+}
+
 // ─── Main Profile Page ────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const { user, logout } = useAuth()
@@ -166,6 +187,8 @@ export default function ProfilePage() {
           </Link>
         </div>
       </div>
+
+      {user?.emailVerified === false && user.email && <EmailVerificationBanner email={user.email} />}
 
       {/* ── Quick Dev/Demo State Switcher ── */}
 

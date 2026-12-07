@@ -8,6 +8,7 @@ import { MobileLayout } from '@/app/layouts/MobileLayout'
 // Lazy loaded pages
 const LoginPage        = lazy(() => import('@/features/auth/pages/LoginPage'))
 const RegisterPage     = lazy(() => import('@/features/auth/pages/RegisterPage'))
+const AuthActionPage = lazy(() => import('@/features/auth/pages/AuthActionPage'))
 const AuthPage = lazy(() => import('@/features/auth/pages/AuthPage'))
 const DashboardPage    = lazy(() => import('@/features/dashboard/pages/DashboardPage'))
 const NotFoundPage     = lazy(() => import('@/features/not-found/pages/NotFoundPage'))
@@ -61,6 +62,9 @@ const router = createBrowserRouter([
   },
   { path: ROUTES.LOGIN, element: wrap(LoginPage) },
   { path: ROUTES.REGISTER, element: wrap(RegisterPage) },
+  { path: '/verify-email', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="verify-email" /></Suspense> },
+  { path: '/forgot-password', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="forgot-password" /></Suspense> },
+  { path: '/reset-password', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="reset-password" /></Suspense> },
   { path: ROUTES.ADMIN, element: <AdminEntryRoute /> },
   { path: ROUTES.OWNER, element: <OwnerEntryRoute /> },
   { path: ROUTES.OWNER_LOGIN, element: <OwnerLoginRoute />, children: [{ index: true, element: wrap(LoginPage) }] },
