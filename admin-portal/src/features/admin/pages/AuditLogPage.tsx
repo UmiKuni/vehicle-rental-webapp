@@ -6,7 +6,7 @@ import type { AuditEntry, AuditFilters } from '@/features/admin/api/audit.api'
 import { getErrorMessage } from '@/shared/lib/query-client'
 
 const emptyFilters: AuditFilters = { page: 1, pageSize: 20 }
-const inputClass = 'h-10 w-full rounded-lg border border-[#d8e2e1] bg-white px-3 text-sm text-[#243331] outline-none focus:border-[#168a8c] focus:ring-2 focus:ring-[#168a8c]/10'
+const inputClass = 'h-10 w-full rounded-lg border border-[#d8e2e1] bg-white px-3 text-sm text-[#243331] outline-none focus:border-[#bdc9c6] focus:ring-2 focus:ring-[#687a75]/10'
 
 function StateValue({ value }: { value: string | null }) {
   if (!value) return <span className="text-[#879492]">No snapshot</span>

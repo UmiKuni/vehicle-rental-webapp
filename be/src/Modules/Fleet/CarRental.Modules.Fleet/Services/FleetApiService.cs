@@ -508,6 +508,10 @@ public sealed class FleetApiService : IFleetApi
             return Result.Failure<ModelDto>(FleetErrors.ModelDuplicate);
 
         var previousBrandId = model.BrandId;
+        var updateResult = model.Update(dto.BrandId, name);
+        if (updateResult.IsFailure)
+            return Result.Failure<ModelDto>(updateResult.Error);
+
         var affectedVehicles = await _dbContext.Vehicles
             .Where(vehicle => vehicle.ModelId == modelId)
             .ToListAsync(ct);
@@ -523,10 +527,6 @@ public sealed class FleetApiService : IFleetApi
             if (updateVehicleResult.IsFailure)
                 return Result.Failure<ModelDto>(updateVehicleResult.Error);
         }
-
-        var updateResult = model.Update(dto.BrandId, name);
-        if (updateResult.IsFailure)
-            return Result.Failure<ModelDto>(updateResult.Error);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateModelsCacheAsync(dto.BrandId, previousBrandId, ct);
         await RefreshVehicleSearchDocumentsAsync(affectedVehicles, ct);

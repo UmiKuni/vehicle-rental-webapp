@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { CalendarClock, CarFront, LayoutDashboard, LogOut } from 'lucide-react'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { APP_NAME, ROUTES } from '@/shared/constants'
@@ -9,16 +9,8 @@ const navigation = [
   { to: ROUTES.OWNER_VEHICLES, label: 'My vehicles', icon: CarFront },
 ]
 
-const titles: Record<string, string> = {
-  [ROUTES.OWNER_DASHBOARD]: 'Overview',
-  [ROUTES.OWNER_BOOKINGS]: 'Booking requests',
-  [ROUTES.OWNER_VEHICLES]: 'My vehicles',
-}
-
 export function OwnerLayout() {
   const { user, logout } = useAuth()
-  const location = useLocation()
-  const title = titles[location.pathname] ?? 'Owner workspace'
 
   return (
     <div className="min-h-dvh bg-[#f4f7f6] text-[#1b2a28] lg:flex">

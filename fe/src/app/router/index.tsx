@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { ROUTES } from '@/shared/constants'
-import { ProtectedRoute, AdminEntryRoute, AdminLoginRoute, AdminRoute, OwnerEntryRoute, OwnerLoginRoute, OwnerRoute } from './ProtectedRoute'
-import { DashboardLayout } from '@/app/layouts/DashboardLayout'
+import { ProtectedRoute, OwnerEntryRoute, OwnerLoginRoute, OwnerRoute } from './ProtectedRoute'
+import { AdminPortalRedirect } from './AdminPortalRedirect'
 import { MobileLayout } from '@/app/layouts/MobileLayout'
 
 // Lazy loaded pages
@@ -10,7 +10,6 @@ const LoginPage        = lazy(() => import('@/features/auth/pages/LoginPage'))
 const RegisterPage     = lazy(() => import('@/features/auth/pages/RegisterPage'))
 const AuthActionPage = lazy(() => import('@/features/auth/pages/AuthActionPage'))
 const AuthPage = lazy(() => import('@/features/auth/pages/AuthPage'))
-const DashboardPage    = lazy(() => import('@/features/dashboard/pages/DashboardPage'))
 const NotFoundPage     = lazy(() => import('@/features/not-found/pages/NotFoundPage'))
 const ProfilePage      = lazy(() => import('@/features/profile/pages/ProfilePage'))
 const ProfileEditPage  = lazy(() => import('@/features/profile/pages/ProfileEditPage'))
@@ -26,11 +25,6 @@ const BookingPaymentPage = lazy(() => import('@/features/payments/pages/BookingP
 const PaymentResultPage = lazy(() => import('@/features/payments/pages/PaymentResultPage'))
 const SettlementPage = lazy(() => import('@/features/payments/pages/SettlementPage'))
 const NotificationsPage = lazy(() => import('@/features/notifications/pages/NotificationsPage'))
-const AdminVehiclesPage = lazy(() => import('@/features/admin/pages/AdminVehiclesPage'))
-const AdminCatalogPage = lazy(() => import('@/features/admin/pages/AdminCatalogPage'))
-const AdminUsersPage = lazy(() => import('@/features/admin/pages/AdminUsersPage'))
-const IdentityVerificationsPage = lazy(() => import('@/features/admin/pages/IdentityVerificationsPage'))
-const AuditLogPage = lazy(() => import('@/features/admin/pages/AuditLogPage'))
 const OwnerDashboardPage = lazy(() => import('@/features/owner/pages/OwnerDashboardPage'))
 const OwnerBookingsPage = lazy(() => import('@/features/owner/pages/OwnerBookingsPage'))
 const OwnerVehiclesPage = lazy(() => import('@/features/owner/pages/OwnerVehiclesPage'))
@@ -54,17 +48,14 @@ function wrap(Page: React.ComponentType) {
 }
 
 const router = createBrowserRouter([
-  {
-    path: ROUTES.ADMIN_LOGIN,
-    element: <AdminLoginRoute />,
-    children: [{ index: true, element: wrap(LoginPage) }],
-  },
   { path: ROUTES.LOGIN, element: wrap(LoginPage) },
   { path: ROUTES.REGISTER, element: wrap(RegisterPage) },
   { path: '/verify-email', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="verify-email" /></Suspense> },
   { path: '/forgot-password', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="forgot-password" /></Suspense> },
   { path: '/reset-password', element: <Suspense fallback={<PageLoader />}><AuthActionPage action="reset-password" /></Suspense> },
-  { path: ROUTES.ADMIN, element: <AdminEntryRoute /> },
+  { path: '/admin/*', element: <AdminPortalRedirect /> },
+  { path: '/dashboard/*', element: <AdminPortalRedirect /> },
+  { path: '/users', element: <AdminPortalRedirect /> },
   { path: ROUTES.OWNER, element: <OwnerEntryRoute /> },
   { path: ROUTES.OWNER_LOGIN, element: <OwnerLoginRoute />, children: [{ index: true, element: wrap(LoginPage) }] },
 
@@ -82,31 +73,7 @@ const router = createBrowserRouter([
     }],
   },
 
-  // Keep existing bookmarks working as the admin URLs move under /admin.
-  { path: '/dashboard', element: <Navigate to={ROUTES.DASHBOARD} replace /> },
-  { path: '/dashboard/vehicles', element: <Navigate to={ROUTES.ADMIN_VEHICLES} replace /> },
-  { path: '/dashboard/catalog', element: <Navigate to={ROUTES.ADMIN_CATALOG} replace /> },
-  { path: '/users', element: <Navigate to={ROUTES.USERS} replace /> },
-
-  // ── Public Auth Pages ───────────────────────────────────────────────────────
-  // ── Root & Admin Desktop Dashboard ──────────────────────────────────────────
-  {
-    element: <AdminRoute />,
-    children: [
-      {
-        element: <DashboardLayout />,
-        children: [
-          { path: ROUTES.DASHBOARD, element: wrap(DashboardPage) },
-          { path: ROUTES.ADMIN_VEHICLES, element: wrap(AdminVehiclesPage) },
-          { path: ROUTES.ADMIN_CATALOG, element: wrap(AdminCatalogPage) },
-          { path: ROUTES.USERS, element: wrap(AdminUsersPage) },
-          { path: ROUTES.ADMIN_VERIFICATIONS, element: wrap(IdentityVerificationsPage) },
-          { path: ROUTES.AUDIT, element: wrap(AuditLogPage) },
-        ],
-      },
-    ],
-  },
-
+  // ── Customer and owner routes ──────────────────────────────────────────────
   // ── Mobile PWA layout (Public vehicle browsing + Protected user pages) ────
   {
     element: <MobileLayout />,

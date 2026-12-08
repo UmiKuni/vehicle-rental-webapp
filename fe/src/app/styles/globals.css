@@ -292,6 +292,12 @@
 .goong-map-shell { overflow: hidden; background: #e9eee6; }
 .goong-map-shell > .goong-map { position: absolute; inset: 0; height: 100%; }
 .goong-map canvas { filter: saturate(1.2) contrast(1.08); }
+.goong-map-zoom-controls { position: absolute; z-index: 3; top: 40%; right: 12px; display: grid; overflow: hidden; transform: translateY(-50%); border: 1px solid #ffffff24; border-radius: 14px; background: #101312; box-shadow: 0 4px 14px #10231e55; }
+.goong-map-zoom-controls button { width: 48px; height: 48px; display: grid; place-items: center; border: 0; background: transparent; color: #fff; cursor: pointer; touch-action: manipulation; transition: background-color .15s ease, color .15s ease; }
+.goong-map-zoom-controls button + button { border-top: 1px solid #ffffff24; }
+.goong-map-zoom-controls button:hover { background: #283632; }
+.goong-map-zoom-controls button:active { background: #3b4c46; }
+.goong-map-zoom-controls button:focus-visible { position: relative; z-index: 1; outline: 2px solid #75d8b4; outline-offset: -3px; }
 .goong-map-status { position: absolute; z-index: 2; inset: 0 0 44%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; background: #eef2ec; color: #52665d; text-align: center; font-size: 11px; line-height: 1.5; }
 .goong-map-status svg { color: #347a65; }
 .goong-map-status span { max-width: 240px; }
@@ -438,6 +444,7 @@ body:has(.vehicle-search-page.is-active),
 .vehicle-search-page.is-expanded > .search-toolbar,
 .vehicle-search-page.is-expanded > .search-query-row { opacity: 0; visibility: hidden; transform: translateY(-12px); pointer-events: none; transition-delay: 0s, 0s, .18s; }
 .vehicle-search-page.is-expanded .goong-map-attribution { display: none; }
+.vehicle-search-page.is-expanded .goong-map-zoom-controls { display: none; }
 .vehicle-search-page > .search-map-stage {
   position: absolute;
   z-index: 0;

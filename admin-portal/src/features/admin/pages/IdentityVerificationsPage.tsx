@@ -136,7 +136,7 @@ export default function IdentityVerificationsPage() {
       )}
 
       {rejecting && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#14251c80] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setRejecting(null) }}>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-white/20 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setRejecting(null) }}>
           <section role="dialog" aria-modal="true" aria-labelledby="reject-document-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <p className="mb-2 text-[10px] font-bold tracking-[.14em] text-[#849087]">IDENTITY REVIEW</p>
             <h2 id="reject-document-title" className="m-0 text-xl font-bold text-[#20312c]">Reject this document?</h2>

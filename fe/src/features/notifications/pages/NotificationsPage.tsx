@@ -1,6 +1,4 @@
-import { Link } from 'react-router-dom'
-import { ArrowLeft, Bell, BellRing } from 'lucide-react'
-import { ROUTES } from '@/shared/constants'
+import { Bell, BellRing } from 'lucide-react'
 import { useRealtimeNotifications } from '@/shared/contexts/NotificationRealtimeContext'
 
 export default function NotificationsPage() {

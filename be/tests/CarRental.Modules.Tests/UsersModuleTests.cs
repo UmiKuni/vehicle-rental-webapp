@@ -11,6 +11,35 @@ namespace CarRental.Modules.Tests;
 
 public class UsersModuleTests
 {
+    [Theory]
+    [InlineData("AB12345")]
+    [InlineData("VN-123456789012345678901234567")]
+    public void IdentityDocument_ValidateNumber_InternationalPermitAcceptsFiveToThirtyLettersDigitsAndHyphens(string number)
+    {
+        IdentityDocument.ValidateNumber(DocumentType.GPLX, number, LicenseClass.IDP)
+            .IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("AB12")]
+    [InlineData("VN 12345")]
+    [InlineData("VN_12345")]
+    [InlineData("VN-1234567890123456789012345678")]
+    public void IdentityDocument_ValidateNumber_InternationalPermitRejectsInvalidNumber(string number)
+    {
+        IdentityDocument.ValidateNumber(DocumentType.GPLX, number, LicenseClass.IDP)
+            .IsFailure.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IdentityDocument_ValidateNumber_DomesticLicenseStillRequiresTwelveDigits()
+    {
+        IdentityDocument.ValidateNumber(DocumentType.GPLX, "123456789012", LicenseClass.B2)
+            .IsSuccess.Should().BeTrue();
+        IdentityDocument.ValidateNumber(DocumentType.GPLX, "AB12345", LicenseClass.B2)
+            .IsFailure.Should().BeTrue();
+    }
+
     [Fact]
     public void Register_ShouldInitializeWithCustomerRoleAndActiveStatus()
     {

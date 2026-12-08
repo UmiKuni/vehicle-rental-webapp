@@ -67,7 +67,7 @@ export default function AdminVehiclesPage() {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'fleet'] })
     },
     onError: () =>
-      toast.error('Could not update this vehicle. Check the API response and permissions.'),
+      toast.error('Could not update this vehicle. Check your access and try again.'),
   })
   const rows = (vehicles.data ?? []).filter((vehicle) =>
     `${vehicle.plateNumber} ${vehicle.brandName} ${vehicle.modelName} ${vehicle.status} ${vehicle.vehicleId}`
@@ -78,12 +78,12 @@ export default function AdminVehiclesPage() {
   if (vehicles.isError)
     return (
       <ErrorState
-        message="Could not load the fleet from the API."
+        message="Could not load the fleet. Please try again."
         onRetry={() => void vehicles.refetch()}
       />
     )
   return (
-    <div className="space-y-4">
+    <div className="admin-page space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <p className="mb-1.5 text-[10px] font-extrabold tracking-[.14em] text-[#178b8d]">
@@ -321,7 +321,7 @@ export default function AdminVehiclesPage() {
             </label>
             {mutation.isError && (
               <p role="alert" className="mt-3 text-xs text-red-700">
-                The API could not complete this action. Please retry.
+                Could not complete this action. Please try again.
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">

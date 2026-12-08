@@ -433,7 +433,10 @@ public class UsersApiService : IUsersApi
         if (user is null)
             return Result.Failure<UserVerificationStatusDto>(UsersErrors.NotFound);
 
-        var licenseNumberResult = IdentityDocument.ValidateNumber(DocumentType.GPLX, dto?.LicenseNumber);
+        var licenseNumberResult = IdentityDocument.ValidateNumber(
+            DocumentType.GPLX,
+            dto?.LicenseNumber,
+            dto?.LicenseClass);
         if (licenseNumberResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(licenseNumberResult.Error);
 

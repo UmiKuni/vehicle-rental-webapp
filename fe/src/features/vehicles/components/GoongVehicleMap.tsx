@@ -6,7 +6,7 @@ import {
   setWorkerUrl,
 } from 'maplibre-gl'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { MapPinned } from 'lucide-react'
+import { MapPinned, Minus, Plus } from 'lucide-react'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Vehicle } from '@/types/vehicle.types'
 
@@ -199,6 +199,16 @@ export function GoongVehicleMap({ vehicles, selectedVehicleId, currentLocation, 
   return (
     <div className="goong-map-shell" aria-label="Map of matching vehicles">
       <div ref={containerRef} className="goong-map" role="region" aria-label="Interactive Goong map" />
+      {status === 'ready' && (
+        <div className="goong-map-zoom-controls" role="group" aria-label="Map zoom controls">
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
+            <Plus size={22} strokeWidth={2.5} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => mapRef.current?.zoomOut()}>
+            <Minus size={22} strokeWidth={2.5} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <span className="goong-map-attribution" aria-label="Map data by Goong">© Goong</span>
       {status !== 'ready' && (
         <div className="goong-map-status" role={status === 'error' ? 'alert' : 'status'}>
