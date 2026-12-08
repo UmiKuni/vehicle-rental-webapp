@@ -7,7 +7,7 @@ internal static class PaymentsErrors
 {
     public static Error DepositInvalidBooking => Error.Validation("deposit.invalid_booking", "Booking ID is required.");
 
-    public static Error DepositInvalidAmount => Error.Validation("deposit.invalid_amount", "Deposit amount cannot be negative.");
+    public static Error DepositInvalidAmount => Error.Validation("deposit.invalid_amount", "Deposit amount must be greater than zero.");
 
     public static Error Frozen => Error.Conflict("deposit.frozen", "Cannot release a frozen deposit.");
 
@@ -23,6 +23,8 @@ internal static class PaymentsErrors
     public static Error DepositNotFound => Error.NotFound("deposit.not_found", "Security deposit was not found.");
 
     public static Error InvalidDeductAmount => Error.Validation("deposit.invalid_deduct_amount", "Deduction amount must be greater than zero.");
+
+    public static Error ReleaseWindowNotElapsed => Error.Conflict("deposit.release_window_not_elapsed", "Deposit auto-release window has not elapsed yet.");
 
     public static Error InvalidBooking => Error.Validation("payment.invalid_booking", "Booking ID is required.");
 

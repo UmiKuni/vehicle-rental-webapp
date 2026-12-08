@@ -68,4 +68,10 @@ internal static class HandoverErrors
 
     public static Error AlreadyExistsForType =>
         Error.Conflict("handover.already_exists", "A handover of this type already exists for the booking.");
+
+    public static Error PickupTooEarly =>
+        Error.Conflict("handover.pickup_too_early", "Pickup handover cannot be started more than 2 hours before the scheduled start time.");
+
+    public static Error BookingWindowExpired =>
+        Error.Conflict("handover.booking_window_expired", "Cannot start pickup handover after the booking end time has passed.");
 }

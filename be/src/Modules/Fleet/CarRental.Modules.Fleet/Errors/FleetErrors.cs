@@ -10,6 +10,8 @@ internal static class FleetErrors
 
     public static Error InvalidSeats => Error.Validation("fleet.invalid_seats", "Seats must be greater than zero.");
 
+    public static Error InvalidTransmission => Error.Validation("fleet.invalid_transmission", "A valid vehicle transmission is required.");
+
     public static Error InvalidLocation => Error.Validation("fleet.invalid_location", "Valid vehicle location is required.");
 
     public static Error InvalidAddress => Error.Validation("fleet.invalid_address", "Address is required.");

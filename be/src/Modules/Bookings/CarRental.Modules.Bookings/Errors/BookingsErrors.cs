@@ -53,6 +53,22 @@ internal static class BookingsErrors
 
     public static Error InvalidPenaltyParty => Error.Validation("booking.invalid_penalty_party", "Penalty party must be 'Customer', 'Owner', or 'None'.");
 
+    public static Error NotYetExpired => Error.Conflict("booking.not_yet_expired", "Booking has not reached its expiration deadline.");
+
+    public static Error BookingTooFarInAdvance => Error.Validation("booking.too_far_in_advance", "Booking start time cannot be more than 30 days in advance.");
+
+    public static Error BookingAlreadyStarted => Error.Conflict("booking.already_started", "Cannot approve a booking whose start time has already passed.");
+
+    public static Error PickupTooEarly => Error.Conflict("booking.pickup_too_early", "Trip cannot be started more than 2 hours before the scheduled start time.");
+
+    public static Error BookingWindowExpired => Error.Conflict("booking.window_expired", "Cannot start a trip after the booking end time has passed.");
+
+    public static Error InvalidRentalPurpose => Error.Validation("booking.invalid_rental_purpose", "Rental purpose must be one of: Personal, Business, FamilyTrip, AirportTransfer, Event, Other.");
+
+    public static Error PurposeNoteRequired => Error.Validation("booking.purpose_note_required", "Purpose note is required when rental purpose is 'Other'.");
+
+    public static Error PurposeNoteTooLong => Error.Validation("booking.purpose_note_too_long", "Purpose note cannot exceed 500 characters.");
+
     public static Error CustomerNotEligible(string reason) =>
         Error.Validation(
             "booking.customer_not_eligible",

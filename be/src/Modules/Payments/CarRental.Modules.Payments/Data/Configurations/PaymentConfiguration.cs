@@ -102,5 +102,9 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(p => p.Version)
             .IsRowVersion()
             .HasColumnName("xmin");
+
+        builder.Ignore(p => p.HasDeposit);
+        builder.Ignore(p => p.RemainingRefundableAmount);
+        builder.Ignore(p => p.CanBeRefunded);
     }
 }

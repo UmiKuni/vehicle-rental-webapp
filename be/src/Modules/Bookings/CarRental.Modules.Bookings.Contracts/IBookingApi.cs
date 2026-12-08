@@ -50,6 +50,12 @@ public interface IBookingApi
         string reason,
         CancellationToken ct = default);
 
+    Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(
+        Guid bookingId,
+        Guid ownerId,
+        string reason,
+        CancellationToken ct = default);
+
     Task<Result<BookingDetailDto>> AdminCancelAsync(
         Guid bookingId,
         Guid adminId,

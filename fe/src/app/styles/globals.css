@@ -291,6 +291,7 @@
 .goong-map-shell,.goong-map { position: absolute; inset: 0; }
 .goong-map-shell { overflow: hidden; background: #e9eee6; }
 .goong-map-shell > .goong-map { position: absolute; inset: 0; height: 100%; }
+.goong-map canvas { filter: saturate(1.2) contrast(1.08); }
 .goong-map-status { position: absolute; z-index: 2; inset: 0 0 44%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; background: #eef2ec; color: #52665d; text-align: center; font-size: 11px; line-height: 1.5; }
 .goong-map-status svg { color: #347a65; }
 .goong-map-status span { max-width: 240px; }
@@ -331,10 +332,12 @@
 .dark .vehicle-search-page { background: #101817; }
 .dark .search-location-icon,.dark .goong-map-status svg { color: #6fd0b0; }
 .dark .search-location-copy small,.dark .search-results-kicker,.dark .sheet-handle-text { color: #98aaa3; }
-.dark .search-location-copy input,.dark .search-query-row input { color: #e5eeeb; }
+.dark .search-location-copy input { color: #243a35; }
+.dark .search-query-row input { color: #e5eeeb; }
 .dark .locate-button,.dark .search-query-row { border-color: #35423e; background: #18211f; color: #a9bbb4; }
 .dark .filter-open-button { border-color: #287f70; background: #206b5d; }
 .dark .search-query-row input::placeholder { color: #82948d; }
+.dark .goong-map canvas { filter: saturate(1.4) contrast(1.18) brightness(.98); }
 .dark .goong-map-shell { background: #17211e; }
 .dark .goong-map-status { background: #17211e; color: #c0cec8; }
 .dark .goong-map-attribution { color: #263c34; }

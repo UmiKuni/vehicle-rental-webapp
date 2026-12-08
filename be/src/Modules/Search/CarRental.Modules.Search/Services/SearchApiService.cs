@@ -94,7 +94,7 @@ public sealed class SearchApiService : ISearchApi
             .ThenBy(d => d.PriceFrom)
             .ToListAsync(ct);
 
-        var results = documents
+        var matchingVehicles = documents
             .Select(d => new
             {
                 Document = d,
@@ -102,6 +102,14 @@ public sealed class SearchApiService : ISearchApi
             })
             .Where(item => center is null || item.DistanceKm <= request.RadiusKm)
             .ToList();
+
+        var results = center is null
+            ? matchingVehicles
+            : matchingVehicles
+                .OrderBy(item => item.DistanceKm)
+                .ThenByDescending(item => item.Document.AverageRating ?? 0)
+                .ThenBy(item => item.Document.PriceFrom)
+                .ToList();
 
         var totalCount = results.Count;
         var items = results

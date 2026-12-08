@@ -70,6 +70,9 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (seats <= 0)
             return Result.Failure<Vehicle>(FleetErrors.InvalidSeats);
 
+        if (!Enum.IsDefined(transmission))
+            return Result.Failure<Vehicle>(FleetErrors.InvalidTransmission);
+
         if (location == null)
             return Result.Failure<Vehicle>(FleetErrors.InvalidLocation);
 
@@ -98,8 +101,14 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (seats <= 0)
             return Result.Failure(FleetErrors.InvalidSeats);
 
+        if (!Enum.IsDefined(transmission))
+            return Result.Failure(FleetErrors.InvalidTransmission);
+
         if (location == null)
             return Result.Failure(FleetErrors.InvalidLocation);
+
+        if (string.IsNullOrWhiteSpace(address))
+            return Result.Failure(FleetErrors.InvalidAddress);
 
         BrandId = brandId;
         ModelId = modelId;

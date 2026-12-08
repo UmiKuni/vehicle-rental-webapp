@@ -55,6 +55,19 @@ namespace CarRental.Modules.Bookings.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("pickup_location");
 
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Personal")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("PurposeNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("purpose_note");
+
                     b.Property<DateTimeOffset>("StartTime")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_time");
@@ -93,7 +106,6 @@ namespace CarRental.Modules.Bookings.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Bookings.Entities.BookingLineItem", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -117,7 +129,6 @@ namespace CarRental.Modules.Bookings.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Bookings.Entities.BookingStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 

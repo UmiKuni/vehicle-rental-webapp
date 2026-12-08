@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CarFront, Eye, EyeOff, Plus, Settings2 } from 'lucide-react'
+import { CalendarDays, CarFront, Eye, EyeOff, Pencil, Plus, Settings2, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { getErrorMessage } from '@/shared/lib/query-client'
 import { ownerApi } from '../api/owner.api'
 import type { OwnerVehicle } from '../api/owner.api'
 import { Status } from './OwnerDashboardPage'
+import { reviewApi } from '@/features/vehicles/api/review.api'
 
 const money = (value: number) => new Intl.NumberFormat('vi-VN').format(value)
 const maxVehicleImageSize = 10 * 1024 * 1024
@@ -16,6 +17,8 @@ export default function OwnerVehiclesPage() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [showCreate, setShowCreate] = useState(false)
+  const [vehicleToEdit, setVehicleToEdit] = useState<OwnerVehicle | null>(null)
+  const [vehicleForReviews, setVehicleForReviews] = useState<OwnerVehicle | null>(null)
   const [vehicleToComplete, setVehicleToComplete] = useState<OwnerVehicle | null>(null)
   const [vehicleCalendar, setVehicleCalendar] = useState<OwnerVehicle | null>(null)
   const vehicles = useQuery({ queryKey: ['owner', 'vehicles', user?.id], queryFn: () => ownerApi.getVehicles(String(user!.id)), enabled: !!user?.id })
@@ -27,20 +30,24 @@ export default function OwnerVehiclesPage() {
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1 text-xs font-bold uppercase tracking-[.16em] text-[#218276]">OWNER FLEET</p><h2 className="m-0 text-2xl font-extrabold tracking-tight">My vehicles</h2><p className="mb-0 mt-1 text-sm text-[#6b7e77]">Listings and status are loaded from the fleet API for your owner account.</p></div><button type="button" onClick={() => setShowCreate(true)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#20786d] px-4 text-sm font-bold text-white hover:bg-[#185f56]"><Plus size={16} /> Add vehicle</button></div>
-    {vehicles.isPending ? <div className="rounded-2xl border border-[#e0e9e4] bg-white p-6 text-sm text-[#71817a]">Loading your fleet…</div> : vehicles.isError ? <div className="rounded-2xl border border-red-200 bg-red-50 p-5"><p role="alert" className="text-sm text-red-700">Could not load vehicles for this owner account.</p><button type="button" onClick={() => void vehicles.refetch()} className="mt-2 text-sm font-bold text-red-800">Retry</button></div> : vehicles.data.length === 0 ? <div className="rounded-2xl border border-dashed border-[#cbdad1] bg-white p-10 text-center"><CarFront className="mx-auto text-[#84a297]" size={28} /><h3 className="mb-0 mt-3 text-base font-bold">No vehicle listings yet</h3><p className="mb-4 mt-1 text-sm text-[#71817a]">Create a draft, set prices, upload at least three photos, then send it to the admin review queue.</p><button type="button" onClick={() => setShowCreate(true)} className="h-10 rounded-lg bg-[#20786d] px-4 text-sm font-bold text-white">Create your first listing</button></div> : <div className="grid gap-3 md:grid-cols-2">{vehicles.data.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} onConfigure={() => setVehicleToComplete(vehicle)} onCalendar={() => setVehicleCalendar(vehicle)} onVisibility={(visible) => visibility.mutate({ id: vehicle.vehicleId, visible })} busy={visibility.isPending} />)}</div>}
+    {vehicles.isPending ? <div className="rounded-2xl border border-[#e0e9e4] bg-white p-6 text-sm text-[#71817a]">Loading your fleet…</div> : vehicles.isError ? <div className="rounded-2xl border border-red-200 bg-red-50 p-5"><p role="alert" className="text-sm text-red-700">Could not load vehicles for this owner account.</p><button type="button" onClick={() => void vehicles.refetch()} className="mt-2 text-sm font-bold text-red-800">Retry</button></div> : vehicles.data.length === 0 ? <div className="rounded-2xl border border-dashed border-[#cbdad1] bg-white p-10 text-center"><CarFront className="mx-auto text-[#84a297]" size={28} /><h3 className="mb-0 mt-3 text-base font-bold">No vehicle listings yet</h3><p className="mb-4 mt-1 text-sm text-[#71817a]">Create a draft, set prices, upload at least three photos, then send it to the admin review queue.</p><button type="button" onClick={() => setShowCreate(true)} className="h-10 rounded-lg bg-[#20786d] px-4 text-sm font-bold text-white">Create your first listing</button></div> : <div className="grid gap-3 md:grid-cols-2">{vehicles.data.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} onEdit={() => setVehicleToEdit(vehicle)} onReviews={() => setVehicleForReviews(vehicle)} onConfigure={() => setVehicleToComplete(vehicle)} onCalendar={() => setVehicleCalendar(vehicle)} onVisibility={(visible) => visibility.mutate({ id: vehicle.vehicleId, visible })} busy={visibility.isPending} />)}</div>}
 
+    {vehicleToEdit && <EditVehicleDialog vehicle={vehicleToEdit} onClose={() => setVehicleToEdit(null)} />}
+    {vehicleForReviews && <OwnerVehicleReviewsDialog vehicle={vehicleForReviews} onClose={() => setVehicleForReviews(null)} />}
     {showCreate && <CreateVehicleDialog ownerId={String(user?.id ?? '')} onClose={() => setShowCreate(false)} onCreated={(vehicle) => { void queryClient.invalidateQueries({ queryKey: ['owner', 'vehicles'] }); setShowCreate(false); setVehicleToComplete(vehicle) }} />}
     {vehicleToComplete && <CompleteListingDialog vehicle={vehicleToComplete} ownerId={String(user?.id ?? '')} onClose={() => setVehicleToComplete(null)} />}
     {vehicleCalendar && <OwnerAvailabilityDialog vehicle={vehicleCalendar} onClose={() => setVehicleCalendar(null)} />}
   </div>
 }
 
-function VehicleCard({ vehicle, onConfigure, onCalendar, onVisibility, busy }: { vehicle: OwnerVehicle; onConfigure: () => void; onCalendar: () => void; onVisibility: (visible: boolean) => void; busy: boolean }) {
+function VehicleCard({ vehicle, onEdit, onReviews, onConfigure, onCalendar, onVisibility, busy }: { vehicle: OwnerVehicle; onEdit: () => void; onReviews: () => void; onConfigure: () => void; onCalendar: () => void; onVisibility: (visible: boolean) => void; busy: boolean }) {
   const status = vehicle.status.toUpperCase()
   return <article className="rounded-2xl border border-[#e0e9e4] bg-white p-4 sm:p-5">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="m-0 truncate text-base font-extrabold">{vehicle.brandName} {vehicle.modelName}</p><p className="mb-0 mt-1 text-xs font-semibold text-[#70817a]">{vehicle.plateNumber} · {vehicle.seats} seats · {vehicle.transmission}</p></div><Status status={vehicle.status} /></div>
     <p className="mb-0 mt-3 truncate text-xs text-[#70817a]">{vehicle.address}</p>
     <div className="mt-4 flex flex-wrap gap-2 border-t border-[#edf1ee] pt-3">
+      {status !== 'PENDINGAPPROVAL' && <button type="button" onClick={onEdit} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c]"><Pencil size={14} /> Edit details</button>}
+      <button type="button" onClick={onReviews} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c]"><Star size={14} /> Reviews</button>
       {status === 'DRAFT' && <button type="button" onClick={onConfigure} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#20786d] px-3 text-xs font-bold text-white"><Settings2 size={14} /> Complete listing</button>}
       {(status === 'PUBLISHED' || status === 'HIDDEN') && <button type="button" onClick={onCalendar} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c]"><CalendarDays size={14} /> Availability</button>}
       {status === 'PUBLISHED' && <button type="button" disabled={busy} onClick={() => onVisibility(false)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c] disabled:opacity-50"><EyeOff size={14} /> Hide listing</button>}
@@ -90,6 +97,73 @@ function OwnerAvailabilityDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; 
       })}</div>}
     </div>
     <div className="mt-4 flex justify-end"><button type="button" disabled={block.isPending || unblock.isPending} onClick={onClose} className="h-10 rounded-lg border border-[#dce7e1] px-4 text-sm font-semibold">Close</button></div>
+  </Dialog>
+}
+
+function EditVehicleDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [brandId, setBrandId] = useState(vehicle.brandId)
+  const [modelId, setModelId] = useState(vehicle.modelId)
+  const [transmission, setTransmission] = useState<'Auto' | 'Manual'>(vehicle.transmission === 'Manual' ? 'Manual' : 'Auto')
+  const [seats, setSeats] = useState(String(vehicle.seats))
+  const [latitude, setLatitude] = useState(String(vehicle.location?.latitude ?? ''))
+  const [longitude, setLongitude] = useState(String(vehicle.location?.longitude ?? ''))
+  const [address, setAddress] = useState(vehicle.address)
+  const brands = useQuery({ queryKey: ['owner', 'fleet-brands'], queryFn: ownerApi.getBrands })
+  const models = useQuery({ queryKey: ['owner', 'fleet-models', brandId], queryFn: () => ownerApi.getModels(brandId), enabled: !!brandId })
+  const update = useMutation({
+    mutationFn: () => ownerApi.updateVehicle(vehicle.vehicleId, {
+      brandId,
+      modelId,
+      transmission,
+      seats: Number(seats),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      address: address.trim(),
+    }),
+    onSuccess: async () => {
+      toast.success('Vehicle details updated.')
+      await queryClient.invalidateQueries({ queryKey: ['owner', 'vehicles'] })
+      onClose()
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const valid = !!brandId && !!modelId && !!address.trim() && Number.isInteger(Number(seats)) && Number(seats) >= 1 && Number(seats) <= 9 && latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number(longitude) >= -180 && Number(longitude) <= 180
+
+  return <Dialog title="Edit vehicle details" onClose={update.isPending ? () => undefined : onClose}>
+    <p className="-mt-2 mb-4 text-xs leading-5 text-[#71817a]">Update the vehicle information used in its listing. License plate numbers can’t be changed here.</p>
+    {(brands.isError || models.isError) && <p role="alert" className="text-xs text-red-700">Could not load the vehicle catalog. <button type="button" onClick={() => { void brands.refetch(); void models.refetch() }} className="underline">Retry</button></p>}
+    <form onSubmit={(event) => { event.preventDefault(); if (valid && !update.isPending) update.mutate() }} className="grid gap-3 sm:grid-cols-2">
+      <Field label="Brand"><select required value={brandId} onChange={(event) => { setBrandId(event.target.value); setModelId('') }} className={inputClass}><option value="">Select brand</option>{(brands.data ?? []).map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.name}</option>)}</select></Field>
+      <Field label="Model"><select required value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={!brandId || models.isPending} className={inputClass}><option value="">{models.isPending ? 'Loading…' : 'Select model'}</option>{(models.data ?? []).map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}</select></Field>
+      <Field label="Transmission"><select value={transmission} onChange={(event) => setTransmission(event.target.value as 'Auto' | 'Manual')} className={inputClass}><option value="Auto">Automatic</option><option value="Manual">Manual</option></select></Field>
+      <Field label="Seats"><input required type="number" min={1} max={9} value={seats} onChange={(event) => setSeats(event.target.value)} className={inputClass} /></Field>
+      <Field label="Address"><input required value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} className={inputClass} /></Field>
+      <Field label="Latitude"><input required type="number" min={-90} max={90} step="any" value={latitude} onChange={(event) => setLatitude(event.target.value)} className={inputClass} /></Field>
+      <Field label="Longitude"><input required type="number" min={-180} max={180} step="any" value={longitude} onChange={(event) => setLongitude(event.target.value)} className={inputClass} /></Field>
+      <div className="flex justify-end gap-2 pt-2 sm:col-span-2"><button type="button" disabled={update.isPending} onClick={onClose} className="h-10 rounded-lg border border-[#dce7e1] px-4 text-sm font-semibold disabled:opacity-50">Cancel</button><button type="submit" disabled={!valid || update.isPending || brands.isPending || models.isPending} className="h-10 rounded-lg bg-[#20786d] px-4 text-sm font-bold text-white disabled:opacity-50">{update.isPending ? 'Saving…' : 'Save changes'}</button></div>
+    </form>
+  </Dialog>
+}
+
+function OwnerVehicleReviewsDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; onClose: () => void }) {
+  const summary = useQuery({
+    queryKey: ['vehicle-rating-summary', vehicle.vehicleId],
+    queryFn: () => reviewApi.getVehicleRatingSummary(vehicle.vehicleId),
+  })
+  const reviews = useQuery({
+    queryKey: ['owner', 'vehicle-reviews', vehicle.vehicleId],
+    queryFn: () => reviewApi.getVehicleReviews(vehicle.vehicleId, 1, 20),
+  })
+
+  return <Dialog title={`Reviews · ${vehicle.brandName} ${vehicle.modelName}`} onClose={onClose}>
+    <div className="mb-4 flex items-center gap-2 rounded-xl bg-[#f2f7f3] p-3 text-sm">
+      <Star size={17} fill="currentColor" className="text-amber-500" />
+      <strong>{summary.data?.averageRating ? summary.data.averageRating.toFixed(1) : '—'}</strong>
+      <span className="text-[#71817a]">· {summary.data?.totalReviews ?? 0} reviews</span>
+    </div>
+    {reviews.isPending ? <p className="py-5 text-xs text-[#71817a]">Loading reviews…</p> : reviews.isError ? <div className="py-4 text-xs text-red-700"><p role="alert">Could not load reviews.</p><button type="button" onClick={() => void reviews.refetch()} className="underline">Retry</button></div> : reviews.data.items.length === 0 ? <p className="py-5 text-xs text-[#71817a]">No reviews yet.</p> : <div className="max-h-[55dvh] divide-y divide-[#edf1ee] overflow-y-auto">{reviews.data.items.map((review) => <article key={review.id} className="py-3"><div className="flex items-center justify-between gap-3 text-xs"><strong>{review.reviewerName}</strong><span className="inline-flex items-center gap-1 font-bold"><Star size={13} fill="currentColor" className="text-amber-500" />{review.rating.toFixed(1)}</span></div><time dateTime={review.createdAt} className="mt-1 block text-[10px] text-[#829088]">{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(new Date(review.createdAt))}</time><p className="mb-0 mt-2 whitespace-pre-wrap text-xs leading-5 text-[#52655d]">{review.comment}</p></article>)}</div>}
+    {reviews.data && reviews.data.totalPages > 1 && <p className="mb-0 mt-3 text-[10px] text-[#71817a]">Showing the latest 20 of {reviews.data.totalCount} reviews.</p>}
   </Dialog>
 }
 

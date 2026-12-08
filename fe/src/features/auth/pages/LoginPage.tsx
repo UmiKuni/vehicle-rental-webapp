@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -12,7 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
 import { useAuth } from '@/shared/contexts/AuthContext'
-import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
+import { useGoogleLogin } from '../hooks/useGoogleLogin'
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
@@ -24,6 +25,8 @@ export default function LoginPage() {
   const isOwnerLogin = location.pathname === ROUTES.OWNER_LOGIN
   const isStandaloneLogin = location.pathname === ROUTES.LOGIN || isOwnerLogin
   const { mutate: login, isPending, error } = useLogin(setPortalChoice)
+  const googleLogin = useGoogleLogin()
+  const handleGoogleCredential = useCallback((credential: string) => { void googleLogin(credential) }, [googleLogin])
 
   const {
     register,
@@ -78,7 +81,6 @@ export default function LoginPage() {
 
         {/* Right Form Column (App Native Form) */}
         <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
-          <div className="mb-3 flex justify-end"><ThemeToggle /></div>
           {/* Mobile-only App Icon Header */}
           <div className="mb-5 flex items-center gap-2.5 md:hidden">
             <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
@@ -134,6 +136,7 @@ export default function LoginPage() {
             <FormField
               htmlFor="password"
               label="Password"
+              rightAction={!isAdminLogin && !isOwnerLogin ? <Link to="/forgot-password" className="font-semibold text-[#176f70] underline-offset-2 transition-colors hover:text-[#125d5e] hover:underline">Forgot password?</Link> : undefined}
               error={errors.password?.message}
             >
               <div className="relative">
@@ -168,6 +171,7 @@ export default function LoginPage() {
               Sign In
             </Button>
           </form>
+          {!isAdminLogin && !isOwnerLogin && <div className="mt-1.5"><GoogleSignInButton onCredential={handleGoogleCredential} /></div>}
         </div>
       </div>
 

@@ -25,7 +25,11 @@ export interface Booking {
   status: BookingStatus
   createdAt: string
   note?: string
+  purpose: RentalPurpose
+  purposeNote?: string
 }
+
+export type RentalPurpose = 'Personal' | 'Business' | 'FamilyTrip' | 'AirportTransfer' | 'Event' | 'Other'
 
 export interface CreateBookingPayload {
   vehicleId: string
@@ -33,4 +37,6 @@ export interface CreateBookingPayload {
   endDate: string
   pickupLocation: string
   note?: string
+  purpose: RentalPurpose
+  purposeNote?: string
 }

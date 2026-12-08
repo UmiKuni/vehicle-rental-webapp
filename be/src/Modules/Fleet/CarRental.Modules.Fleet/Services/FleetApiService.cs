@@ -180,6 +180,8 @@ public sealed class FleetApiService : IFleetApi
 
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateVehicleSummaryAsync(vehicleId, ct);
+        if (vehicle.Status == VehicleStatus.Published)
+            await PublishVehiclePublishedAsync(vehicle, ct);
         return Result.Success(await ToSummaryAsync(vehicle, ct));
     }
 
@@ -205,11 +207,48 @@ public sealed class FleetApiService : IFleetApi
     public Task<Result> RejectAsync(Guid vehicleId, Guid adminId, RejectVehicleDto dto, CancellationToken ct = default) =>
         ExecuteVehicleActionAsync(vehicleId, vehicle => vehicle.Reject(adminId, dto.Reason, _clock.GetUtcNow()), ct);
 
-    public Task<Result> HideAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default) =>
-        ExecuteOwnerVehicleActionAsync(vehicleId, ownerId, vehicle => vehicle.Hide(), ct);
+    public async Task<Result> HideAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default)
+    {
+        var vehicle = await FindVehicleAsync(vehicleId, ct);
+        if (vehicle is null)
+            return Result.Failure(NotFound());
+        if (vehicle.OwnerId != ownerId)
+            return Result.Failure(FleetErrors.OwnerRequired);
 
-    public Task<Result> ShowAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default) =>
-        ExecuteOwnerVehicleActionAsync(vehicleId, ownerId, vehicle => vehicle.Show(), ct);
+        var result = vehicle.Hide();
+        if (result.IsFailure)
+            return result;
+
+        await _dbContext.SaveChangesAsync(ct);
+        await InvalidateVehicleSummaryAsync(vehicleId, ct);
+        await _eventOutbox.PublishAsync(
+            new VehicleUnpublished(
+                Guid.CreateVersion7(),
+                _clock.GetUtcNow(),
+                vehicle.Id.Value,
+                vehicle.OwnerId,
+                "Hidden by owner."),
+            ct);
+        return Result.Success();
+    }
+
+    public async Task<Result> ShowAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default)
+    {
+        var vehicle = await FindVehicleAsync(vehicleId, ct);
+        if (vehicle is null)
+            return Result.Failure(NotFound());
+        if (vehicle.OwnerId != ownerId)
+            return Result.Failure(FleetErrors.OwnerRequired);
+
+        var result = vehicle.Show();
+        if (result.IsFailure)
+            return result;
+
+        await _dbContext.SaveChangesAsync(ct);
+        await InvalidateVehicleSummaryAsync(vehicleId, ct);
+        await PublishVehiclePublishedAsync(vehicle, ct);
+        return Result.Success();
+    }
 
     public async Task<Result> UnpublishAsync(Guid vehicleId, Guid adminId, UnpublishVehicleDto dto, CancellationToken ct = default)
     {
@@ -369,6 +408,10 @@ public sealed class FleetApiService : IFleetApi
             return Result.Failure<BrandDto>(updateResult.Error);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateBrandsCacheAsync(ct);
+        var affectedVehicles = await _dbContext.Vehicles
+            .Where(vehicle => vehicle.BrandId == brandId)
+            .ToListAsync(ct);
+        await RefreshVehicleSearchDocumentsAsync(affectedVehicles, ct);
         return Result.Success(new BrandDto(brand.Id, brand.Name));
     }
 
@@ -465,11 +508,28 @@ public sealed class FleetApiService : IFleetApi
             return Result.Failure<ModelDto>(FleetErrors.ModelDuplicate);
 
         var previousBrandId = model.BrandId;
+        var affectedVehicles = await _dbContext.Vehicles
+            .Where(vehicle => vehicle.ModelId == modelId)
+            .ToListAsync(ct);
+        foreach (var vehicle in affectedVehicles)
+        {
+            var updateVehicleResult = vehicle.UpdateDetails(
+                dto.BrandId,
+                modelId,
+                vehicle.Transmission,
+                vehicle.Seats,
+                vehicle.Location,
+                vehicle.Address);
+            if (updateVehicleResult.IsFailure)
+                return Result.Failure<ModelDto>(updateVehicleResult.Error);
+        }
+
         var updateResult = model.Update(dto.BrandId, name);
         if (updateResult.IsFailure)
             return Result.Failure<ModelDto>(updateResult.Error);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateModelsCacheAsync(dto.BrandId, previousBrandId, ct);
+        await RefreshVehicleSearchDocumentsAsync(affectedVehicles, ct);
         return Result.Success(new ModelDto(model.Id, model.BrandId, model.Name));
     }
 
@@ -580,6 +640,18 @@ public sealed class FleetApiService : IFleetApi
                 vehicle.Location,
                 vehicle.Address),
             ct);
+    }
+
+    private async Task RefreshVehicleSearchDocumentsAsync(
+        IEnumerable<Vehicle> vehicles,
+        CancellationToken ct)
+    {
+        foreach (var vehicle in vehicles)
+        {
+            await InvalidateVehicleSummaryAsync(vehicle.Id.Value, ct);
+            if (vehicle.Status == VehicleStatus.Published)
+                await PublishVehiclePublishedAsync(vehicle, ct);
+        }
     }
 
     private Task<Vehicle?> FindVehicleAsync(Guid vehicleId, CancellationToken ct) =>

@@ -12,7 +12,7 @@ internal class BookingLineItem : Entity<Guid>
 
     private BookingLineItem() { }
 
-    public BookingLineItem(Guid id, BookingId bookingId, BookingLineItemType type, Money amount)
+    internal BookingLineItem(Guid id, BookingId bookingId, BookingLineItemType type, Money amount)
     {
         Id = id;
         BookingId = bookingId;

@@ -23,7 +23,7 @@ public class ExpiredHoldCleanupTests
         var clockMock = new Mock<TimeProvider>();
         clockMock.Setup(x => x.GetUtcNow()).Returns(() => currentTime);
 
-        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now);
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
         var expiredBooking = Guid.NewGuid();
         var activeBooking = Guid.NewGuid();
         calendar.PlaceHold(expiredBooking, DateTimeRange.Create(Now.AddDays(1), Now.AddDays(2)).Value, TimeSpan.FromHours(1), Now);

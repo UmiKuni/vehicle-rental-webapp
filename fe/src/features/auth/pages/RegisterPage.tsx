@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useLocation } from 'react-router-dom'
@@ -10,7 +10,8 @@ import { Input } from '@/shared/components/ui/Input'
 import { FormField } from '@/shared/components/ui/FormField'
 import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
-import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
+import { useGoogleLogin } from '../hooks/useGoogleLogin'
 
 export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false)
@@ -18,6 +19,8 @@ export default function RegisterPage() {
   const location = useLocation()
   const isStandaloneRegister = location.pathname === ROUTES.REGISTER
   const { mutate: registerUser, isPending, error } = useRegister()
+  const googleLogin = useGoogleLogin()
+  const handleGoogleCredential = useCallback((credential: string) => { void googleLogin(credential) }, [googleLogin])
 
   const {
     register,
@@ -79,7 +82,6 @@ export default function RegisterPage() {
 
         {/* Right Form Column (App Native Form) */}
           <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
-          <div className="mb-3 flex justify-end"><ThemeToggle /></div>
           {/* Mobile-only App Icon Header */}
             <div className="mb-5 flex items-center gap-2.5 md:hidden">
               <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
@@ -218,6 +220,7 @@ export default function RegisterPage() {
               Create Account
             </Button>
           </form>
+          <div className="mt-4"><GoogleSignInButton onCredential={handleGoogleCredential} /></div>
         </div>
       </div>
     </div>

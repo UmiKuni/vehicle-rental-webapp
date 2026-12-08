@@ -35,6 +35,8 @@ async function loadSession(auth: BackendAuthResult, fullName?: string) {
       email: me.email,
       fullName: fullName || me.fullName || me.email,
       role: getRole(me.role),
+      emailVerified: me.emailVerified,
+      hasPassword: me.hasPassword,
     }
     const token: TokenResponse = {
       accessToken: auth.accessToken,
@@ -83,6 +85,19 @@ export const authApi = {
       email: me.email,
       fullName: me.fullName || me.email,
       role: getRole(me.role),
+      emailVerified: me.emailVerified,
+      hasPassword: me.hasPassword,
     }
   },
+
+  verifyEmail: async (token: string) => apiClient.post('/users/verify-email', { token }),
+  resendVerification: async (email: string) => apiClient.post('/users/resend-verification', { email }),
+  forgotPassword: async (email: string) => apiClient.post('/users/forgot-password', { email }),
+  resetPassword: async (token: string, newPassword: string) => apiClient.post('/users/reset-password', { token, newPassword }),
+
+  loginWithGoogle: async (idToken: string) => {
+    const { data: auth } = await apiClient.post<BackendAuthResult>('/users/oauth/google', { idToken })
+    return loadSession(auth)
+  },
+
 }

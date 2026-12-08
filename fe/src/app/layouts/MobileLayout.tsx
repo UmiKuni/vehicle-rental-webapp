@@ -81,7 +81,9 @@ export function MobileLayout() {
   const isAdmin = user?.role === 'ADMIN'
   const isOwner = user?.role === 'OWNER'
   const isHome = location.pathname === ROUTES.HOME
-  const locksViewport = location.pathname === ROUTES.SEARCH || location.pathname === ROUTES.PROFILE_AUTH
+  // The map search owns its viewport; authentication screens must remain scrollable
+  // when the form and provider buttons are taller than a phone screen.
+  const locksViewport = location.pathname === ROUTES.SEARCH
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-slate-100/70 dark:bg-zinc-950">

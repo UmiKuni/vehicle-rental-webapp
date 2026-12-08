@@ -92,14 +92,37 @@ public class BookingExpirationServiceTests
         availabilityMock.Verify(x => x.ReleaseHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task ExpireOnceAsync_WhenRepositoryReturnsNotYetExpiredCandidate_ShouldSkipWithoutSavingOrPublishing()
+    {
+        var freshId = BookingId.New();
+        var freshBooking = CreateBooking(freshId, Now.AddHours(-2)); // 12h hold not expired yet
+
+        var dbContextMock = new Mock<BookingDbContext>(new DbContextOptionsBuilder<BookingDbContext>().Options);
+        var repoMock = new Mock<IBookingRepository>();
+        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([freshId]);
+        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        repoMock.Setup(x => x.GetByIdAsync(freshId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(freshBooking);
+
+        var availabilityMock = new Mock<IAvailabilityApi>();
+        var outboxMock = new Mock<IEventOutbox>();
+
+        var service = CreateExpirationService(repoMock.Object, dbContextMock.Object, availabilityMock.Object, outboxMock.Object);
+
+        var count = await service.ExpireOnceAsync();
+
+        count.Should().Be(0);
+        freshBooking.Status.Should().Be(BookingStatus.Pending);
+        dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        availabilityMock.Verify(x => x.ReleaseHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        outboxMock.Verify(x => x.PublishAsync(It.IsAny<BookingExpired>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private static Booking CreateBooking(BookingId id, DateTimeOffset createdAt)
     {
-        var lines = new List<BookingLineItem>
-        {
-            new(Guid.NewGuid(), id, BookingLineItemType.Rent, Money.Of(1_500_000)),
-            new(Guid.NewGuid(), id, BookingLineItemType.Deposit, Money.Of(5_000_000))
-        };
-        var policy = new CancellationPolicySnapshot(id, "[]");
         var period = new DateTimeRange(createdAt.AddDays(3), createdAt.AddDays(5));
 
         return Booking.Request(
@@ -108,8 +131,10 @@ public class BookingExpirationServiceTests
             Guid.NewGuid(),
             period,
             "HCMC",
-            lines,
-            policy,
+            Money.Of(1_500_000),
+            null,
+            Money.Of(5_000_000),
+            null,
             createdAt,
             id).Value;
     }

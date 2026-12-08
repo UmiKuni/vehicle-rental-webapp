@@ -10,6 +10,8 @@ export interface OwnerBooking {
   status: string
   totalAmount: number
   createdAt: string
+  purpose?: string
+  purposeNote?: string | null
 }
 
 export interface OwnerVehicle {
@@ -24,6 +26,7 @@ export interface OwnerVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  location: { latitude: number; longitude: number }
   address: string
 }
 
@@ -43,7 +46,11 @@ export interface OwnerBookingDetail extends OwnerBooking {
   pickupLocation: string
   totalRentAmount: number
   securityDepositAmount: number
+  purpose?: string
+  purposeNote?: string | null
 }
+
+export interface PublicRenterProfile { userId: string; fullName: string }
 
 export interface OwnerRevenueReport {
   ownerId: string
@@ -99,6 +106,12 @@ export const ownerApi = {
   rejectBooking: async (bookingId: string, reason: string) =>
     apiClient.put(`/bookings/${encodeURIComponent(bookingId)}/reject`, { reason }),
 
+  ownerCancelBooking: async (bookingId: string, reason: string) =>
+    apiClient.put(`/bookings/${encodeURIComponent(bookingId)}/owner-cancel`, { reason }),
+
+  getPublicRenterProfile: async (userId: string) =>
+    (await apiClient.get<PublicRenterProfile>(`/users/${encodeURIComponent(userId)}/public-profile`)).data,
+
   getBrands: async () => (await apiClient.get<VehicleBrand[]>('/fleet/brands')).data,
 
   getModels: async (brandId?: string) =>
@@ -115,6 +128,16 @@ export const ownerApi = {
     longitude: number
     address: string
   }) => (await apiClient.post<OwnerVehicle>('/fleet/vehicles', payload)).data,
+
+  updateVehicle: async (vehicleId: string, payload: {
+    brandId: string
+    modelId: string
+    transmission: 'Auto' | 'Manual'
+    seats: number
+    latitude: number
+    longitude: number
+    address: string
+  }) => (await apiClient.put<OwnerVehicle>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}`, payload)).data,
 
   configurePricing: async (vehicleId: string, ownerId: string, prices: { weekday: number; weekend: number; deposit: number; kmLimit: number }) =>
     apiClient.put(`/pricing/vehicles/${encodeURIComponent(vehicleId)}`, {
