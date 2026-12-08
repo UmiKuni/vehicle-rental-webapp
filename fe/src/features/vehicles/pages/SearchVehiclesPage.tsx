@@ -114,7 +114,7 @@ export default function SearchVehiclesPage() {
   }, [location])
   useEffect(() => {
     const state = routerLocation.state as { resumeBookingVehicleId?: string; resumeBookingVehicle?: Vehicle; pickupAt?: string; returnAt?: string } | null
-    if (!state?.resumeBookingVehicleId) return
+    if (routerLocation.pathname !== '/search' || !state?.resumeBookingVehicleId) return
     const requestedPickup = state.pickupAt?.slice(0, 10)
     const pickupAt = requestedPickup && requestedPickup >= today && requestedPickup <= maxBookingDate
       ? requestedPickup
@@ -138,7 +138,7 @@ export default function SearchVehiclesPage() {
   }, [sortedVehicles, routerLocation.state, routerLocation.pathname, routerLocation.search, navigate, today, maxBookingDate])
 
   return (
-    <div className={`vehicle-search-page ${isExpanded ? 'is-expanded' : ''}`}>
+    <div className={`vehicle-search-page ${routerLocation.pathname === '/search' ? 'is-active' : ''} ${isExpanded ? 'is-expanded' : ''}`}>
       <VehicleFilterBar location={location} locationFromGoogle={locationFromGoogle} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
       <div className="search-map-stage">
         <GoongVehicleMap
@@ -164,7 +164,7 @@ export default function SearchVehiclesPage() {
         onBook={setSelectedVehicleForBooking}
         onViewDetails={(car) => navigate(`/vehicles/${car.id}`, { state: { pickupAt: filters.pickupAt, returnAt: filters.returnAt } })}
       />
-      <BookingModal key={selectedVehicleForBooking ? `${selectedVehicleForBooking.id}-${filters.pickupAt ?? ''}-${filters.returnAt ?? ''}` : 'closed'} vehicle={selectedVehicleForBooking} onClose={() => setSelectedVehicleForBooking(null)} onSuccess={(booking) => navigate(`/booking/${booking.id}`)} initialStartDate={filters.pickupAt} initialEndDate={filters.returnAt} />
+      <BookingModal key={selectedVehicleForBooking ? `${selectedVehicleForBooking.id}-${filters.pickupAt ?? ''}-${filters.returnAt ?? ''}` : 'closed'} vehicle={routerLocation.pathname === '/search' ? selectedVehicleForBooking : null} onClose={() => setSelectedVehicleForBooking(null)} onSuccess={(booking) => navigate(`/booking/${booking.id}`)} initialStartDate={filters.pickupAt} initialEndDate={filters.returnAt} />
     </div>
   )
 }

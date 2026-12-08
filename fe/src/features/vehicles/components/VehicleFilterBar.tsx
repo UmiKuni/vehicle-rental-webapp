@@ -50,7 +50,7 @@ export function VehicleFilterBar({ location, locationFromGoogle, onLocate, locat
       <div className="search-toolbar">
         <label className="search-location">
           <MapPin size={18} className="search-location-icon" />
-          <span className="search-location-copy"><small>Pickup area{locationFromGoogle && <span className="location-attribution"> · Map lookup</span>}</small><input value={location} readOnly aria-label="Search area" placeholder="Finding your location..." /></span>
+          <span className="search-location-copy"><small>Your Location</small><input value={location} readOnly aria-label="Search area" placeholder="Finding your location..." /></span>
         </label>
         <button type="button" onClick={onLocate} disabled={locating} className="locate-button" aria-label="Use my current location"><MapPin size={17} /></button>
         <button type="button" className="filter-open-button" onClick={() => { setDraft(filters); setOpen(true) }}><SlidersHorizontal size={17} /><span>Filters</span></button>

@@ -1,9 +1,12 @@
+import { lazy, Suspense, useState } from 'react'
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
 import { User, Car, House, CalendarDays, Bell, CarFront } from 'lucide-react'
 import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { useKycStatus } from '@/features/profile/hooks/useProfile'
 import { useAuth } from '@/shared/contexts/AuthContext'
+
+const SearchVehiclesPage = lazy(() => import('@/features/vehicles/pages/SearchVehiclesPage'))
 
 function BottomNav() {
   const location = useLocation()
@@ -83,6 +86,8 @@ export function MobileLayout() {
   // The map search owns its viewport; authentication screens must remain scrollable
   // when the form and provider buttons are taller than a phone screen.
   const locksViewport = location.pathname === ROUTES.SEARCH
+  const [hasVisitedSearch, setHasVisitedSearch] = useState(locksViewport)
+  if (locksViewport && !hasVisitedSearch) setHasVisitedSearch(true)
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-slate-100/70 dark:bg-zinc-950">
@@ -110,7 +115,14 @@ export function MobileLayout() {
         locksViewport ? 'is-viewport-locked overflow-hidden' : 'overflow-y-auto',
         isHome && 'scrollbar-hidden'
       )}>
-        <Outlet />
+        {hasVisitedSearch && (
+          <div hidden={!locksViewport} className="h-full" aria-hidden={!locksViewport}>
+            <Suspense fallback={<div role="status" className="p-6">Loading search…</div>}>
+              <SearchVehiclesPage />
+            </Suspense>
+          </div>
+        )}
+        {!locksViewport && <Outlet />}
       </main>
 
       <BottomNav />

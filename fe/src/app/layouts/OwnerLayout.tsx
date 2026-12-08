@@ -44,7 +44,6 @@ export function OwnerLayout() {
 
       <main className="min-w-0 flex-1 lg:ml-[260px]">
         <header className="sticky top-0 z-20 flex min-h-[68px] items-center justify-between border-b border-[#e1e9e5] bg-white/95 px-4 backdrop-blur sm:px-7">
-          <div><p className="m-0 text-[10px] font-bold uppercase tracking-[.14em] text-[#7e9189]">Owner workspace / {title}</p><h1 className="mb-0 mt-1 text-base font-extrabold">{title}</h1></div>
           <div className="flex items-center gap-3"><Link to={ROUTES.PROFILE} className="text-xs font-semibold text-[#49635c] hover:text-[#1c7468]">{user?.fullName ?? 'Account'}</Link><button type="button" onClick={() => void logout()} aria-label="Sign out" className="grid size-9 place-items-center rounded-lg border border-[#dfe8e3] text-[#49635c] hover:bg-[#f3f7f5] lg:hidden"><LogOut size={16} /></button></div>
         </header>
         <section className="mx-auto max-w-6xl p-4 pb-10 sm:p-7"><Outlet /></section>
