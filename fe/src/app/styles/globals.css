@@ -289,10 +289,10 @@
 .search-query-row button { border: 0; color: #347a65; background: transparent; font-size: 10px; font-weight: 700; }
 .search-map-stage { min-height: 150px; flex: 1 1 auto; position: relative; overflow: hidden; }
 .goong-map-shell,.goong-map { position: absolute; inset: 0; }
-.search-map-date { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; align-items: center; gap: 9px; min-width: 164px; padding: 9px 12px; border: 1px solid rgba(226,232,225,.9); border-radius: 12px; background: rgba(255,255,255,.96); color: #315a4e; box-shadow: 0 3px 12px rgba(26,48,40,.12); }
-.search-map-date > span { display: grid; gap: 2px; }
-.search-map-date small { color: #89948f; font-size: 9px; font-weight: 650; }
-.search-map-date input { width: 130px; padding: 0; border: 0; outline: 0; background: transparent; color: #243a35; font-size: 12px; font-weight: 700; }
+.search-map-date { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 10px; border: 1px solid rgba(226,232,225,.9); border-radius: 10px; background: rgba(255,255,255,.96); color: #315a4e; box-shadow: 0 3px 12px rgba(26,48,40,.12); }
+.search-map-date > span { display: flex; align-items: center; gap: 7px; }
+.search-map-date small { color: #89948f; font-size: 9px; font-weight: 650; white-space: nowrap; }
+.search-map-date input { width: 103px; padding: 0; border: 0; outline: 0; background: transparent; color: #243a35; font-size: 12px; font-weight: 700; }
 .goong-map-shell { overflow: hidden; background: #e9eee6; }
 .goong-map-shell > .goong-map { position: absolute; inset: 0; height: 100%; }
 .goong-map-status { position: absolute; z-index: 2; inset: 0 0 44%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; background: #eef2ec; color: #52665d; text-align: center; font-size: 11px; line-height: 1.5; }
@@ -455,7 +455,7 @@ body:has(.vehicle-search-page),
   flex: none;
   margin-top: 0;
 }
-.search-map-date { top: 126px; }
+.search-map-date { top: 126px; right: 12px; left: auto; }
 .home-step-top { justify-content: flex-start; }
 .home-step-index { color: #367a64; font-size: 11px; letter-spacing: .06em; }
 @media (prefers-reduced-motion: reduce) {
