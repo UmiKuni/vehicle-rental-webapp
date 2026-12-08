@@ -1,0 +1,2 @@
+# No HTTP endpoints are currently mapped for the Reviews module.
+# Reviews are currently written through module services and event handlers.
