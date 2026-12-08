@@ -17,7 +17,6 @@ const ProfileEditPage  = lazy(() => import('@/features/profile/pages/ProfileEdit
 const VerificationTermsPage = lazy(() => import('@/features/profile/pages/VerificationTermsPage'))
 const IdentityVerificationPage = lazy(() => import('@/features/profile/pages/IdentityVerificationPage'))
 const LicenseVerificationPage = lazy(() => import('@/features/profile/pages/LicenseVerificationPage'))
-const SearchVehiclesPage = lazy(() => import('@/features/vehicles/pages/SearchVehiclesPage'))
 const HomePage = lazy(() => import('@/features/home/pages/HomePage'))
 const VehicleDetailPage = lazy(() => import('@/features/vehicles/pages/VehicleDetailPage'))
 const MyBookingsPage   = lazy(() => import('@/features/bookings/pages/MyBookingsPage'))
@@ -117,7 +116,8 @@ const router = createBrowserRouter([
       // 1. PUBLIC: Guests & customers can browse and search vehicles
       {
         path: ROUTES.SEARCH,
-        element: wrap(SearchVehiclesPage),
+        // The mobile layout retains Search across tab navigation.
+        element: null,
       },
       {
         path: '/vehicles/:vehicleId',
