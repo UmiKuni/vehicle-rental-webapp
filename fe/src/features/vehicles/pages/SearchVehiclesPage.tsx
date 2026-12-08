@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays } from 'lucide-react'
 import type { Vehicle, VehicleFilterParams } from '@/types/vehicle.types'
 import { useVehicles } from '../hooks/useVehicles'
 import { VehicleFilterBar } from '../components/VehicleFilterBar'
@@ -142,24 +141,6 @@ export default function SearchVehiclesPage() {
     <div className={`vehicle-search-page ${isExpanded ? 'is-expanded' : ''}`}>
       <VehicleFilterBar location={location} locationFromGoogle={locationFromGoogle} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
       <div className="search-map-stage">
-        <label className="search-map-date">
-          <CalendarDays size={16} aria-hidden="true" />
-          <span><small>Pickup date</small><input
-            type="date"
-            aria-label="Pickup date"
-            min={today}
-            max={maxBookingDate}
-            value={filters.pickupAt ?? localDateInputValue()}
-            onChange={(event) => {
-              const pickupAt = event.target.value || localDateInputValue()
-              setFilters((current) => ({
-                ...current,
-                pickupAt,
-                returnAt: current.returnAt && current.returnAt <= pickupAt ? nextDateInputValue(pickupAt) : current.returnAt,
-              }))
-            }}
-          /></span>
-        </label>
         <GoongVehicleMap
           vehicles={sortedVehicles}
           selectedVehicleId={selectedVehicle?.id}
