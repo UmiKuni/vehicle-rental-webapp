@@ -16,6 +16,14 @@ internal static class FleetErrors
 
     public static Error InvalidAddress => Error.Validation("fleet.invalid_address", "Address is required.");
 
+    public static Error InvalidReferenceId => Error.Validation("fleet.invalid_reference", "A valid reference ID is required.");
+
+    public static Error InvalidBrandName => Error.Validation("fleet.invalid_name", "Brand name is required.");
+
+    public static Error InvalidModelName => Error.Validation("fleet.invalid_name", "Model name is required.");
+
+    public static Error ModelBrandMismatch => Error.Validation("fleet.model_brand_mismatch", "Vehicle model does not belong to the selected brand.");
+
     public static Error InvalidImage => Error.Validation("fleet.invalid_image", "Storage key cannot be empty.");
 
     public static Error ImageNotFound => Error.NotFound("fleet.image_not_found", "Image not found.");

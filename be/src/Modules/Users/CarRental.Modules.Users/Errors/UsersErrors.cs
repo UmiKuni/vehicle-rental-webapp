@@ -50,6 +50,8 @@ internal static class UsersErrors
 
     public static Error RefreshTokenExpired => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid or expired");
 
+    public static Error RefreshTokenNotActive => Error.Conflict("users.invalid_refresh_token", "Refresh token is no longer active.");
+
     public static Error RefreshTokenInvalid => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid");
 
     public static Error ActionTokenRequired => Error.Validation("users.action_token_required", "Verification or reset token is required.");

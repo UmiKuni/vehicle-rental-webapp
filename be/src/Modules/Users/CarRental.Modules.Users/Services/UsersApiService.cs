@@ -10,7 +10,6 @@ using CarRental.Modules.Users.Contracts.Enums;
 using CarRental.Modules.Users.Contracts.Events;
 using CarRental.Modules.Users.Data;
 using CarRental.Modules.Users.Entities;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -126,10 +125,10 @@ public class UsersApiService : IUsersApi
 
     public async Task<Result<AuthResultDto>> RegisterAsync(RegisterUserDto dto, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(dto.Email))
-            return Result.Failure<AuthResultDto>(UsersErrors.InvalidEmail);
-        if (string.IsNullOrWhiteSpace(dto.Phone))
-            return Result.Failure<AuthResultDto>(UsersErrors.InvalidPhone);
+        var contactValidation = User.ValidateRegistrationContact(dto.Email, dto.Phone);
+        if (contactValidation.IsFailure)
+            return Result.Failure<AuthResultDto>(contactValidation.Error);
+
         if (string.IsNullOrWhiteSpace(dto.Password))
             return Result.Failure<AuthResultDto>(UsersErrors.InvalidPassword);
 
@@ -185,8 +184,9 @@ public class UsersApiService : IUsersApi
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail || u.Phone == identifier, ct);
         if (user is null)
             return Result.Failure<AuthResultDto>(UsersErrors.InvalidCredentials);
-        if (user.Status == Contracts.Enums.UserStatus.Banned)
-            return Result.Failure<AuthResultDto>(UsersErrors.BannedAccount);
+        var authenticationResult = user.EnsureCanAuthenticate();
+        if (authenticationResult.IsFailure)
+            return Result.Failure<AuthResultDto>(authenticationResult.Error);
         if (string.IsNullOrWhiteSpace(user.PasswordHash))
             return Result.Failure<AuthResultDto>(UsersErrors.InvalidCredentials);
 
@@ -208,7 +208,9 @@ public class UsersApiService : IUsersApi
             return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenExpired);
 
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(existing.UserId), ct);
-        if (user is null || user.Status == Contracts.Enums.UserStatus.Banned)
+        if (user is null)
+            return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenInvalid);
+        if (user.EnsureCanAuthenticate().IsFailure)
             return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenInvalid);
 
         return await IssueTokensAsync(user, existing, ct, deviceInfo);
@@ -231,7 +233,9 @@ public class UsersApiService : IUsersApi
             var existing = await _dbContext.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
             if (existing is not null && existing.IsActiveAt(now))
             {
-                existing.Revoke(null, now);
+                var revokeResult = existing.Revoke(null, now);
+                if (revokeResult.IsFailure)
+                    return revokeResult;
                 await _dbContext.SaveChangesAsync(ct);
             }
         }
@@ -266,7 +270,11 @@ public class UsersApiService : IUsersApi
             _clock.GetUtcNow());
 
         if (replacedToken is not null)
-            replacedToken.Revoke(refreshEntity.Id, _clock.GetUtcNow());
+        {
+            var revokeResult = replacedToken.Revoke(refreshEntity.Id, _clock.GetUtcNow());
+            if (revokeResult.IsFailure)
+                return Result.Failure<AuthResultDto>(revokeResult.Error);
+        }
 
         await _dbContext.RefreshTokens.AddAsync(refreshEntity, ct);
         await _dbContext.SaveChangesAsync(ct);
@@ -398,36 +406,17 @@ public class UsersApiService : IUsersApi
         if (user is null)
             return Result.Failure<UserVerificationStatusDto>(UsersErrors.NotFound);
 
-        if (!string.IsNullOrWhiteSpace(dto?.DocumentNumber))
-        {
-            var docNum = dto.DocumentNumber.Trim();
-            if (!Regex.IsMatch(docNum, @"^\d{9,12}$"))
-                return Result.Failure<UserVerificationStatusDto>(UsersErrors.InvalidDocumentNumber);
-        }
+        var documentNumberResult = IdentityDocument.ValidateNumber(DocumentType.CCCD, dto?.DocumentNumber);
+        if (documentNumberResult.IsFailure)
+            return Result.Failure<UserVerificationStatusDto>(documentNumberResult.Error);
 
-        if (!string.IsNullOrWhiteSpace(dto?.FullName) || user.CustomerProfile is null)
-        {
-            var fullName = string.IsNullOrWhiteSpace(dto?.FullName)
-                ? "Verified Customer"
-                : dto.FullName.Trim();
-            var address = dto?.Address ?? user.CustomerProfile?.Address ?? string.Empty;
-            var profileResult = user.UpdateProfile(fullName, address);
-            if (profileResult.IsFailure)
-                return Result.Failure<UserVerificationStatusDto>(profileResult.Error);
-        }
+        var documentResult = user.SubmitIdentityDocument(DocumentType.CCCD, dto?.StorageKey);
+        if (documentResult.IsFailure)
+            return Result.Failure<UserVerificationStatusDto>(documentResult.Error);
 
-        if (!string.IsNullOrWhiteSpace(dto?.StorageKey))
-        {
-            var addResult = user.AddIdentityDocument(DocumentType.CCCD, dto.StorageKey.Trim());
-            if (addResult.IsFailure)
-                return Result.Failure<UserVerificationStatusDto>(addResult.Error);
-        }
-        else
-        {
-            var hasCccd = user.IdentityDocuments.Any(d => d.Type == DocumentType.CCCD);
-            if (!hasCccd)
-                return Result.Failure<UserVerificationStatusDto>(UsersErrors.DocumentMissing);
-        }
+        var profileResult = user.UpdateVerificationProfile(dto?.FullName, dto?.Address);
+        if (profileResult.IsFailure)
+            return Result.Failure<UserVerificationStatusDto>(profileResult.Error);
 
         await _dbContext.SaveChangesAsync(ct);
 
@@ -444,27 +433,19 @@ public class UsersApiService : IUsersApi
         if (user is null)
             return Result.Failure<UserVerificationStatusDto>(UsersErrors.NotFound);
 
-        if (!string.IsNullOrWhiteSpace(dto?.LicenseNumber))
-        {
-            var licNum = dto.LicenseNumber.Trim();
-            if (!Regex.IsMatch(licNum, @"^\d{12}$"))
-                return Result.Failure<UserVerificationStatusDto>(UsersErrors.InvalidLicenseNumber);
-        }
+        var licenseNumberResult = IdentityDocument.ValidateNumber(DocumentType.GPLX, dto?.LicenseNumber);
+        if (licenseNumberResult.IsFailure)
+            return Result.Failure<UserVerificationStatusDto>(licenseNumberResult.Error);
 
-        if (!string.IsNullOrWhiteSpace(dto?.StorageKey))
-        {
-            var addResult = user.AddIdentityDocument(DocumentType.GPLX, dto.StorageKey.Trim());
-            if (addResult.IsFailure)
-                return Result.Failure<UserVerificationStatusDto>(addResult.Error);
-        }
-        else
-        {
-            var hasGplx = user.IdentityDocuments.Any(d => d.Type == DocumentType.GPLX);
-            if (!hasGplx)
-                return Result.Failure<UserVerificationStatusDto>(UsersErrors.DocumentMissing);
-        }
+        var documentResult = user.SubmitIdentityDocument(DocumentType.GPLX, dto?.StorageKey);
+        if (documentResult.IsFailure)
+            return Result.Failure<UserVerificationStatusDto>(documentResult.Error);
 
         await _dbContext.SaveChangesAsync(ct);
+
+        if (_cacheService is not null)
+            await _cacheService.RemoveAsync(UserAuthCacheKeys.AuthSnapshot(userId), ct);
+
         return Result.Success(MapToVerificationStatusDto(user));
     }
 
@@ -479,9 +460,6 @@ public class UsersApiService : IUsersApi
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userIdValue, ct);
         if (user is null)
             return Result.Failure<UserVerificationStatusDto>(UsersErrors.NotFound);
-
-        if (!dto.Approved && string.IsNullOrWhiteSpace(dto.RejectReason))
-            return Result.Failure<UserVerificationStatusDto>(UsersErrors.RejectReasonRequired);
 
         var verifyResult = user.VerifyDocument(documentId, adminId, dto.Approved, dto.RejectReason?.Trim());
         if (verifyResult.IsFailure)
@@ -738,7 +716,9 @@ public class UsersApiService : IUsersApi
             .ToListAsync(ct);
         foreach (var rt in activeRefreshTokens)
         {
-            rt.Revoke(null, now);
+            var revokeResult = rt.Revoke(null, now);
+            if (revokeResult.IsFailure)
+                return revokeResult;
         }
 
         await _dbContext.SaveChangesAsync(ct);
@@ -774,16 +754,18 @@ public class UsersApiService : IUsersApi
             user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == existingLogin.UserId, ct);
             if (user is null)
                 return Result.Failure<AuthResultDto>(UsersErrors.NotFound);
-            if (user.Status == UserStatus.Banned)
-                return Result.Failure<AuthResultDto>(UsersErrors.BannedAccount);
+            var authenticationResult = user.EnsureCanAuthenticate();
+            if (authenticationResult.IsFailure)
+                return Result.Failure<AuthResultDto>(authenticationResult.Error);
         }
         else
         {
             user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == identity.Email, ct);
             if (user is not null)
             {
-                if (user.Status == UserStatus.Banned)
-                    return Result.Failure<AuthResultDto>(UsersErrors.BannedAccount);
+                var authenticationResult = user.EnsureCanAuthenticate();
+                if (authenticationResult.IsFailure)
+                    return Result.Failure<AuthResultDto>(authenticationResult.Error);
 
                 if (!identity.EmailVerified)
                     return Result.Failure<AuthResultDto>(UsersErrors.OAuthEmailNotVerified);
