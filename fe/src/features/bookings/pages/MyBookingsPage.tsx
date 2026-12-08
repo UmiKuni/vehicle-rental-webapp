@@ -24,12 +24,8 @@ export default function MyBookingsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <CalendarCheck className="size-5 text-[#1a8a9d]" />
             My Trips
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage your vehicle reservations and travel history
-          </p>
         </div>
 
         <Link

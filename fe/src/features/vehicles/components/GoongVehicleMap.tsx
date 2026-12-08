@@ -122,7 +122,11 @@ export function GoongVehicleMap({ vehicles, selectedVehicleId, currentLocation, 
       }
     })
 
-    const resizeObserver = new ResizeObserver(() => map.resize())
+    const resizeObserver = new ResizeObserver(() => {
+      // Hidden tabs have no layout size. Resize only when the map is visible,
+      // including when the retained Search screen becomes active again.
+      if (containerRef.current?.clientWidth && containerRef.current.clientHeight) map.resize()
+    })
     resizeObserver.observe(containerRef.current)
 
     return () => {
