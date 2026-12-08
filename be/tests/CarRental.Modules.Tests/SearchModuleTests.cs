@@ -171,6 +171,18 @@ public class SearchModuleTests
         doc.IsVisible.Should().BeFalse();
     }
 
+    [Fact]
+    public void VisibleExpression_ShouldMatchDomainVisibility()
+    {
+        var doc = VehicleSearchDocument.Create(VehicleId);
+        doc.ApplyPublished("Mazda", "CX-5", 5, "Automatic", HanoiLocation, "Ba Dinh, Hanoi", Now);
+
+        VehicleSearchDocument.VisibleExpression.Compile()(doc).Should().Be(doc.IsVisible);
+
+        doc.ApplyPrice(900_000m, Now);
+        VehicleSearchDocument.VisibleExpression.Compile()(doc).Should().Be(doc.IsVisible);
+    }
+
     // =========================================================================
     // SearchApiService Input Validation Tests
     // =========================================================================

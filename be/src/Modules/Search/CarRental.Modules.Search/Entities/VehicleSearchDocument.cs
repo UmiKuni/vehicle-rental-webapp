@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CarRental.BuildingBlocks.Domain;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 
@@ -5,6 +6,12 @@ namespace CarRental.Modules.Search.Entities;
 
 public class VehicleSearchDocument : AggregateRoot<Guid>
 {
+    public static Expression<Func<VehicleSearchDocument, bool>> VisibleExpression { get; } =
+        document => document.IsPublished && document.PriceFrom.HasValue;
+
+    private static readonly Func<VehicleSearchDocument, bool> IsVisiblePredicate =
+        VisibleExpression.Compile();
+
     public Guid VehicleId => Id;
     public GeoPoint? Location { get; private set; }
     public string Brand { get; private set; } = string.Empty;
@@ -20,7 +27,7 @@ public class VehicleSearchDocument : AggregateRoot<Guid>
     public DateTimeOffset? LastPricingEventAt { get; private set; }
     public DateTimeOffset? LastRatingEventAt { get; private set; }
 
-    public bool IsVisible => IsPublished && PriceFrom.HasValue;
+    public bool IsVisible => IsVisiblePredicate(this);
 
     private VehicleSearchDocument() { }
 

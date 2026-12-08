@@ -113,7 +113,7 @@ public sealed class FleetApiService : IFleetApi
             return Result.Failure<VehicleSummaryDto>(
                 FleetErrors.InvalidPlate);
 
-        var normalizedPlateNumber = dto.PlateNumber.Trim().ToUpperInvariant();
+        var normalizedPlateNumber = Vehicle.NormalizePlateNumber(dto.PlateNumber);
         if (await _dbContext.Vehicles.AnyAsync(
                 vehicle => vehicle.PlateNumber == normalizedPlateNumber, ct))
         {
@@ -156,8 +156,9 @@ public sealed class FleetApiService : IFleetApi
         var vehicle = await FindVehicleAsync(vehicleId, ct);
         if (vehicle is null)
             return Result.Failure<VehicleSummaryDto>(NotFound());
-        if (vehicle.OwnerId != ownerId)
-            return Result.Failure<VehicleSummaryDto>(FleetErrors.OwnerRequired);
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure<VehicleSummaryDto>(ownershipResult.Error);
 
         var referenceResult = await ValidateReferencesAsync(dto.BrandId, dto.ModelId, ct);
         if (referenceResult.IsFailure)
@@ -283,8 +284,9 @@ public sealed class FleetApiService : IFleetApi
         var vehicle = await FindVehicleAsync(vehicleId, ct);
         if (vehicle is null)
             return Result.Failure<VehicleImageDto>(NotFound());
-        if (vehicle.OwnerId != ownerId)
-            return Result.Failure<VehicleImageDto>(FleetErrors.OwnerRequired);
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure<VehicleImageDto>(ownershipResult.Error);
 
         var uploadResult = await _imageStorage.UploadAsync(
             new UploadRequest(
@@ -326,20 +328,17 @@ public sealed class FleetApiService : IFleetApi
         var vehicle = await FindVehicleAsync(vehicleId, ct);
         if (vehicle is null)
             return Result.Failure(NotFound());
-        if (vehicle.OwnerId != ownerId)
-            return Result.Failure(FleetErrors.OwnerRequired);
-
-        var image = vehicle.Images.FirstOrDefault(item => item.Id == imageId);
-        if (image is null)
-            return Result.Failure(FleetErrors.ImageNotFound);
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure(ownershipResult.Error);
 
         var result = vehicle.RemoveImage(imageId);
         if (result.IsFailure)
-            return result;
+            return Result.Failure(result.Error);
 
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateVehicleSummaryAsync(vehicleId, ct);
-        return await _imageStorage.DeleteAsync(image.StorageKey, StorageVisibility.Public, ct);
+        return await _imageStorage.DeleteAsync(result.Value, StorageVisibility.Public, ct);
     }
 
     public async Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(CancellationToken ct = default)
@@ -373,15 +372,15 @@ public sealed class FleetApiService : IFleetApi
 
     public async Task<Result<BrandDto>> CreateBrandAsync(CreateBrandDto dto, CancellationToken ct = default)
     {
-        var name = dto.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure<BrandDto>(InvalidName("Brand name is required."));
+        var createResult = VehicleBrand.Create(Guid.CreateVersion7(), dto.Name ?? string.Empty);
+        if (createResult.IsFailure)
+            return Result.Failure<BrandDto>(createResult.Error);
+        var brand = createResult.Value;
 
-        var exists = await _dbContext.VehicleBrands.AnyAsync(brand => brand.Name == name, ct);
+        var exists = await _dbContext.VehicleBrands.AnyAsync(item => item.Name == brand.Name, ct);
         if (exists)
             return Result.Failure<BrandDto>(FleetErrors.BrandDuplicate);
 
-        var brand = new VehicleBrand(Guid.CreateVersion7(), name);
         await _dbContext.VehicleBrands.AddAsync(brand, ct);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateBrandsCacheAsync(ct);
@@ -394,16 +393,19 @@ public sealed class FleetApiService : IFleetApi
         if (brand is null)
             return Result.Failure<BrandDto>(BrandNotFound());
 
-        var name = dto.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure<BrandDto>(InvalidName("Brand name is required."));
+        var candidateResult = VehicleBrand.Create(brandId, dto.Name ?? string.Empty);
+        if (candidateResult.IsFailure)
+            return Result.Failure<BrandDto>(candidateResult.Error);
+        var name = candidateResult.Value.Name;
 
         var duplicate = await _dbContext.VehicleBrands
             .AnyAsync(item => item.Id != brandId && item.Name == name, ct);
         if (duplicate)
             return Result.Failure<BrandDto>(FleetErrors.BrandDuplicate);
 
-        brand.UpdateName(name);
+        var updateResult = brand.UpdateName(name);
+        if (updateResult.IsFailure)
+            return Result.Failure<BrandDto>(updateResult.Error);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateBrandsCacheAsync(ct);
         var affectedVehicles = await _dbContext.Vehicles
@@ -469,16 +471,16 @@ public sealed class FleetApiService : IFleetApi
         if (referenceResult.IsFailure)
             return Result.Failure<ModelDto>(referenceResult.Error);
 
-        var name = dto.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure<ModelDto>(InvalidName("Model name is required."));
+        var createResult = VehicleModel.Create(Guid.CreateVersion7(), dto.BrandId, dto.Name ?? string.Empty);
+        if (createResult.IsFailure)
+            return Result.Failure<ModelDto>(createResult.Error);
+        var model = createResult.Value;
 
         var exists = await _dbContext.VehicleModels
-            .AnyAsync(model => model.BrandId == dto.BrandId && model.Name == name, ct);
+            .AnyAsync(item => item.BrandId == dto.BrandId && item.Name == model.Name, ct);
         if (exists)
             return Result.Failure<ModelDto>(FleetErrors.ModelDuplicate);
 
-        var model = new VehicleModel(Guid.CreateVersion7(), dto.BrandId, name);
         await _dbContext.VehicleModels.AddAsync(model, ct);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateModelsCacheAsync(model.BrandId, ct: ct);
@@ -495,9 +497,10 @@ public sealed class FleetApiService : IFleetApi
         if (referenceResult.IsFailure)
             return Result.Failure<ModelDto>(referenceResult.Error);
 
-        var name = dto.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-            return Result.Failure<ModelDto>(InvalidName("Model name is required."));
+        var candidateResult = VehicleModel.Create(modelId, dto.BrandId, dto.Name ?? string.Empty);
+        if (candidateResult.IsFailure)
+            return Result.Failure<ModelDto>(candidateResult.Error);
+        var name = candidateResult.Value.Name;
 
         var duplicate = await _dbContext.VehicleModels
             .AnyAsync(item => item.Id != modelId && item.BrandId == dto.BrandId && item.Name == name, ct);
@@ -505,6 +508,10 @@ public sealed class FleetApiService : IFleetApi
             return Result.Failure<ModelDto>(FleetErrors.ModelDuplicate);
 
         var previousBrandId = model.BrandId;
+        var updateResult = model.Update(dto.BrandId, name);
+        if (updateResult.IsFailure)
+            return Result.Failure<ModelDto>(updateResult.Error);
+
         var affectedVehicles = await _dbContext.Vehicles
             .Where(vehicle => vehicle.ModelId == modelId)
             .ToListAsync(ct);
@@ -520,8 +527,6 @@ public sealed class FleetApiService : IFleetApi
             if (updateVehicleResult.IsFailure)
                 return Result.Failure<ModelDto>(updateVehicleResult.Error);
         }
-
-        model.Update(dto.BrandId, name);
         await _dbContext.SaveChangesAsync(ct);
         await InvalidateModelsCacheAsync(dto.BrandId, previousBrandId, ct);
         await RefreshVehicleSearchDocumentsAsync(affectedVehicles, ct);
@@ -603,8 +608,9 @@ public sealed class FleetApiService : IFleetApi
         var vehicle = await FindVehicleAsync(vehicleId, ct);
         if (vehicle is null)
             return Result.Failure(NotFound());
-        if (vehicle.OwnerId != ownerId)
-            return Result.Failure(FleetErrors.OwnerRequired);
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure(ownershipResult.Error);
 
         var result = action(vehicle);
         if (result.IsFailure)
@@ -668,10 +674,9 @@ public sealed class FleetApiService : IFleetApi
         if (model is null)
             return Result.Failure(FleetErrors.ModelNotFound);
 
-        if (model.BrandId != brandId)
-            return Result.Failure(Error.Validation(
-                "fleet.model_brand_mismatch",
-                "Vehicle model does not belong to the selected brand."));
+        var brandResult = model.EnsureBelongsToBrand(brandId);
+        if (brandResult.IsFailure)
+            return brandResult;
 
         return Result.Success();
     }
@@ -730,9 +735,6 @@ public sealed class FleetApiService : IFleetApi
 
     private static Error ModelNotFound() =>
         Error.NotFound("fleet.model_not_found", "Vehicle model was not found.");
-
-    private static Error InvalidName(string message) =>
-        Error.Validation("fleet.invalid_name", message);
 
     private static bool TryGetUniqueConstraintError(
         DbUpdateException exception,

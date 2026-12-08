@@ -40,7 +40,7 @@ public class Vehicle : AggregateRoot<VehicleId>
     {
         Id = id;
         OwnerId = ownerId;
-        PlateNumber = plateNumber.Trim().ToUpperInvariant();
+        PlateNumber = NormalizePlateNumber(plateNumber);
         BrandId = brandId;
         ModelId = modelId;
         Transmission = transmission;
@@ -81,6 +81,14 @@ public class Vehicle : AggregateRoot<VehicleId>
 
         return Result.Success(new Vehicle(VehicleId.New(), ownerId, plateNumber, brandId, modelId, transmission, seats, location, address));
     }
+
+    public static string NormalizePlateNumber(string plateNumber) =>
+        plateNumber.Trim().ToUpperInvariant();
+
+    public Result EnsureOwnedBy(Guid ownerId) =>
+        ownerId != Guid.Empty && OwnerId == ownerId
+            ? Result.Success()
+            : Result.Failure(FleetErrors.OwnerRequired);
 
     public Result UpdateDetails(
         Guid brandId,
@@ -124,13 +132,14 @@ public class Vehicle : AggregateRoot<VehicleId>
         return Result.Success(imageId);
     }
 
-    public Result RemoveImage(Guid imageId)
+    public Result<string> RemoveImage(Guid imageId)
     {
         var image = _images.FirstOrDefault(i => i.Id == imageId);
         if (image == null)
-            return Result.Failure(FleetErrors.ImageNotFound);
+            return Result.Failure<string>(FleetErrors.ImageNotFound);
 
         bool wasPrimary = image.IsPrimary;
+        var storageKey = image.StorageKey;
         _images.Remove(image);
 
         if (wasPrimary && _images.Count > 0)
@@ -138,7 +147,7 @@ public class Vehicle : AggregateRoot<VehicleId>
             _images[0].SetPrimary(true);
         }
 
-        return Result.Success();
+        return Result.Success(storageKey);
     }
 
     public Result SetPrimaryImage(Guid imageId)

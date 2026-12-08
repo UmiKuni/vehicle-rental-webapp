@@ -152,6 +152,7 @@ public class FleetModuleTests
         var result = vehicle.RemoveImage(firstImageId);
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be("vehicles/img1.jpg");
         vehicle.Images.Should().HaveCount(1);
         vehicle.Images.First().IsPrimary.Should().BeTrue();
     }
@@ -351,24 +352,54 @@ public class FleetModuleTests
     // =========================================================================
 
     [Fact]
-    public void VehicleBrand_UpdateName_ShouldTrim()
+    public void VehicleBrand_CreateAndUpdateName_ShouldTrimAndRejectEmptyNames()
     {
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        brand.UpdateName("  Honda Motors  ");
+        var brandResult = VehicleBrand.Create(Guid.NewGuid(), "  Toyota  ");
+        brandResult.IsSuccess.Should().BeTrue();
+        var brand = brandResult.Value;
+        brand.Name.Should().Be("Toyota");
 
+        var updateResult = brand.UpdateName("  Honda Motors  ");
+        updateResult.IsSuccess.Should().BeTrue();
+        brand.Name.Should().Be("Honda Motors");
+
+        var invalidUpdate = brand.UpdateName("   ");
+        invalidUpdate.IsSuccess.Should().BeFalse();
         brand.Name.Should().Be("Honda Motors");
     }
 
     [Fact]
-    public void VehicleModel_Update_ShouldUpdateBrandAndTrimName()
+    public void VehicleModel_CreateAndUpdate_ShouldValidateAndTrimValues()
     {
         var initialBrandId = Guid.NewGuid();
-        var model = new VehicleModel(Guid.NewGuid(), initialBrandId, "Civic");
+        var modelResult = VehicleModel.Create(Guid.NewGuid(), initialBrandId, "Civic");
+        modelResult.IsSuccess.Should().BeTrue();
+        var model = modelResult.Value;
 
         var newBrandId = Guid.NewGuid();
-        model.Update(newBrandId, "  Accord Sedan  ");
+        var updateResult = model.Update(newBrandId, "  Accord Sedan  ");
+        updateResult.IsSuccess.Should().BeTrue();
 
         model.BrandId.Should().Be(newBrandId);
         model.Name.Should().Be("Accord Sedan");
+
+        model.EnsureBelongsToBrand(Guid.NewGuid()).Error.Code
+            .Should().Be("fleet.model_brand_mismatch");
+        model.EnsureBelongsToBrand(newBrandId).IsSuccess.Should().BeTrue();
+
+        var invalid = VehicleModel.Create(Guid.NewGuid(), Guid.Empty, "Model");
+        invalid.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public void EnsureOwnedBy_ShouldRejectNonOwners()
+    {
+        var vehicle = CreateTestVehicle();
+
+        var result = vehicle.EnsureOwnedBy(Guid.NewGuid());
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("fleet.owner_required");
+        vehicle.EnsureOwnedBy(vehicle.OwnerId).IsSuccess.Should().BeTrue();
     }
 }

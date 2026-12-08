@@ -1,5 +1,8 @@
 using CarRental.BuildingBlocks.Domain;
+using CarRental.BuildingBlocks.Results;
+using CarRental.Modules.Users.Errors;
 using CarRental.Modules.Users.Contracts.Enums;
+using System.Text.RegularExpressions;
 
 namespace CarRental.Modules.Users.Entities;
 
@@ -23,10 +26,35 @@ public class IdentityDocument : Entity<Guid>
         RejectReason = null;
     }
 
-    internal void Verify(bool ok, string? reason)
+    internal Result Verify(bool ok, string? reason)
     {
+        if (!ok && string.IsNullOrWhiteSpace(reason))
+            return Result.Failure(UsersErrors.RejectReasonRequired);
+
         VerificationStatus = ok ? DocumentVerificationStatus.Verified : DocumentVerificationStatus.Rejected;
-        RejectReason = ok ? null : reason;
+        RejectReason = ok ? null : reason!.Trim();
+        return Result.Success();
+    }
+
+    public static Result ValidateNumber(DocumentType type, string? number)
+    {
+        if (string.IsNullOrWhiteSpace(number))
+            return Result.Success();
+
+        var value = number.Trim();
+        var isValid = type switch
+        {
+            DocumentType.CCCD => Regex.IsMatch(value, @"^\d{9,12}$"),
+            DocumentType.GPLX => Regex.IsMatch(value, @"^\d{12}$"),
+            _ => true
+        };
+
+        if (isValid)
+            return Result.Success();
+
+        return Result.Failure(type == DocumentType.CCCD
+            ? UsersErrors.InvalidDocumentNumber
+            : UsersErrors.InvalidLicenseNumber);
     }
 
     internal void UpdateStorageKey(string storageKey)
