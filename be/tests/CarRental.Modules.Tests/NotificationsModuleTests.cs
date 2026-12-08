@@ -185,6 +185,33 @@ public class NotificationsModuleTests
         notification.Attempts.Should().Be(3);
         notification.Status.Should().Be(NotificationStatus.Failed);
         notification.LastError.Should().Be("Attempt 3 failure");
+
+        var duplicateFailure = notification.MarkFailed("Late failure");
+        duplicateFailure.IsSuccess.Should().BeFalse();
+        notification.Attempts.Should().Be(3);
+        notification.LastError.Should().Be("Attempt 3 failure");
+
+        var sentAfterFailure = notification.MarkSent(Now.AddMinutes(1));
+        sentAfterFailure.IsSuccess.Should().BeFalse();
+        notification.Status.Should().Be(NotificationStatus.Failed);
+    }
+
+    [Fact]
+    public void MarkFailed_AfterSent_ShouldFailWithoutChangingTerminalState()
+    {
+        var notification = Notification.Create(
+            UserId,
+            NotificationType.Email,
+            "Hello",
+            "dedup_terminal",
+            Now).Value;
+        notification.MarkSent(Now.AddSeconds(1)).IsSuccess.Should().BeTrue();
+
+        var result = notification.MarkFailed("Late failure");
+
+        result.IsSuccess.Should().BeFalse();
+        notification.Status.Should().Be(NotificationStatus.Sent);
+        notification.Attempts.Should().Be(0);
     }
 
     [Fact]

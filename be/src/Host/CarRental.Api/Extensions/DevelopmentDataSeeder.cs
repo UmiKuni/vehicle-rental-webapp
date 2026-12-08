@@ -45,6 +45,20 @@ public static class DevelopmentDataSeeder
     private const string SeedPassword = "Password123!";
     private static readonly Guid AdminId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static readonly Guid SeedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000301");
+    private static readonly (
+        string Email,
+        string Phone,
+        string Name,
+        string Address,
+        DocumentVerificationStatus? IdStatus,
+        DocumentVerificationStatus? DriverLicenseStatus)[] AdditionalCustomers =
+    [
+        ("customer.verified.seed@example.com", "0900000110", "Verified Seed Customer", "10 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Verified, DocumentVerificationStatus.Verified),
+        ("customer.id-verified.seed@example.com", "0900000111", "ID-Verified Seed Customer", "11 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Verified, null),
+        ("customer.license-verified.seed@example.com", "0900000112", "License-Verified Seed Customer", "12 Nguyen Hue, Ho Chi Minh City", null, DocumentVerificationStatus.Verified),
+        ("customer.documents-pending.seed@example.com", "0900000113", "Pending Seed Customer", "13 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Pending, DocumentVerificationStatus.Pending),
+        ("customer.unverified.seed@example.com", "0900000114", "Unverified Seed Customer", "14 Nguyen Hue, Ho Chi Minh City", null, null)
+    ];
 
     private static readonly (Guid Id, string Name)[] Brands =
     [
@@ -104,6 +118,7 @@ public static class DevelopmentDataSeeder
             await SeedAdminAsync(users, passwordHasher);
             var owner = await SeedOwnerAsync(users, passwordHasher);
             var customer = await SeedCustomerAsync(users, passwordHasher);
+            await SeedAdditionalCustomersAsync(users, passwordHasher);
             await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock);
             await RebuildSearchProjectionAsync(fleet, pricing, search, clock);
             var vehicle = await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
@@ -224,6 +239,55 @@ public static class DevelopmentDataSeeder
         db.Users.Add(customer);
         await db.SaveChangesAsync();
         return customer;
+    }
+
+    private static async Task SeedAdditionalCustomersAsync(
+        UsersDbContext db,
+        PasswordHasher<object> passwordHasher)
+    {
+        foreach (var seed in AdditionalCustomers)
+        {
+            if (await db.Users.AnyAsync(user => user.Email == seed.Email))
+                continue;
+
+            var result = User.Register(
+                seed.Email,
+                seed.Phone,
+                passwordHasher.HashPassword(new object(), SeedPassword));
+            if (result.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer {seed.Email}: {result.Error.Message}");
+
+            var customer = result.Value;
+            var profileResult = customer.UpdateProfile(seed.Name, seed.Address);
+            if (profileResult.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer profile {seed.Email}: {profileResult.Error.Message}");
+
+            SeedCustomerDocument(customer, DocumentType.CCCD, seed.IdStatus);
+            SeedCustomerDocument(customer, DocumentType.GPLX, seed.DriverLicenseStatus);
+            db.Users.Add(customer);
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static void SeedCustomerDocument(
+        User customer,
+        DocumentType type,
+        DocumentVerificationStatus? status)
+    {
+        if (status is null)
+            return;
+
+        var storageKey = $"mock/{type.ToString().ToLowerInvariant()}/seed/{customer.Id.Value:N}.jpg";
+        var result = status.Value switch
+        {
+            DocumentVerificationStatus.Pending => customer.AddIdentityDocument(type, storageKey),
+            DocumentVerificationStatus.Verified => customer.VerifyDocumentByTypeMock(type, storageKey),
+            _ => throw new InvalidOperationException($"Unsupported seed document status: {status}")
+        };
+
+        if (result.IsFailure)
+            throw new InvalidOperationException($"Could not create seed customer {type} document: {result.Error.Message}");
     }
 
     private static async Task<Booking> SeedBookingAsync(
@@ -493,13 +557,23 @@ public static class DevelopmentDataSeeder
         foreach (var brand in Brands)
         {
             if (!await fleet.VehicleBrands.AnyAsync(item => item.Id == brand.Id))
-                fleet.VehicleBrands.Add(new VehicleBrand(brand.Id, brand.Name));
+            {
+                var result = VehicleBrand.Create(brand.Id, brand.Name);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleBrands.Add(result.Value);
+            }
         }
 
         foreach (var model in Models)
         {
             if (!await fleet.VehicleModels.AnyAsync(item => item.Id == model.Id))
-                fleet.VehicleModels.Add(new VehicleModel(model.Id, model.BrandId, model.Name));
+            {
+                var result = VehicleModel.Create(model.Id, model.BrandId, model.Name);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleModels.Add(result.Value);
+            }
         }
 
         await fleet.SaveChangesAsync();

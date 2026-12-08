@@ -25,15 +25,24 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.Phone)
             .HasMaxLength(32)
-            .IsRequired()
+            .IsRequired(false)
             .HasColumnName("phone");
 
         builder.HasIndex(u => u.Phone)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("phone IS NOT NULL");
 
         builder.Property(u => u.PasswordHash)
-            .IsRequired()
+            .IsRequired(false)
             .HasColumnName("password_hash");
+
+        builder.Property(u => u.EmailVerified)
+            .IsRequired()
+            .HasDefaultValue(false)
+            .HasColumnName("email_verified");
+
+        builder.Property(u => u.EmailVerifiedAt)
+            .HasColumnName("email_verified_at");
 
         builder.Property(u => u.Role)
             .HasConversion<string>()
@@ -66,8 +75,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasForeignKey(d => d.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasMany(u => u.ExternalLogins)
+            .WithOne()
+            .HasForeignKey(el => el.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         builder.Navigation(u => u.CustomerProfile).AutoInclude();
         builder.Navigation(u => u.OwnerProfile).AutoInclude();
         builder.Navigation(u => u.IdentityDocuments).AutoInclude();
+        builder.Navigation(u => u.ExternalLogins).AutoInclude();
     }
 }

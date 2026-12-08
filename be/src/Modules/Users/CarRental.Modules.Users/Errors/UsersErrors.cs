@@ -50,6 +50,24 @@ internal static class UsersErrors
 
     public static Error RefreshTokenExpired => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid or expired");
 
+    public static Error RefreshTokenNotActive => Error.Conflict("users.invalid_refresh_token", "Refresh token is no longer active.");
+
     public static Error RefreshTokenInvalid => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid");
+
+    public static Error ActionTokenRequired => Error.Validation("users.action_token_required", "Verification or reset token is required.");
+
+    public static Error ActionTokenInvalidOrExpired => Error.Validation("users.invalid_action_token", "The verification or reset token is invalid or has expired.");
+
+    public static Error UnsupportedOAuthProvider => Error.Validation("users.unsupported_oauth_provider", "The specified OAuth provider is not supported.");
+
+    public static Error InvalidOAuthToken => Error.Unauthorized("users.invalid_oauth_token", "The external OAuth token could not be validated.");
+
+    public static Error OAuthEmailNotVerified => Error.Conflict("users.oauth_email_not_verified", "The external provider email address is not verified.");
+
+    public static Error ExternalLoginAlreadyLinked => Error.Conflict("users.external_login_already_linked", "This external login provider is already linked to an account.");
+
+    public static Error ExternalLoginNotFound => Error.NotFound("users.external_login_not_found", "The specified external login is not linked to this account.");
+
+    public static Error CannotUnlinkLastLoginMethod => Error.Conflict("users.cannot_unlink_last_login", "Cannot unlink the only login method without a password set.");
 
 }

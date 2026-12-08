@@ -37,7 +37,8 @@ public class UsersIntegrationTests : IntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var authResult = await response.Content.ReadFromJsonAsync<AuthResultDto>();
         authResult.Should().NotBeNull();
-        authResult!.AccessToken.Should().NotBeNullOrWhiteSpace();
+        response.Headers.Location!.ToString().Should().Be($"/api/users/{authResult!.UserId}/profile");
+        authResult.AccessToken.Should().NotBeNullOrWhiteSpace();
         authResult.RefreshToken.Should().NotBeNullOrWhiteSpace();
 
         // Verify persisted in PostgreSQL
@@ -127,6 +128,99 @@ public class UsersIntegrationTests : IntegrationTestBase
         user.CustomerProfile.Should().NotBeNull();
         user.CustomerProfile!.FullName.Should().Be("Nguyen Van Test");
         user.CustomerProfile.Address.Should().Be("789 Le Duan, District 1, HCMC");
+    }
+
+    [Fact]
+    public async Task UpdateProfile_UnverifiedCustomer_CanUpdateOwnProfile()
+    {
+        var (authClient, userId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_unverified@example.com",
+            "0905556680",
+            verified: false);
+
+        var response = await authClient.PutAsJsonAsync(
+            $"/api/users/{userId}/profile",
+            new UpdateProfileDto("Unverified Customer", "123 Test Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var profileResponse = await authClient.GetAsync($"/api/users/{userId}/profile");
+        profileResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profile = await profileResponse.Content.ReadFromJsonAsync<UserProfileDto>();
+        profile!.FullName.Should().Be("Unverified Customer");
+        profile.Address.Should().Be("123 Test Street");
+    }
+
+    [Fact]
+    public async Task UpdateProfile_CustomerCannotUpdateAnotherCustomer()
+    {
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_editor@example.com",
+            "0905556681",
+            verified: false);
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_target@example.com",
+            "0905556682",
+            verified: false);
+
+        var response = await customerClient.PutAsJsonAsync(
+            $"/api/users/{targetUserId}/profile",
+            new UpdateProfileDto("Changed by another user", "999 Test Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_AdminCanUpdateAnotherCustomer()
+    {
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_admin_target@example.com",
+            "0905556683",
+            verified: false);
+        var (adminClient, _) = await CreateAuthenticatedAdminClientAsync(
+            "profile_admin@example.com",
+            "0905556684");
+
+        var response = await adminClient.PutAsJsonAsync(
+            $"/api/users/{targetUserId}/profile",
+            new UpdateProfileDto("Updated by Admin", "456 Admin Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var scope = CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+        var user = await db.Users.Include(u => u.CustomerProfile)
+            .FirstAsync(u => u.Id == UserId.From(targetUserId));
+        user.CustomerProfile!.FullName.Should().Be("Updated by Admin");
+        user.CustomerProfile.Address.Should().Be("456 Admin Street");
+    }
+
+    [Fact]
+    public async Task GetPublicProfile_AuthenticatedUserGetsOnlyPublicFields()
+    {
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "public_profile_target@example.com",
+            "0905556685",
+            verified: false);
+        var (viewerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "public_profile_viewer@example.com",
+            "0905556686",
+            verified: false);
+
+        var anonymousResponse = await Client.GetAsync($"/api/users/{targetUserId}/public-profile");
+        anonymousResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var response = await viewerClient.GetAsync($"/api/users/{targetUserId}/public-profile");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.EnumerateObject().Select(property => property.Name)
+            .Should().BeEquivalentTo("userId", "fullName");
+
+        var profile = await response.Content.ReadFromJsonAsync<PublicUserProfileDto>();
+        profile!.UserId.Should().Be(targetUserId);
+        profile.FullName.Should().Be("Test Customer");
     }
 
     [Fact]

@@ -91,6 +91,56 @@ public class UsersModuleTests
     }
 
     [Fact]
+    public void UpdateVerificationProfile_WithoutExistingProfile_ShouldUseDefaultNameAndProvidedAddress()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+
+        var result = user.UpdateVerificationProfile(null, "123 Nguyen Hue");
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("Verified Customer");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WithNameAndNoAddress_ShouldPreserveExistingAddress()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.UpdateProfile("Old Name", "123 Nguyen Hue");
+
+        var result = user.UpdateVerificationProfile("New Name", null);
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("New Name");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WithoutName_WhenProfileExists_ShouldLeaveProfileUnchanged()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.UpdateProfile("Existing Name", "123 Nguyen Hue");
+
+        var result = user.UpdateVerificationProfile(null, "456 Le Loi");
+
+        result.IsSuccess.Should().BeTrue();
+        user.CustomerProfile!.FullName.Should().Be("Existing Name");
+        user.CustomerProfile.Address.Should().Be("123 Nguyen Hue");
+    }
+
+    [Fact]
+    public void UpdateVerificationProfile_WhenBanned_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.Ban(Guid.NewGuid(), "Violation");
+
+        var result = user.UpdateVerificationProfile(null, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
     public void AddIdentityDocument_SameType_ShouldReplacePreviousDocument()
     {
         var user = User.Register("user@test.com", "0901234567", "pwd").Value;
@@ -116,6 +166,30 @@ public class UsersModuleTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
+    public void SubmitIdentityDocument_WithoutNewStorageKey_WhenBanned_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+        user.Ban(Guid.NewGuid(), "Violation");
+
+        var result = user.SubmitIdentityDocument(DocumentType.CCCD, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.banned");
+    }
+
+    [Fact]
+    public void SubmitIdentityDocument_WithoutStorageKey_WhenDocumentExists_ShouldSucceed()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+
+        var result = user.SubmitIdentityDocument(DocumentType.CCCD, null);
+
+        result.IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -153,6 +227,35 @@ public class UsersModuleTests
         var doc = user.IdentityDocuments.First();
         doc.VerificationStatus.Should().Be(DocumentVerificationStatus.Rejected);
         doc.RejectReason.Should().Be("Image is blurry");
+    }
+
+    [Fact]
+    public void VerifyDocument_WhenRejectedWithoutReason_ShouldFail()
+    {
+        var user = User.Register("user@test.com", "0901234567", "pwd").Value;
+        user.AddIdentityDocument(DocumentType.CCCD, "keys/doc.jpg");
+        var document = user.IdentityDocuments.Single();
+
+        var result = user.VerifyDocument(document.Id, Guid.NewGuid(), false);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.reject_reason_required");
+        document.VerificationStatus.Should().Be(DocumentVerificationStatus.Pending);
+    }
+
+    [Theory]
+    [InlineData(DocumentType.CCCD, "123456789", true)]
+    [InlineData(DocumentType.CCCD, "12345678", false)]
+    [InlineData(DocumentType.GPLX, "123456789012", true)]
+    [InlineData(DocumentType.GPLX, "12345678901", false)]
+    public void IdentityDocument_ValidateNumber_ShouldApplyDocumentSpecificRules(
+        DocumentType type,
+        string number,
+        bool expectedSuccess)
+    {
+        var result = IdentityDocument.ValidateNumber(type, number);
+
+        result.IsSuccess.Should().Be(expectedSuccess);
     }
 
     [Fact]
@@ -417,11 +520,29 @@ public class UsersModuleTests
 
         var replacedById = Guid.NewGuid();
         var revokeTime = now.AddHours(2);
-        token.Revoke(replacedById, revokeTime);
+        var result = token.Revoke(replacedById, revokeTime);
 
+        result.IsSuccess.Should().BeTrue();
         token.IsActiveAt(revokeTime).Should().BeFalse();
         token.RevokedAt.Should().Be(revokeTime);
         token.ReplacedByTokenId.Should().Be(replacedById);
+
+        var duplicateRevoke = token.Revoke(Guid.NewGuid(), revokeTime.AddMinutes(1));
+        duplicateRevoke.IsSuccess.Should().BeFalse();
+        token.RevokedAt.Should().Be(revokeTime);
+        token.ReplacedByTokenId.Should().Be(replacedById);
+    }
+
+    [Fact]
+    public void User_IsVerified_AdminDoesNotRequireIdentityDocuments()
+    {
+        User.IsVerifiedFor(UserRole.Admin, false, false).Should().BeTrue();
+    }
+
+    [Fact]
+    public void User_IsVerified_NonAdminRequiresBothIdentityDocuments()
+    {
+        User.IsVerifiedFor(UserRole.Customer, true, false).Should().BeFalse();
     }
 
     // =========================================================================
@@ -555,5 +676,167 @@ public class UsersModuleTests
         cccdDoc.VerificationStatus.Should().Be(DocumentVerificationStatus.Rejected);
         cccdDoc.RejectReason.Should().Be("Image not clear");
         user.IsIdVerified.Should().BeFalse();
+    }
+
+    // =========================================================================
+    // Email Verification, Password Reset, and OAuth Domain Tests
+    // =========================================================================
+
+    [Fact]
+    public void MarkEmailVerified_ShouldSetEmailVerifiedAndTimestamp()
+    {
+        var user = User.Register("verify@test.com", "0901234567", "pwd").Value;
+        var verifiedAt = DateTimeOffset.UtcNow;
+
+        user.EmailVerified.Should().BeFalse();
+        user.EmailVerifiedAt.Should().BeNull();
+
+        var result = user.MarkEmailVerified(verifiedAt);
+
+        result.IsSuccess.Should().BeTrue();
+        user.EmailVerified.Should().BeTrue();
+        user.EmailVerifiedAt.Should().Be(verifiedAt);
+    }
+
+    [Fact]
+    public void SetPassword_ShouldUpdatePasswordHash_AndRejectEmpty()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var user = User.RegisterExternal("oauth@test.com", "OAuth User", true, now).Value;
+
+        user.HasPassword.Should().BeFalse();
+
+        user.SetPassword("").IsFailure.Should().BeTrue();
+        user.SetPassword("new_hashed_pwd").IsSuccess.Should().BeTrue();
+        user.HasPassword.Should().BeTrue();
+        user.PasswordHash.Should().Be("new_hashed_pwd");
+    }
+
+    [Fact]
+    public void RegisterExternal_ShouldCreateUserWithoutPasswordOrPhone()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var result = User.RegisterExternal("  Google.User@Example.COM ", "Google User", true, now);
+
+        result.IsSuccess.Should().BeTrue();
+        var user = result.Value;
+        user.Email.Should().Be("google.user@example.com");
+        user.Phone.Should().BeNull();
+        user.PasswordHash.Should().BeNull();
+        user.HasPassword.Should().BeFalse();
+        user.EmailVerified.Should().BeTrue();
+        user.EmailVerifiedAt.Should().Be(now);
+        user.CustomerProfile.Should().NotBeNull();
+        user.CustomerProfile!.FullName.Should().Be("Google User");
+    }
+
+    [Fact]
+    public void ExternalLogin_LinkAndUnlink_ShouldEnforceLastLoginMethodGuard()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var user = User.RegisterExternal("oauth@test.com", "OAuth User", true, now).Value;
+
+        var linkResult = user.LinkExternalLogin("Google", "sub-123", "oauth@test.com", now);
+        linkResult.IsSuccess.Should().BeTrue();
+        user.ExternalLogins.Should().HaveCount(1);
+
+        // Duplicate provider rejected
+        user.LinkExternalLogin("google", "sub-456", "oauth@test.com", now).IsFailure.Should().BeTrue();
+
+        // Cannot unlink only login method without password
+        user.UnlinkExternalLogin("google").IsFailure.Should().BeTrue();
+
+        // Once password is set, unlinking succeeds
+        user.SetPassword("hashed_pwd").IsSuccess.Should().BeTrue();
+        user.UnlinkExternalLogin("google").IsSuccess.Should().BeTrue();
+        user.ExternalLogins.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void UserActionToken_ShouldTrackActiveExpiredAndUsedStates()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var token = new UserActionToken(
+            Guid.NewGuid(),
+            UserId.New(),
+            UserActionTokenType.PasswordReset,
+            "HASH123",
+            now.AddMinutes(30),
+            now);
+
+        token.IsActiveAt(now).Should().BeTrue();
+        token.IsActiveAt(now.AddMinutes(31)).Should().BeFalse();
+
+        token.MarkUsed(now.AddMinutes(5));
+        token.IsActiveAt(now.AddMinutes(6)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TokenService_CreateActionToken_AndAccessTokenEmailVerifiedClaim()
+    {
+        var options = Options.Create(new JwtOptions
+        {
+            Issuer = "CarRental.TestIssuer",
+            Audience = "CarRental.TestAudience",
+            SigningKey = "test-secret-key-that-is-at-least-32-bytes-long!",
+            AccessTokenMinutes = 15,
+            RefreshTokenDays = 7
+        });
+
+        var tokenService = new TokenService(options, TimeProvider.System);
+        var (raw, hash, expiresAt) = tokenService.CreateActionToken(TimeSpan.FromMinutes(30));
+
+        raw.Should().NotBeNullOrWhiteSpace();
+        raw.Should().NotContain("+").And.NotContain("/").And.NotContain("=");
+        tokenService.HashActionToken(raw).Should().Be(hash);
+        expiresAt.Should().BeAfter(DateTimeOffset.UtcNow.AddMinutes(29));
+
+        var user = User.Register("verified@test.com", "0901234567", "pwd").Value;
+        user.MarkEmailVerified(DateTimeOffset.UtcNow);
+        var (jwt, _) = tokenService.CreateAccessToken(user);
+        var parsed = new JwtSecurityTokenHandler().ReadJwtToken(jwt);
+        parsed.Claims.Should().Contain(c => c.Type == "email_verified" && c.Value == "true");
+    }
+
+    [Fact]
+    public async Task TransactionalEmailConsumers_ShouldSendExpectedVerificationAndResetLinks()
+    {
+        var sender = new Mock<CarRental.Modules.Notifications.Services.ITransactionalEmailSender>();
+        var options = Options.Create(new CarRental.Modules.Notifications.Services.NotificationDeliveryOptions
+        {
+            FrontendBaseUrl = "https://app.carrental.test/"
+        });
+
+        var verifyConsumer = new CarRental.Modules.Notifications.EventHandlers.EmailVerificationRequestedConsumer(sender.Object, options);
+        await verifyConsumer.Consume(new CarRental.Modules.Users.Contracts.Events.EmailVerificationRequestedIntegrationEvent(
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            Guid.NewGuid(),
+            "alice@test.com",
+            "Alice",
+            "tok_verify+1",
+            DateTimeOffset.UtcNow.AddHours(24)));
+
+        sender.Verify(s => s.SendAsync(
+            "alice@test.com",
+            "Verify your CarRental email address",
+            It.Is<string>(b => b.Contains("https://app.carrental.test/verify-email?token=tok_verify%2B1")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        var resetConsumer = new CarRental.Modules.Notifications.EventHandlers.PasswordResetRequestedConsumer(sender.Object, options);
+        await resetConsumer.Consume(new CarRental.Modules.Users.Contracts.Events.PasswordResetRequestedIntegrationEvent(
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            Guid.NewGuid(),
+            "alice@test.com",
+            "Alice",
+            "tok_reset/2",
+            DateTimeOffset.UtcNow.AddMinutes(30)));
+
+        sender.Verify(s => s.SendAsync(
+            "alice@test.com",
+            "Reset your CarRental password",
+            It.Is<string>(b => b.Contains("https://app.carrental.test/reset-password?token=tok_reset%2F2")),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 }

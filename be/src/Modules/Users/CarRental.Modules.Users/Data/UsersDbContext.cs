@@ -12,6 +12,8 @@ public class UsersDbContext : DbContext
     public DbSet<OwnerProfile> OwnerProfiles => Set<OwnerProfile>();
     public DbSet<IdentityDocument> IdentityDocuments => Set<IdentityDocument>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserActionToken> UserActionTokens => Set<UserActionToken>();
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
 
     public UsersDbContext(DbContextOptions<UsersDbContext> options) : base(options) { }
 
