@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3001. The customer frontend can continue running on port 3000. Configure `VITE_API_BASE_URL` in `.env` if the API is not at `http://localhost:8080/api`. Restart Vite after changing the environment.
+Open http://localhost:3001. The customer frontend runs separately on port 3000. The portal proxies `/api` to `http://localhost:8080` during development; set `VITE_API_BASE_URL` to the deployed API URL when building for production. Restart Vite after changing the environment.
 
 ```powershell
 npm run build
@@ -21,11 +21,11 @@ npm run preview
 npm run lint
 ```
 
-The backend must be running and allow the portal's origin through CORS. Production hosting must serve `index.html` for application routes such as `/catalog`.
+Production hosting must serve `index.html` for application routes such as `/catalog` and allow the portal origin through backend CORS.
 
 ## Sign in
 
-Use an existing backend account whose role is **Admin**. The portal checks `/api/users/me`; Customer and Owner accounts cannot enter. The backend currently seeds only Owner and Customer accounts, so those seed credentials cannot be used here. An administrator account must be provisioned separately in the backend; this portal does not create or promote admins.
+Use an existing backend account whose role is **Admin**. The portal checks `/api/users/me`; Customer and Owner accounts cannot enter. In Development, the backend seeds `admin.seed@example.com` with password `Password123!`; production administrator accounts must be provisioned separately. This portal does not create or promote admins.
 
 Tokens are stored in sessionStorage for the current tab, with refresh-token rotation and server logout. The API remains responsible for authorization. No mock adapter is installed.
 
@@ -34,6 +34,7 @@ Tokens are stored in sessionStorage for the current tab, with refresh-token rota
 - **Vehicles:** published list, search within results, lookup by vehicle or owner UUID; approve/reject pending listings and unpublish published listings. Rejection and unpublishing require a reason.
 - **Catalog:** list, create, edit, delete brands and models. API validation errors (including items in use) are shown inline.
 - **Users:** ban/unban by UUID, with explicit confirmation and a guard against modifying your own account.
+- **Identity review and audit log:** inspect and update identity verification requests and review administrative audit events.
 
 ## API limitations
 

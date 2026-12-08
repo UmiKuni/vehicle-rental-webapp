@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
-import { User, ShieldCheck, Car, House, CalendarDays, Bell, CarFront } from 'lucide-react'
+import { User, Car, House, CalendarDays, Bell, CarFront } from 'lucide-react'
 import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { useKycStatus } from '@/features/profile/hooks/useProfile'
@@ -78,7 +78,6 @@ function BottomNav() {
 export function MobileLayout() {
   const { user } = useAuth()
   const location = useLocation()
-  const isAdmin = user?.role === 'ADMIN'
   const isOwner = user?.role === 'OWNER'
   const isHome = location.pathname === ROUTES.HOME
   // The map search owns its viewport; authentication screens must remain scrollable
@@ -87,8 +86,7 @@ export function MobileLayout() {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-slate-100/70 dark:bg-zinc-950">
-      {/* Admins can switch portals without mixing the mobile and admin navigation. */}
-      {(isAdmin || isOwner) && (
+      {isOwner && (
         <header className="bg-zinc-900 border-b border-zinc-800 text-white px-4 py-2 sticky top-0 z-40 text-xs">
           <div className="max-w-md mx-auto flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-zinc-300 font-medium">
@@ -96,11 +94,11 @@ export function MobileLayout() {
               Rental portal · {user.role}
             </span>
             <Link
-              to={ROUTES.ADMIN}
+              to={ROUTES.OWNER_DASHBOARD}
               className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
             >
-              {isAdmin ? <ShieldCheck className="size-3" /> : <CarFront className="size-3" />}
-              {isAdmin ? 'Admin workspace' : 'Owner workspace'}
+              <CarFront className="size-3" />
+              Owner workspace
             </Link>
           </div>
         </header>

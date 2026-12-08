@@ -36,7 +36,10 @@ public class IdentityDocument : Entity<Guid>
         return Result.Success();
     }
 
-    public static Result ValidateNumber(DocumentType type, string? number)
+    public static Result ValidateNumber(
+        DocumentType type,
+        string? number,
+        LicenseClass? licenseClass = null)
     {
         if (string.IsNullOrWhiteSpace(number))
             return Result.Success();
@@ -45,7 +48,9 @@ public class IdentityDocument : Entity<Guid>
         var isValid = type switch
         {
             DocumentType.CCCD => Regex.IsMatch(value, @"^\d{9,12}$"),
-            DocumentType.GPLX => Regex.IsMatch(value, @"^\d{12}$"),
+            DocumentType.GPLX => licenseClass == LicenseClass.IDP
+                ? Regex.IsMatch(value, @"^[A-Za-z0-9-]{5,30}$")
+                : Regex.IsMatch(value, @"^\d{12}$"),
             _ => true
         };
 

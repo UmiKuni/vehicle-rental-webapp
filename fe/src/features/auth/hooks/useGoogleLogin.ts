@@ -14,12 +14,16 @@ export function useGoogleLogin() {
   return useCallback(async (idToken: string) => {
     try {
       const { token, user } = await authApi.loginWithGoogle(idToken)
+      if (user.role === 'ADMIN') {
+        toast.error('Administrator accounts must sign in through the separate Admin Portal.')
+        return
+      }
       login(user, token.accessToken, token.refreshToken)
       toast.success(`Welcome, ${user.fullName}!`)
       const requested = state?.from
       const path = typeof requested === 'string' ? requested : requested?.pathname
       if (typeof requested === 'object' && requested?.pathname) navigate({ pathname: requested.pathname, search: requested.search, hash: requested.hash }, { replace: true, state: requested.state })
-      else navigate(path || (user.role === 'OWNER' ? ROUTES.OWNER_DASHBOARD : user.role === 'ADMIN' ? ROUTES.DASHBOARD : ROUTES.PROFILE), { replace: true })
+      else navigate(path || (user.role === 'OWNER' ? ROUTES.OWNER_DASHBOARD : ROUTES.PROFILE), { replace: true })
     } catch (error) { toast.error(getErrorMessage(error)) }
   }, [login, navigate, state])
 }
