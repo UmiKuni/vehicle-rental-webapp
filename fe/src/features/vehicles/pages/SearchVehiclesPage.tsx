@@ -53,7 +53,6 @@ export default function SearchVehiclesPage() {
   const [location, setLocation] = useState(() => {
     try { return filters.latitude != null && filters.longitude != null ? sessionStorage.getItem('vehicle-search-location') ?? 'Near your current location' : 'All available locations' } catch { return 'All available locations' }
   })
-  const [locationFromGoogle, setLocationFromGoogle] = useState(false)
   const [locating, setLocating] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -73,7 +72,6 @@ export default function SearchVehiclesPage() {
   const locate = useCallback(() => {
     if (!navigator.geolocation) {
       setLocation('All available locations')
-      setLocationFromGoogle(false)
       setFilters((current) => ({ ...current, location: undefined, latitude: undefined, longitude: undefined }))
       return
     }
@@ -83,17 +81,14 @@ export default function SearchVehiclesPage() {
         setFilters((current) => ({ ...current, location: undefined, latitude: coords.latitude, longitude: coords.longitude }))
         try {
           setLocation(await reverseGeocode(coords.latitude, coords.longitude))
-          setLocationFromGoogle(true)
         } catch {
           setLocation('Near your current location')
-          setLocationFromGoogle(false)
         } finally {
           setLocating(false)
         }
       },
       () => {
         setLocation('All available locations')
-        setLocationFromGoogle(false)
         setFilters((current) => ({ ...current, location: undefined, latitude: undefined, longitude: undefined }))
         setLocating(false)
       },
@@ -139,7 +134,7 @@ export default function SearchVehiclesPage() {
 
   return (
     <div className={`vehicle-search-page ${routerLocation.pathname === '/search' ? 'is-active' : ''} ${isExpanded ? 'is-expanded' : ''}`}>
-      <VehicleFilterBar location={location} locationFromGoogle={locationFromGoogle} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
+      <VehicleFilterBar location={location} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
       <div className="search-map-stage">
         <GoongVehicleMap
           vehicles={sortedVehicles}

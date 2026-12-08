@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck, Car, Sparkles, Plus } from 'lucide-react'
+import { Car, Sparkles, Plus } from 'lucide-react'
 import { useBookings } from '../hooks/useBookings'
 import { BookingCard } from '../components/BookingCard'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'

@@ -5,7 +5,6 @@ import { Dialog, DialogContent, DialogHeader } from '@/shared/components/ui/Dial
 
 interface VehicleFilterBarProps {
   location: string
-  locationFromGoogle: boolean
   onLocate: () => void
   locating: boolean
   filters: VehicleFilterParams
@@ -25,7 +24,7 @@ function addDaysToDateInput(value: string, days: number) {
   return localDateInputValue(date)
 }
 
-export function VehicleFilterBar({ location, locationFromGoogle, onLocate, locating, filters, onApply }: VehicleFilterBarProps) {
+export function VehicleFilterBar({ location, onLocate, locating, filters, onApply }: VehicleFilterBarProps) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<VehicleFilterParams>(filters)
   const query = filters.search ?? ''
