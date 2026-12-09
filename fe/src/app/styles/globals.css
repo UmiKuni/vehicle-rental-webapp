@@ -274,6 +274,23 @@
 .mobile-main.is-viewport-locked .vehicle-search-page { height: 100%; min-height: 0; }
 .scrollbar-hidden { scrollbar-width: none; }
 .scrollbar-hidden::-webkit-scrollbar { display: none; }
+
+/* Keep the auth shell still while allowing the form to remain reachable above
+   the on-screen keyboard and on short displays. */
+html:has(.auth-screen-scroll),
+body:has(.auth-screen-scroll),
+#root:has(.auth-screen-scroll) {
+  height: 100%;
+  overflow: hidden;
+}
+.auth-screen-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.auth-screen-scroll::-webkit-scrollbar { display: none; }
 .search-toolbar { min-height: 65px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .search-location { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; }
 .search-location-icon { flex: 0 0 auto; color: #347a65; }

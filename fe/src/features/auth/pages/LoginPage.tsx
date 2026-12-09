@@ -1,29 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Eye, EyeOff, User, Lock, Car, AlertCircle } from 'lucide-react'
 import { loginSchema, type LoginFormValues } from '../schemas/login.schema'
 import { useLogin } from '../hooks/useLogin'
 import { Button } from '@/shared/components/ui/Button'
 import { Input } from '@/shared/components/ui/Input'
 import { FormField } from '@/shared/components/ui/FormField'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/Dialog'
 import { APP_NAME, ROUTES } from '@/shared/constants'
 import { getErrorMessage, getFieldErrors } from '@/shared/lib/query-client'
-import { useAuth } from '@/shared/contexts/AuthContext'
 import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { useGoogleLogin } from '../hooks/useGoogleLogin'
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
-  const [portalChoice, setPortalChoice] = useState<'owner' | 'customer' | null>(null)
   const location = useLocation()
-  const navigate = useNavigate()
-  const { logout } = useAuth()
   const isOwnerLogin = location.pathname === ROUTES.OWNER_LOGIN
   const isStandaloneLogin = location.pathname === ROUTES.LOGIN || isOwnerLogin
-  const { mutate: login, isPending, error } = useLogin(setPortalChoice)
+  const { mutate: login, isPending, error } = useLogin()
   const googleLogin = useGoogleLogin()
   const handleGoogleCredential = useCallback((credential: string) => { void googleLogin(credential) }, [googleLogin])
 
@@ -31,7 +26,6 @@ export default function LoginPage() {
     register,
     handleSubmit,
     setError,
-    reset,
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -51,20 +45,15 @@ export default function LoginPage() {
   const onSubmit = (values: LoginFormValues) => login(values)
 
   return (
-    <div className={`flex ${isStandaloneLogin ? 'min-h-dvh' : 'min-h-[calc(100dvh-6rem)]'} items-center justify-center bg-slate-100 p-4 dark:bg-zinc-950 sm:p-6 lg:p-8`}>
+    <div className={`flex ${isStandaloneLogin ? 'min-h-dvh' : 'min-h-[calc(100dvh-6rem)]'} flex-col items-center justify-center gap-5 p-4 sm:gap-6 sm:p-6 lg:p-8`}>
+      <div className="flex w-full max-w-md items-center justify-center gap-2.5 md:max-w-5xl">
+        <span className="grid size-10 place-items-center rounded-xl bg-[#287f7e] text-white"><Car className="size-5" aria-hidden="true" /></span>
+        <span className="text-lg font-bold tracking-tight text-foreground">{APP_NAME}</span>
+      </div>
       {/* Centered Card Container */}
-      <div className="grid w-full max-w-md grid-cols-1 overflow-hidden rounded-2xl border border-[#d9e0df] bg-white shadow-[0_18px_55px_rgba(18,39,38,.12)] dark:border-zinc-800 dark:bg-zinc-900 md:max-w-5xl md:grid-cols-12">
+      <div className="grid w-full max-w-md grid-cols-1 overflow-hidden rounded-2xl border border-[#d9e0df] bg-white dark:border-zinc-800 dark:bg-zinc-900 md:max-w-5xl md:grid-cols-12">
         {/* Left Column (Brand & Benefits - Desktop only) */}
         <div className="hidden flex-col justify-between bg-[#142222] p-9 text-white md:col-span-5 md:flex lg:p-12">
-          {/* Top Logo */}
-          <div className="flex items-center gap-3">
-            <div className="grid size-9 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-[18px]" /></div>
-            <div>
-              <span className="text-sm font-bold tracking-[-.02em] text-white">{APP_NAME}</span>
-              <p className="mb-0 mt-0.5 text-[10px] font-medium tracking-[.08em] text-[#9bb5b3]">{isOwnerLogin ? 'OWNER WORKSPACE' : 'CUSTOMER PORTAL'}</p>
-            </div>
-          </div>
-
           <div className="my-12 max-w-sm">
             <p className="mb-4 text-[11px] font-bold uppercase tracking-[.14em] text-[#8fb8b4]">{isOwnerLogin ? 'OWNER OPERATIONS' : 'VEHICLE RENTALS'}</p>
             <h1 className="text-[32px] font-bold leading-[1.12] tracking-[-.045em] text-white lg:text-[38px]">
@@ -80,12 +69,6 @@ export default function LoginPage() {
 
         {/* Right Form Column (App Native Form) */}
         <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
-          {/* Mobile-only App Icon Header */}
-          <div className="mb-5 flex items-center gap-2.5 md:hidden">
-            <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
-            <span className="text-sm font-bold tracking-tight text-foreground">{isOwnerLogin ? `${APP_NAME} Owner` : APP_NAME}</span>
-          </div>
-
           {/* Segmented Control Switcher (Login / Register) */}
           {isOwnerLogin ? (
             <div className="mb-6 grid grid-cols-2 border-b border-slate-200 dark:border-zinc-700">
@@ -100,17 +83,6 @@ export default function LoginPage() {
             <div className="mb-6 grid grid-cols-2 border-b border-slate-200 dark:border-zinc-700">
               <span aria-current="page" className="flex min-h-11 items-center justify-center border-b-2 border-[#287f7e] text-[13px] font-bold text-[#173b3d] dark:text-white">Sign in</span>
               <Link to={isStandaloneLogin ? ROUTES.REGISTER : `${ROUTES.PROFILE_AUTH}?mode=register`} state={location.state} className="flex min-h-11 items-center justify-center text-[13px] font-semibold text-slate-600 transition hover:text-[#173b3d] dark:text-zinc-300 dark:hover:text-white">Sign Up</Link>
-            </div>
-          )}
-
-          {/* Greeting */}
-          <div className="mb-5">
-            <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight text-foreground">{isOwnerLogin ? 'Owner sign in' : 'Sign in'}</h2>
-          </div>
-
-          {!isOwnerLogin && (
-            <div className="-mt-2 mb-4 text-[13px] text-muted-foreground">
-              Owner accounts: <Link to={ROUTES.OWNER_LOGIN} className="font-bold text-[#176f70] underline-offset-4 hover:underline">Owner sign in</Link>
             </div>
           )}
 
@@ -174,27 +146,6 @@ export default function LoginPage() {
         </div>
       </div>
 
-      <Dialog open={portalChoice !== null} onOpenChange={(open) => { if (!open) setPortalChoice(null) }}>
-        <DialogContent className="max-w-md">
-          {portalChoice && <>
-            <DialogHeader>
-            <p className="mb-2 text-xs font-semibold text-[#176f70]">Account type</p>
-            <DialogTitle className="text-lg leading-6 text-slate-900 dark:text-white">
-              {portalChoice === 'customer' ? 'Switch to the customer portal?' : 'Open the owner workspace?'}
-            </DialogTitle>
-            <DialogDescription className="mt-2 leading-6 text-slate-600 dark:text-zinc-300">
-              {portalChoice === 'customer'
-                ? 'This is a customer account. The mobile portal is designed for browsing vehicles, bookings and your profile.'
-                : 'This account has the Owner role. The owner workspace is separate from customer bookings and profile flows.'}
-            </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className="mt-6">
-              <button type="button" onClick={() => { void logout(); setPortalChoice(null); reset() }} className="min-h-11 rounded-lg border border-slate-200 px-4 text-xs font-bold text-slate-600 transition hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">Use a different account</button>
-              <button type="button" onClick={() => { const destination = portalChoice === 'owner' ? ROUTES.OWNER_DASHBOARD : ROUTES.SEARCH; setPortalChoice(null); navigate(destination, { replace: true }) }} className="min-h-11 rounded-lg bg-[#16868a] px-4 text-xs font-bold text-white transition hover:bg-[#116d72]">{portalChoice === 'customer' ? 'Continue to customer portal' : 'Continue to owner workspace'}</button>
-            </DialogFooter>
-          </>}
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

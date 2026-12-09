@@ -52,9 +52,9 @@ export default function RegisterPage() {
   const onSubmit = (values: RegisterFormValues) => registerUser(values)
 
   return (
-    <div className={`flex ${isStandaloneRegister ? 'min-h-dvh' : 'min-h-[calc(100dvh-6rem)]'} items-center justify-center bg-slate-100 p-4 dark:bg-zinc-950 sm:p-6 lg:p-8`}>
+    <div className={`flex ${isStandaloneRegister ? 'min-h-dvh' : 'min-h-[calc(100dvh-6rem)]'} items-center justify-center p-4 sm:p-6 lg:p-8`}>
       {/* Centered Card Container */}
-      <div className="grid w-full max-w-md grid-cols-1 overflow-hidden rounded-2xl border border-[#d9e0df] bg-white shadow-[0_18px_55px_rgba(18,39,38,.12)] dark:border-zinc-800 dark:bg-zinc-900 md:max-w-5xl md:grid-cols-12">
+      <div className="grid w-full max-w-md grid-cols-1 overflow-hidden rounded-2xl border border-[#d9e0df] bg-white dark:border-zinc-800 dark:bg-zinc-900 md:max-w-5xl md:grid-cols-12">
         {/* Left Column (Brand & Benefits - Desktop only) */}
         <div className="hidden flex-col justify-between bg-[#142222] p-9 text-white md:col-span-5 md:flex lg:p-12">
           {/* Top Logo */}
@@ -82,12 +82,6 @@ export default function RegisterPage() {
 
         {/* Right Form Column (App Native Form) */}
           <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
-          {/* Mobile-only App Icon Header */}
-            <div className="mb-5 flex items-center gap-2.5 md:hidden">
-              <div className="grid size-8 place-items-center rounded-md bg-[#287f7e] text-white"><Car className="size-4" /></div>
-              <span className="text-sm font-bold tracking-tight text-foreground">{APP_NAME}</span>
-          </div>
-
           {/* Segmented Control Switcher (Login / Register) */}
           <div className="mb-6 grid grid-cols-2 border-b border-slate-200 dark:border-zinc-700">
             <Link
@@ -100,11 +94,6 @@ export default function RegisterPage() {
             <div aria-current="page" className="flex min-h-11 items-center justify-center border-b-2 border-[#287f7e] text-[13px] font-bold text-[#173b3d] dark:text-white">
               Sign Up
             </div>
-          </div>
-
-          {/* Greeting */}
-          <div className="mb-4">
-            <h2 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">Create an account</h2>
           </div>
 
           {/* Form */}
