@@ -511,7 +511,7 @@ body:has(.vehicle-search-page.is-active),
 .search-results-sheet.is-collapsed .search-featured-vehicle { height: 100%; min-height: 0; overflow: hidden; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .rounded-2xl { min-width: 0; height: 100%; display: grid; grid-template-columns: minmax(102px, 32%) minmax(0, 1fr); }
 .search-results-sheet.is-collapsed .search-featured-vehicle .aspect-\[16\/10\] { height: 100%; min-height: 0; aspect-ratio: auto; }
-.search-results-sheet.is-collapsed .search-featured-vehicle .p-3\.5 { min-width: 0; padding: 8px 9px; }
+.search-results-sheet.is-collapsed .search-featured-vehicle .p-3\.5 { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 9px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: .3rem; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .grid-cols-3 { display: grid; gap: 2px; padding: 5px 3px; font-size: 9px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .grid-cols-3 > div { gap: 2px; }
@@ -520,6 +520,8 @@ body:has(.vehicle-search-page.is-active),
 .search-results-sheet.is-collapsed .search-featured-vehicle [class~="sm:text-lg"] { font-size: 12px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle button.min-w-\[100px\] { min-width: 76px; min-height: 40px; padding-inline: 8px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .aspect-\[16\/10\] > div.grid svg { width: 30px; height: 30px; }
+.vehicle-card-footer { padding-top: 14px; }
+.search-results-sheet.is-collapsed .search-featured-vehicle .vehicle-card-footer { padding-top: 8px; }
 .vehicle-rating-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .vehicle-rating-summary { display: flex; align-items: center; gap: 4px; min-width: 0; color: #6d7872; font-size: 10px; line-height: 1.2; }
 .vehicle-rating-summary strong { color: #384a43; font-size: 11px; }

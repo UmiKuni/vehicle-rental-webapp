@@ -93,7 +93,7 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
         </div>}
 
         {/* Footer: Price & CTA */}
-        <div className="flex items-center justify-between pt-1 border-t border-border/50">
+        <div className="vehicle-card-footer flex items-center justify-between border-t border-border/50">
           <div>
             <div className="flex items-baseline gap-1">
               <span className="text-base sm:text-lg font-extrabold text-[#1a8a9d] dark:text-[#22d3ee]">
