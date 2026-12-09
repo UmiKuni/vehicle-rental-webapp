@@ -9,6 +9,9 @@ interface VehicleCardProps {
 
 export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps) {
   const formattedPrice = new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)
+  const distanceLabel = typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm) && vehicle.distanceKm >= 0
+    ? `${vehicle.distanceKm < 10 ? (Math.round(vehicle.distanceKm * 10) / 10).toFixed(1) : Math.round(vehicle.distanceKm)} km`
+    : null
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs hover:shadow-md transition-all">
@@ -46,16 +49,18 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
             </span>}
           </div>
           <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground truncate">
-            <MapPin className="size-3 text-[#1a8a9d] shrink-0" />
             <span>{vehicle.location}</span>
           </p>
-          <div
-            className="vehicle-rating-summary"
-            aria-label={vehicle.rating > 0 ? `${vehicle.rating.toFixed(1)} out of 5 from ${vehicle.reviewCount ?? 0} reviews` : 'No reviews yet'}
-          >
-            <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-            <strong>{vehicle.rating > 0 ? vehicle.rating.toFixed(1) : 'New'}</strong>
-            <span>{vehicle.rating > 0 ? `${vehicle.reviewCount ?? 0} reviews` : 'No reviews yet'}</span>
+          <div className="vehicle-rating-row">
+            <div
+              className="vehicle-rating-summary"
+              aria-label={vehicle.rating > 0 ? `${vehicle.rating.toFixed(1)} out of 5 from ${vehicle.reviewCount ?? 0} reviews` : 'No reviews yet'}
+            >
+              <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+              <strong>{vehicle.rating > 0 ? vehicle.rating.toFixed(1) : 'New'}</strong>
+              <span>{vehicle.rating > 0 ? `${vehicle.reviewCount ?? 0} reviews` : 'No reviews yet'}</span>
+            </div>
+            {distanceLabel && <span className="vehicle-distance" aria-label={`${distanceLabel} away`}><MapPin className="size-3" aria-hidden="true" />{distanceLabel}</span>}
           </div>
         </div>
 

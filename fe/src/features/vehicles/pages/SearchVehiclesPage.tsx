@@ -99,10 +99,13 @@ export default function SearchVehiclesPage() {
   }), [])
 
   const setManualLocation = useCallback((latitude: number, longitude: number) => {
-    locationRequestId.current += 1
+    const requestId = ++locationRequestId.current
     setLocating(false)
     setFilters((current) => ({ ...current, location: undefined, latitude, longitude }))
     setLocation(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
+    void reverseGeocode(latitude, longitude)
+      .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
+      .catch(() => undefined)
   }, [])
 
   useEffect(() => {

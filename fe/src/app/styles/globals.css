@@ -520,9 +520,11 @@ body:has(.vehicle-search-page.is-active),
 .search-results-sheet.is-collapsed .search-featured-vehicle [class~="sm:text-lg"] { font-size: 12px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle button.min-w-\[100px\] { min-width: 76px; min-height: 40px; padding-inline: 8px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .aspect-\[16\/10\] > div.grid svg { width: 30px; height: 30px; }
-.vehicle-rating-summary { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: #6d7872; font-size: 10px; line-height: 1.2; }
+.vehicle-rating-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.vehicle-rating-summary { display: flex; align-items: center; gap: 4px; min-width: 0; color: #6d7872; font-size: 10px; line-height: 1.2; }
 .vehicle-rating-summary strong { color: #384a43; font-size: 11px; }
 .vehicle-rating-summary span::before { content: '·'; margin-right: 4px; color: #a3ada7; }
+.vehicle-distance { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: auto; color: #5d7770; font-size: 10px; font-weight: 700; white-space: nowrap; }
 @media (max-width: 380px) {
   .search-results-sheet.is-collapsed .search-featured-vehicle .rounded-2xl { grid-template-columns: minmax(88px, 29%) minmax(0, 1fr); }
 }

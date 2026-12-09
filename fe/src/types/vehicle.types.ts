@@ -40,6 +40,7 @@ export interface Vehicle {
   location: string
   latitude?: number
   longitude?: number
+  distanceKm?: number
   features: string[]
   isAvailable: boolean
   depositAmount: number
