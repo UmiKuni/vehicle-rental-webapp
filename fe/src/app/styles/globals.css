@@ -274,11 +274,11 @@
 .mobile-main.is-viewport-locked .vehicle-search-page { height: 100%; min-height: 0; }
 .scrollbar-hidden { scrollbar-width: none; }
 .scrollbar-hidden::-webkit-scrollbar { display: none; }
-.filter-date-control { position: relative; display: flex; min-width: 0; height: 44px; align-items: center; gap: 7px; overflow: hidden; padding: 0 10px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--background)); color: hsl(var(--foreground)); font-size: 14px; white-space: nowrap; }
-.filter-date-control > svg { flex: none; color: hsl(var(--muted-foreground)); }
-.filter-date-control > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.filter-date-control:focus-within { border-color: #0d9488; outline: 2px solid #0d948826; }
-.filter-date-control input[type='date'] { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.native-date-time-control { position: relative; display: flex; min-width: 0; height: 44px; align-items: center; gap: 7px; overflow: hidden; padding: 0 10px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--background)); color: hsl(var(--foreground)); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.native-date-time-control > svg { flex: none; color: hsl(var(--muted-foreground)); }
+.native-date-time-control > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.native-date-time-control:focus-within { border-color: #0d9488; outline: 2px solid #0d948826; }
+.native-date-time-control input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
 /* Keep the auth shell still while allowing the form to remain reachable above
    the on-screen keyboard and on short displays. */
@@ -298,12 +298,14 @@ body:has(.auth-screen-scroll),
 .auth-screen-scroll::-webkit-scrollbar { display: none; }
 .search-toolbar { min-height: 65px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .search-location { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; }
+.search-location-trigger { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.search-location-trigger:hover { background: #ffffff99; }
+.search-location-trigger:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
 .search-location-icon { flex: 0 0 auto; color: #347a65; }
 .search-location-copy { min-width: 0; display: grid; gap: 3px; }
 .search-location-copy small { color: #89948f; font-size: 9px; font-weight: 650; }
 .search-location-copy input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #243a35; font-size: 12px; font-weight: 700; }
-.locate-button,.filter-open-button { height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid #e2e8e1; border-radius: 11px; background: #fff; color: #315a4e; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.locate-button:disabled { opacity: .58; }
+.filter-open-button { height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid #e2e8e1; border-radius: 11px; background: #fff; color: #315a4e; font-size: 10px; font-weight: 700; white-space: nowrap; }
 .filter-open-button { width: 42px; padding: 0; border-color: #174d44; background: #174d44; color: #fff; }
 .filter-open-button span { display: none; }
 .search-query-row { height: 42px; flex: 0 0 auto; display: flex; align-items: center; gap: 9px; margin: 9px 12px 7px; padding: 0 12px; border: 1px solid #e4e9e3; border-radius: 12px; background: #fff; color: #81908a; }
@@ -362,7 +364,7 @@ body:has(.auth-screen-scroll),
 .dark .search-location-copy small,.dark .search-results-kicker,.dark .sheet-handle-text { color: #98aaa3; }
 .dark .search-location-copy input { color: #243a35; }
 .dark .search-query-row input { color: #e5eeeb; }
-.dark .locate-button,.dark .search-query-row { border-color: #35423e; background: #18211f; color: #a9bbb4; }
+.dark .search-query-row { border-color: #35423e; background: #18211f; color: #a9bbb4; }
 .dark .filter-open-button { border-color: #287f70; background: #206b5d; }
 .dark .search-query-row input::placeholder { color: #82948d; }
 .dark .goong-map canvas { filter: saturate(1.4) contrast(1.18) brightness(.98); }

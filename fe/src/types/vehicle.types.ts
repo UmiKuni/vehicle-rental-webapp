@@ -64,6 +64,8 @@ export interface VehicleFilterParams {
   latitude?: number
   longitude?: number
   brand?: string
+  model?: string
+  radiusKm?: number
   pickupAt?: string
   returnAt?: string
 }

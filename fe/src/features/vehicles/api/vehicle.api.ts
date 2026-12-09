@@ -79,6 +79,9 @@ function mapVehicle(
 export const vehicleApi = {
   /** Search published vehicles through the real Search module API. */
   getVehicles: async (params?: VehicleFilterParams): Promise<Vehicle[]> => {
+    // The search endpoint requires a positive radius whenever coordinates are sent.
+    // A radius of zero means an unrestricted search while the map can keep its location marker.
+    const useRadius = params?.latitude != null && params.longitude != null && (params.radiusKm ?? 25) > 0
     const commonParams = {
         seats: params?.seats,
         transmission: params?.transmission === 'ALL' ? undefined
@@ -86,14 +89,16 @@ export const vehicleApi = {
             : params?.transmission === 'MANUAL' ? 'Manual' : undefined,
         minPrice: params?.minPrice,
         maxPrice: params?.maxPrice,
-        latitude: params?.latitude,
-        longitude: params?.longitude,
-        radiusKm: params?.latitude != null && params?.longitude != null ? 25 : undefined,
+        latitude: useRadius ? params.latitude : undefined,
+        longitude: useRadius ? params.longitude : undefined,
+        radiusKm: useRadius ? (params.radiusKm ?? 25) : undefined,
         pageSize: 100,
     }
     const search = params?.search?.trim()
-    const requests = params?.brand
-      ? [searchAllPages({ ...commonParams, brand: params.brand, model: search || undefined })]
+    const brand = params?.brand?.trim()
+    const model = params?.model?.trim()
+    const requests = brand || model
+      ? [searchAllPages({ ...commonParams, brand, model })]
       : search
         ? [
             searchAllPages({ ...commonParams, brand: search }),
@@ -104,7 +109,11 @@ export const vehicleApi = {
     const results = new Map<string, VehicleSearchItem>()
     pages.forEach((items) => items.forEach((vehicle) => results.set(vehicle.vehicleId, vehicle)))
 
-    return [...results.values()].map((vehicle) => mapVehicle({
+    const matchingResults = search && (brand || model)
+      ? [...results.values()].filter((vehicle) => `${vehicle.brand} ${vehicle.model}`.toLowerCase().includes(search.toLowerCase()))
+      : [...results.values()]
+
+    return matchingResults.map((vehicle) => mapVehicle({
       vehicleId: vehicle.vehicleId,
       status: 'Published',
       brandName: vehicle.brand,
