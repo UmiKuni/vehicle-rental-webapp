@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Filter, MapPin, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { CalendarDays, Filter, MapPin, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import type { VehicleFilterParams } from '@/types/vehicle.types'
 import { Dialog, DialogContent, DialogHeader } from '@/shared/components/ui/Dialog'
 
@@ -24,7 +24,15 @@ function addDaysToDateInput(value: string, days: number) {
   return localDateInputValue(date)
 }
 
+function formatDateInput(value: string) {
+  if (!value) return 'Select date'
+  return new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+  })
+}
+
 export function VehicleFilterBar({ location, onLocate, locating, filters, onApply }: VehicleFilterBarProps) {
+  const dialogTitleRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<VehicleFilterParams>(filters)
   const query = filters.search ?? ''
@@ -57,19 +65,22 @@ export function VehicleFilterBar({ location, onLocate, locating, filters, onAppl
       <div className="search-query-row"><Search size={16} /><input value={query} onChange={(event) => { const value = event.target.value; onApply({ ...filters, search: value.trim() || undefined }) }} placeholder="Search by car or brand" aria-label="Search by car or brand" />{query && <button type="button" onClick={() => onApply({ ...filters, search: undefined })}>Clear</button>}</div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="vehicle-filter-dialog">
-            <DialogHeader><span className="filter-dialog-kicker"><Filter size={14} /> SEARCH PREFERENCES</span></DialogHeader>
+        <DialogContent className="vehicle-filter-dialog" onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          dialogTitleRef.current?.focus()
+        }}>
+            <DialogHeader><span ref={dialogTitleRef} tabIndex={-1} className="filter-dialog-kicker"><Filter size={14} /> SEARCH PREFERENCES</span></DialogHeader>
           <form onSubmit={submit} className="filter-form">
             <div className="filter-date-grid">
-              <label><span className={fieldLabel}>Pickup date</span><input className={fieldClass} type="date" aria-label="Pickup date" min={today} max={maxPickupDate} value={pickupDate} onChange={(event) => {
+              <label><span className={fieldLabel}>Pickup date</span><span className="filter-date-control"><CalendarDays size={17} aria-hidden="true" /><span aria-hidden="true">{formatDateInput(pickupDate)}</span><input type="date" aria-label="Pickup date" min={today} max={maxPickupDate} value={pickupDate} onChange={(event) => {
                 const nextPickup = event.target.value || today
                 setDraft((current) => ({
                   ...current,
                   pickupAt: nextPickup,
                   returnAt: current.returnAt && current.returnAt <= nextPickup ? addDaysToDateInput(nextPickup, 1) : current.returnAt,
                 }))
-              }} /></label>
-              <label><span className={fieldLabel}>Return date</span><input className={fieldClass} type="date" aria-label="Return date" min={addDaysToDateInput(pickupDate, 1)} value={draft.returnAt?.slice(0, 10) ?? ''} onChange={(event) => update('returnAt', event.target.value || undefined)} /></label>
+              }} /></span></label>
+              <label><span className={fieldLabel}>Return date</span><span className="filter-date-control"><CalendarDays size={17} aria-hidden="true" /><span aria-hidden="true" className={draft.returnAt ? undefined : 'text-muted-foreground'}>{formatDateInput(draft.returnAt?.slice(0, 10) ?? '')}</span><input type="date" aria-label="Return date" min={addDaysToDateInput(pickupDate, 1)} value={draft.returnAt?.slice(0, 10) ?? ''} onChange={(event) => update('returnAt', event.target.value || undefined)} /></span></label>
             </div>
             <div className="filter-date-grid"><label><span className={fieldLabel}>Min price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.minPrice ?? ''} onChange={(e) => update('minPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No minimum" /></label><label><span className={fieldLabel}>Max price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.maxPrice ?? ''} onChange={(e) => update('maxPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No maximum" /></label></div>
             <label><span className={fieldLabel}>Make</span><input className={fieldClass} list="vehicle-brands" value={draft.brand ?? ''} onChange={(e) => update('brand', e.target.value || undefined)} placeholder="e.g. Toyota, VinFast" /><datalist id="vehicle-brands"><option value="Toyota" /><option value="VinFast" /><option value="Mazda" /><option value="Hyundai" /><option value="Mitsubishi" /><option value="Ford" /><option value="Honda" /></datalist></label>
