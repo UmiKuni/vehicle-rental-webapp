@@ -402,4 +402,62 @@ public class FleetModuleTests
         result.Error.Code.Should().Be("fleet.owner_required");
         vehicle.EnsureOwnedBy(vehicle.OwnerId).IsSuccess.Should().BeTrue();
     }
+
+    [Fact]
+    public void Create_And_UpdateDetails_ShouldEnforceVehicleTypeAndSeatsBounds()
+    {
+        var motorbike = Vehicle.Create(
+            Guid.NewGuid(),
+            "59P1-123.45",
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            TransmissionType.Auto,
+            2,
+            TestLocation,
+            TestAddress,
+            VehicleType.Motorbike);
+        motorbike.IsSuccess.Should().BeTrue();
+        motorbike.Value.VehicleType.Should().Be(VehicleType.Motorbike);
+        motorbike.Value.Seats.Should().Be(2);
+
+        Vehicle.Create(Guid.NewGuid(), "59P1-123.46", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 1, TestLocation, TestAddress, VehicleType.Motorbike)
+            .IsSuccess.Should().BeTrue();
+
+        var motorbikeTooManySeats = Vehicle.Create(
+            Guid.NewGuid(), "59P1-123.47", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 3, TestLocation, TestAddress, VehicleType.Motorbike);
+        motorbikeTooManySeats.IsFailure.Should().BeTrue();
+        motorbikeTooManySeats.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var carOneSeat = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.48", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 1, TestLocation, TestAddress, VehicleType.Car);
+        carOneSeat.IsFailure.Should().BeTrue();
+        carOneSeat.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var carTooManySeats = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.49", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 17, TestLocation, TestAddress, VehicleType.Car);
+        carTooManySeats.IsFailure.Should().BeTrue();
+        carTooManySeats.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var invalidType = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.50", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 4, TestLocation, TestAddress, (VehicleType)99);
+        invalidType.IsFailure.Should().BeTrue();
+        invalidType.Error.Code.Should().Be("fleet.invalid_vehicle_type");
+
+        var updateToInvalidSeats = motorbike.Value.UpdateDetails(
+            Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Manual, 4, TestLocation, TestAddress, VehicleType.Motorbike);
+        updateToInvalidSeats.IsFailure.Should().BeTrue();
+        updateToInvalidSeats.Error.Code.Should().Be("fleet.invalid_seats");
+    }
+
+    [Fact]
+    public void VehicleModel_EnsureMatchesVehicleType_ShouldValidateTypeCompatibility()
+    {
+        var model = VehicleModel.Create(Guid.NewGuid(), Guid.NewGuid(), "Vision", VehicleType.Motorbike).Value;
+        model.VehicleType.Should().Be(VehicleType.Motorbike);
+        model.EnsureMatchesVehicleType(VehicleType.Motorbike).IsSuccess.Should().BeTrue();
+
+        var mismatch = model.EnsureMatchesVehicleType(VehicleType.Car);
+        mismatch.IsFailure.Should().BeTrue();
+        mismatch.Error.Code.Should().Be("fleet.model_vehicle_type_mismatch");
+    }
 }

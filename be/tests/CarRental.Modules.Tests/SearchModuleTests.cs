@@ -1,10 +1,6 @@
 using CarRental.BuildingBlocks.Domain.ValueObjects;
-using CarRental.Modules.Fleet.Contracts.Events;
-using CarRental.Modules.Pricing.Contracts.Events;
-using CarRental.Modules.Reviews.Contracts.Events;
 using CarRental.Modules.Search.Contracts.Dtos;
 using CarRental.Modules.Search.Entities;
-using CarRental.Modules.Search.EventHandlers;
 using CarRental.Modules.Search.Services;
 using FluentAssertions;
 using Xunit;
@@ -30,9 +26,14 @@ public class SearchModuleTests
         doc.Model.Should().Be("Vios");
         doc.Seats.Should().Be(5);
         doc.Transmission.Should().Be("Automatic");
+        doc.VehicleType.Should().Be("Car");
         doc.Location.Should().Be(HanoiLocation);
         doc.Address.Should().Be("Hoan Kiem, Hanoi");
         doc.LastFleetEventAt.Should().Be(Now);
+
+        var bikeDoc = VehicleSearchDocument.Create(Guid.NewGuid());
+        bikeDoc.ApplyPublished("Honda", "Vision", 2, "Auto", HanoiLocation, "Ba Dinh, Hanoi", Now, "Motorbike").Should().BeTrue();
+        bikeDoc.VehicleType.Should().Be("Motorbike");
     }
 
     [Fact]
@@ -264,34 +265,8 @@ public class SearchModuleTests
     }
 
     // =========================================================================
-    // Wolverine Consumer Execution Tests
+    // SearchCacheKeys Tests
     // =========================================================================
-
-    [Fact]
-    public async Task SearchConsumers_ShouldExecuteWithoutExceptions()
-    {
-        var pubConsumer = new VehiclePublishedConsumer();
-        var unpubConsumer = new VehicleUnpublishedConsumer();
-        var priceConsumer = new PricingUpdatedConsumer();
-        var ratingConsumer = new RatingSummaryUpdatedConsumer();
-
-        var eventId = Guid.NewGuid();
-        var vehicleId = Guid.NewGuid();
-        var ownerId = Guid.NewGuid();
-        var now = DateTimeOffset.UtcNow;
-
-        await pubConsumer.Consume(new VehiclePublished(
-            eventId, now, vehicleId, ownerId, "Honda", "City", 5, "Auto", HanoiLocation, "Hanoi"));
-        await unpubConsumer.Consume(new VehicleUnpublished(
-            eventId, now, vehicleId, ownerId, "Unpublished for maintenance"));
-        await priceConsumer.Consume(new PricingUpdated(
-            eventId, now, vehicleId, 500_000m));
-        await ratingConsumer.Consume(new RatingSummaryUpdated(
-            eventId, now, vehicleId, 4.9m, 12));
-
-        // If no unhandled exception occurred, consumers completed successfully
-        Assert.True(true);
-    }
 
     [Fact]
     public void SearchCacheKeys_BuildQueryKey_ShouldBeDeterministicAndVersionScoped()
@@ -307,5 +282,35 @@ public class SearchModuleTests
         keyV0A.Should().StartWith("search:v0:");
         keyV1.Should().StartWith("search:v1:");
         keyV1.Should().NotBe(keyV0A);
+    }
+
+    [Theory]
+    [InlineData("Truck")]
+    [InlineData("0")]
+    [InlineData("1")]
+    public async Task SearchVehicles_WithInvalidVehicleType_ShouldFail(string invalidType)
+    {
+        var service = new SearchApiService(null!);
+        var request = new VehicleSearchRequest(VehicleType: invalidType);
+
+        var result = await service.SearchVehiclesAsync(request);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("search.invalid_vehicle_type");
+    }
+
+    [Fact]
+    public void SearchCacheKeys_BuildQueryKey_ShouldSeparateCarAndMotorbikeAndNormalizeCase()
+    {
+        var carReq = new VehicleSearchRequest(VehicleType: "Car", Page: 1, PageSize: 20);
+        var bikeReqLower = new VehicleSearchRequest(VehicleType: "motorbike", Page: 1, PageSize: 20);
+        var bikeReqTrimmed = new VehicleSearchRequest(VehicleType: " Motorbike ", Page: 1, PageSize: 20);
+
+        var carKey = SearchCacheKeys.BuildQueryKey(0, carReq);
+        var bikeKey1 = SearchCacheKeys.BuildQueryKey(0, bikeReqLower);
+        var bikeKey2 = SearchCacheKeys.BuildQueryKey(0, bikeReqTrimmed);
+
+        carKey.Should().NotBe(bikeKey1);
+        bikeKey1.Should().Be(bikeKey2);
     }
 }
