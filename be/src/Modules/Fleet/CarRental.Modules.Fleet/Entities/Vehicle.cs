@@ -156,6 +156,8 @@ public class Vehicle : AggregateRoot<VehicleId>
         var image = _images.FirstOrDefault(i => i.Id == imageId);
         if (image == null)
             return Result.Failure<string>(FleetErrors.ImageNotFound);
+        if (Status != VehicleStatus.Draft && _images.Count <= 3)
+            return Result.Failure<string>(FleetErrors.InsufficientImages);
 
         bool wasPrimary = image.IsPrimary;
         var storageKey = image.StorageKey;

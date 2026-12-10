@@ -256,6 +256,12 @@ public static class FleetEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/vehicles/{vehicleId:guid}/images", async (Guid vehicleId, ClaimsPrincipal principal, IFleetApi api, CancellationToken ct) =>
+            (await api.GetVehicleImagesAsync(vehicleId, GetUserId(principal), ct)).ToHttpResult())
+            .RequireAuthorization("OwnerOnly")
+            .Produces<IReadOnlyList<VehicleImageDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/vehicles/{vehicleId:guid}/images", async (
             Guid vehicleId,
             IFormFile file,
@@ -279,6 +285,13 @@ public static class FleetEndpoints
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPut("/vehicles/{vehicleId:guid}/images/{imageId:guid}/primary", async (
+            Guid vehicleId, Guid imageId, ClaimsPrincipal principal, IFleetApi api, CancellationToken ct) =>
+            (await api.SetPrimaryImageAsync(vehicleId, GetUserId(principal), imageId, ct)).ToHttpResult())
+            .RequireAuthorization("OwnerOnly")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapDelete("/vehicles/{vehicleId:guid}/images/{imageId:guid}", async (
             Guid vehicleId,
             Guid imageId,
@@ -288,6 +301,7 @@ public static class FleetEndpoints
             (await api.RemoveImageAsync(vehicleId, GetUserId(principal), imageId, ct)).ToHttpResult())
             .RequireAuthorization("OwnerOnly")
             .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return app;

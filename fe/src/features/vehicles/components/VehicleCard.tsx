@@ -9,7 +9,6 @@ interface VehicleCardProps {
 
 export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps) {
   const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
-  const typeLabel = vehicle.vehicleType === 'Motorbike' ? 'Motorbike' : 'Car'
   const formattedPrice = new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)
   const distanceLabel = typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm) && vehicle.distanceKm >= 0
     ? `${vehicle.distanceKm < 10 ? (Math.round(vehicle.distanceKm * 10) / 10).toFixed(1) : Math.round(vehicle.distanceKm)} km`

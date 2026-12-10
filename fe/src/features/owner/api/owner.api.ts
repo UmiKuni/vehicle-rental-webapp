@@ -77,6 +77,7 @@ export interface OwnerRevenueReport {
 
 export interface VehicleBrand { brandId: string; name: string }
 export interface VehicleModel { modelId: string; brandId: string; name: string; vehicleType: VehicleType }
+export interface OwnerVehicleImage { imageId: string; storageKey: string; url: string; isPrimary: boolean }
 export interface VehicleCalendarEntry {
   id: string
   vehicleId: string
@@ -160,11 +161,20 @@ export const ownerApi = {
   submitVehicle: async (vehicleId: string) =>
     apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/submit`),
 
+  getVehicleImages: async (vehicleId: string) =>
+    (await apiClient.get<OwnerVehicleImage[]>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`)).data,
+
   uploadVehicleImage: async (vehicleId: string, file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`, form)
+    return (await apiClient.post<OwnerVehicleImage>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`, form)).data
   },
+
+  setPrimaryVehicleImage: async (vehicleId: string, imageId: string) =>
+    apiClient.put(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images/${encodeURIComponent(imageId)}/primary`),
+
+  removeVehicleImage: async (vehicleId: string, imageId: string) =>
+    apiClient.delete(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images/${encodeURIComponent(imageId)}`),
 
   setVehicleVisibility: async (vehicleId: string, visible: boolean) =>
     apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/${visible ? 'show' : 'hide'}`),

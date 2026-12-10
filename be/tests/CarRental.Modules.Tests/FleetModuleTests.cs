@@ -170,6 +170,22 @@ public class FleetModuleTests
     }
 
     [Fact]
+    public void RemoveImage_SubmittedVehicle_ShouldKeepAtLeastThreePhotos()
+    {
+        var vehicle = CreateTestVehicle();
+        vehicle.AddImage("vehicles/img1.jpg");
+        vehicle.AddImage("vehicles/img2.jpg");
+        vehicle.AddImage("vehicles/img3.jpg");
+        vehicle.SubmitForApproval();
+
+        var result = vehicle.RemoveImage(vehicle.Images.First().Id);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("fleet.insufficient_images");
+        vehicle.Images.Should().HaveCount(3);
+    }
+
+    [Fact]
     public void SubmitForApproval_WithFewerThan3Images_ShouldFail()
     {
         var vehicle = CreateTestVehicle();

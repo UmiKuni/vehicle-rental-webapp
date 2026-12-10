@@ -353,6 +353,47 @@ public sealed class FleetApiService : IFleetApi
         return await _imageStorage.DeleteAsync(result.Value, StorageVisibility.Public, ct);
     }
 
+    public async Task<Result<IReadOnlyList<VehicleImageDto>>> GetVehicleImagesAsync(
+        Guid vehicleId, Guid ownerId, CancellationToken ct = default)
+    {
+        var vehicle = await FindVehicleAsync(vehicleId, ct);
+        if (vehicle is null)
+            return Result.Failure<IReadOnlyList<VehicleImageDto>>(NotFound());
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure<IReadOnlyList<VehicleImageDto>>(ownershipResult.Error);
+
+        var images = new List<VehicleImageDto>();
+        foreach (var image in vehicle.Images.OrderByDescending(image => image.IsPrimary))
+        {
+            var urlResult = _imageStorage.GetUrl(image.StorageKey, StorageVisibility.Public);
+            if (urlResult.IsFailure)
+                return Result.Failure<IReadOnlyList<VehicleImageDto>>(urlResult.Error);
+            images.Add(new VehicleImageDto(image.Id, image.StorageKey, urlResult.Value, image.IsPrimary));
+        }
+
+        return Result.Success<IReadOnlyList<VehicleImageDto>>(images);
+    }
+
+    public async Task<Result> SetPrimaryImageAsync(
+        Guid vehicleId, Guid ownerId, Guid imageId, CancellationToken ct = default)
+    {
+        var vehicle = await FindVehicleAsync(vehicleId, ct);
+        if (vehicle is null)
+            return Result.Failure(NotFound());
+        var ownershipResult = vehicle.EnsureOwnedBy(ownerId);
+        if (ownershipResult.IsFailure)
+            return Result.Failure(ownershipResult.Error);
+
+        var result = vehicle.SetPrimaryImage(imageId);
+        if (result.IsFailure)
+            return result;
+
+        await _dbContext.SaveChangesAsync(ct);
+        await InvalidateVehicleSummaryAsync(vehicleId, ct);
+        return Result.Success();
+    }
+
     public Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(CancellationToken ct = default) =>
         GetBrandsAsync(vehicleType: null, ct);
 
