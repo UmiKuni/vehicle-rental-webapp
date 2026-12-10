@@ -1,8 +1,9 @@
 import apiClient from '@/shared/lib/axios'
-import type { Vehicle, VehicleFilterParams } from '@/types/vehicle.types'
+import type { Vehicle, VehicleFilterParams, VehicleType } from '@/types/vehicle.types'
 
 interface VehicleSearchItem {
   vehicleId: string
+  vehicleType: VehicleType
   brand: string
   model: string
   seats: number
@@ -22,6 +23,7 @@ interface VehicleSearchPage {
 
 interface FleetVehicle {
   vehicleId: string
+  vehicleType: VehicleType
   status: string
   brandName: string
   modelName: string
@@ -60,7 +62,7 @@ function distanceBetweenKm(latitude: number, longitude: number, vehicleLatitude:
 }
 
 function mapVehicle(
-  vehicle: Pick<FleetVehicle, 'vehicleId' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'location'>,
+  vehicle: Pick<FleetVehicle, 'vehicleId' | 'vehicleType' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'location'>,
   pricePerDay = 0,
   rating = 0,
   reviewCount = 0,
@@ -68,6 +70,7 @@ function mapVehicle(
 ): Vehicle {
   return {
     id: vehicle.vehicleId,
+    vehicleType: vehicle.vehicleType,
     name: `${vehicle.brandName} ${vehicle.modelName}`,
     brand: vehicle.brandName,
     modelYear: undefined,
@@ -129,6 +132,7 @@ export const vehicleApi = {
     return matchingResults.map((vehicle) => ({
       ...mapVehicle({
         vehicleId: vehicle.vehicleId,
+        vehicleType: vehicle.vehicleType,
         status: 'Published',
         brandName: vehicle.brand,
         modelName: vehicle.model,

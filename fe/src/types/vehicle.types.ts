@@ -1,6 +1,7 @@
 import type { VehicleInterest } from './kyc.types'
 
 export type TransmissionType = 'AUTOMATIC' | 'MANUAL'
+export type VehicleType = 'Car' | 'Motorbike'
 export type FuelType = 'GASOLINE' | 'DIESEL' | 'ELECTRIC' | 'HYBRID'
 
 export interface VehicleProvider {
@@ -27,6 +28,7 @@ export interface VehicleReview {
 
 export interface Vehicle {
   id: string
+  vehicleType: VehicleType
   name: string
   brand: string
   modelYear?: number

@@ -1,7 +1,9 @@
 import apiClient from '@/shared/lib/axios'
+import type { VehicleType } from '@/types/vehicle.types'
 
 export interface OwnerBooking {
   id: string
+  vehicleType: VehicleType
   vehicleId: string
   vehicleModel: string
   vehiclePlate: string
@@ -16,6 +18,7 @@ export interface OwnerBooking {
 
 export interface OwnerVehicle {
   vehicleId: string
+  vehicleType: VehicleType
   ownerId: string
   status: string
   brandId: string
@@ -73,7 +76,7 @@ export interface OwnerRevenueReport {
 }
 
 export interface VehicleBrand { brandId: string; name: string }
-export interface VehicleModel { modelId: string; brandId: string; name: string }
+export interface VehicleModel { modelId: string; brandId: string; name: string; vehicleType: VehicleType }
 export interface VehicleCalendarEntry {
   id: string
   vehicleId: string
