@@ -34,6 +34,8 @@ internal static class UsersErrors
 
     public static Error InvalidLicenseNumber => Error.Validation("users.invalid_license_number", "Driver's license (GPLX) number must contain 12 digits.");
 
+    public static Error InvalidLicenseClass => Error.Validation("users.invalid_license_class", "A valid driver's license class is required.");
+
     public static Error DocumentMissing => Error.Validation("users.document_missing", "Document image must be uploaded before submitting verification.");
 
     public static Error NotFound => Error.NotFound("users.not_found", "User not found");

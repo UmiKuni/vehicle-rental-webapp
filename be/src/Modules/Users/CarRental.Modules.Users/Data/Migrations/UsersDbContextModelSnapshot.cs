@@ -95,6 +95,11 @@ namespace CarRental.Modules.Users.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("LicenseClass")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("license_class");
+
                     b.Property<string>("RejectReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -124,8 +129,17 @@ namespace CarRental.Modules.Users.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Type")
-                        .IsUnique();
+                    b.HasIndex(new[] { "UserId", "Type", "LicenseClass" }, "IX_identity_documents_user_id_gplx_class")
+                        .IsUnique()
+                        .HasFilter("type = 'GPLX' AND license_class IS NOT NULL");
+
+                    b.HasIndex(new[] { "UserId", "Type" }, "IX_identity_documents_user_id_gplx_unclassified")
+                        .IsUnique()
+                        .HasFilter("type = 'GPLX' AND license_class IS NULL");
+
+                    b.HasIndex(new[] { "UserId", "Type" }, "IX_identity_documents_user_id_type_non_gplx")
+                        .IsUnique()
+                        .HasFilter("type <> 'GPLX'");
 
                     b.ToTable("identity_documents", "users");
                 });
