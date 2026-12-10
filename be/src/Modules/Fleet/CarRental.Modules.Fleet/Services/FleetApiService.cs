@@ -654,7 +654,7 @@ public sealed class FleetApiService : IFleetApi
         return Result.Success();
     }
 
-    private static string VehicleSummaryCacheKey(Guid vehicleId) => $"fleet:v2:vehicle:summary:{vehicleId:D}";
+    private static string VehicleSummaryCacheKey(Guid vehicleId) => $"fleet:v4:vehicle:summary:{vehicleId:D}";
 
     private static string BrandsCacheKey(VehicleType? vehicleType) =>
         vehicleType.HasValue ? $"fleet:brands:{vehicleType.Value}" : BrandsAllCacheKey;
@@ -820,8 +820,34 @@ public sealed class FleetApiService : IFleetApi
         return ToSummary(vehicle, brand?.Name ?? string.Empty, model?.Name ?? string.Empty);
     }
 
-    private static VehicleSummaryDto ToSummary(Vehicle vehicle, string brandName, string modelName)
+    private VehicleSummaryDto ToSummary(Vehicle vehicle, string brandName, string modelName)
     {
+        var primaryImageKey = vehicle.Images.FirstOrDefault(image => image.IsPrimary)?.StorageKey;
+        string? primaryImageUrl = null;
+        if (primaryImageKey is not null)
+        {
+            var imageUrlResult = _imageStorage.GetUrl(primaryImageKey, StorageVisibility.Public);
+            if (imageUrlResult.IsSuccess)
+                primaryImageUrl = imageUrlResult.Value;
+        }
+
+        var imageUrls = new List<string>();
+        if (vehicle.Status == VehicleStatus.Published && !vehicle.HiddenByAdmin)
+        {
+            foreach (var image in vehicle.Images.OrderByDescending(image => image.IsPrimary).ThenBy(image => image.Id))
+            {
+                if (image.IsPrimary && primaryImageUrl is not null)
+                {
+                    imageUrls.Add(primaryImageUrl);
+                    continue;
+                }
+
+                var imageUrlResult = _imageStorage.GetUrl(image.StorageKey, StorageVisibility.Public);
+                if (imageUrlResult.IsSuccess)
+                    imageUrls.Add(imageUrlResult.Value);
+            }
+        }
+
         return new VehicleSummaryDto(
             vehicle.Id.Value,
             vehicle.OwnerId,
@@ -833,10 +859,14 @@ public sealed class FleetApiService : IFleetApi
             vehicle.PlateNumber,
             vehicle.Transmission.ToString(),
             vehicle.Seats,
-            vehicle.Images.FirstOrDefault(image => image.IsPrimary)?.StorageKey,
+            primaryImageKey,
             vehicle.Location,
             vehicle.Address,
-            vehicle.VehicleType.ToString());
+            vehicle.VehicleType.ToString())
+        {
+            PrimaryImageUrl = primaryImageUrl,
+            ImageUrls = imageUrls
+        };
     }
 
     private static Error NotFound() =>

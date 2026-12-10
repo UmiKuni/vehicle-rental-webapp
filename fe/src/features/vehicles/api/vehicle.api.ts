@@ -31,6 +31,8 @@ interface FleetVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  primaryImageUrl?: string | null
+  imageUrls?: string[]
   address: string
   location: { latitude: number; longitude: number }
 }
@@ -62,7 +64,7 @@ function distanceBetweenKm(latitude: number, longitude: number, vehicleLatitude:
 }
 
 function mapVehicle(
-  vehicle: Pick<FleetVehicle, 'vehicleId' | 'vehicleType' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'location'>,
+  vehicle: Pick<FleetVehicle, 'vehicleId' | 'vehicleType' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'primaryImageUrl' | 'imageUrls' | 'location'>,
   pricePerDay = 0,
   rating = 0,
   reviewCount = 0,
@@ -77,7 +79,8 @@ function mapVehicle(
     transmission: vehicle.transmission.toLowerCase().includes('manual') ? 'MANUAL' : 'AUTOMATIC',
     seats: vehicle.seats,
     pricePerDay,
-    imageUrl: vehicle.primaryImageKey?.startsWith('http') ? vehicle.primaryImageKey : undefined,
+    imageUrl: vehicle.primaryImageUrl ?? (vehicle.primaryImageKey?.startsWith('http') ? vehicle.primaryImageKey : undefined),
+    images: vehicle.imageUrls,
     rating,
     location: vehicle.address,
     latitude: vehicle.location.latitude,
@@ -122,7 +125,13 @@ export const vehicleApi = {
             searchAllPages({ ...commonParams, model: search }),
           ]
         : [searchAllPages(commonParams)]
-    const pages = await Promise.all(requests)
+    const [pages, fleetVehicles] = await Promise.all([
+      Promise.all(requests),
+      apiClient.get<FleetVehicle[]>('/fleet/vehicles', { params: { vehicleType: commonParams.vehicleType } })
+        .then(({ data }) => data)
+        .catch(() => [] as FleetVehicle[]),
+    ])
+    const covers = new Map(fleetVehicles.map((vehicle) => [vehicle.vehicleId, vehicle.primaryImageUrl]))
     const results = new Map<string, VehicleSearchItem>()
     pages.forEach((items) => items.forEach((vehicle) => results.set(vehicle.vehicleId, vehicle)))
 
@@ -141,6 +150,7 @@ export const vehicleApi = {
         seats: vehicle.seats,
         address: vehicle.address,
         location: vehicle.location,
+        primaryImageUrl: covers.get(vehicle.vehicleId),
       }, vehicle.priceFrom, vehicle.averageRating, vehicle.totalReviews),
       distanceKm: searchCenter
         ? useRadius && Number.isFinite(vehicle.distanceKm)

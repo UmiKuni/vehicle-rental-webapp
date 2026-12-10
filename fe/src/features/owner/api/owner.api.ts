@@ -29,6 +29,7 @@ export interface OwnerVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  primaryImageUrl?: string | null
   location: { latitude: number; longitude: number }
   address: string
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Star, MapPin, Users, Gauge, CarFront, Motorbike } from 'lucide-react'
 import type { Vehicle } from '@/types/vehicle.types'
 
@@ -9,6 +10,8 @@ interface VehicleCardProps {
 
 export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps) {
   const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  const imageUrl = vehicle.imageUrl && failedImageUrl !== vehicle.imageUrl ? vehicle.imageUrl : null
   const formattedPrice = new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)
   const distanceLabel = typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm) && vehicle.distanceKm >= 0
     ? `${vehicle.distanceKm < 10 ? (Math.round(vehicle.distanceKm * 10) / 10).toFixed(1) : Math.round(vehicle.distanceKm)} km`
@@ -18,11 +21,12 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
     <div className="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs hover:shadow-md transition-all">
       {/* Vehicle Image with Aspect Ratio & Badges */}
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
-        {vehicle.imageUrl ? <img
-          src={vehicle.imageUrl}
+        {imageUrl ? <img
+          src={imageUrl}
           alt={vehicle.name}
           className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
           loading="lazy"
+          onError={() => setFailedImageUrl(imageUrl)}
         /> : <div className="grid h-full w-full place-items-center text-muted-foreground"><TypeIcon size={48} /></div>}
 
         {/* Fuel / Eco Badge Bottom Right */}

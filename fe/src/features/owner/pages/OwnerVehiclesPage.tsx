@@ -46,8 +46,12 @@ export default function OwnerVehiclesPage() {
 
 function VehicleCard({ vehicle, onEdit, onPhotos, onReviews, onConfigure, onCalendar, onVisibility, busy }: { vehicle: OwnerVehicle; onEdit: () => void; onPhotos: () => void; onReviews: () => void; onConfigure: () => void; onCalendar: () => void; onVisibility: (visible: boolean) => void; busy: boolean }) {
   const status = vehicle.status.toUpperCase()
-  return <article className="rounded-2xl border border-[#e0e9e4] bg-white p-4 sm:p-5">
-    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="m-0 truncate text-base font-extrabold">{vehicle.brandName} {vehicle.modelName}</p><p className="mb-0 mt-1 text-xs font-semibold text-[#70817a]">{vehicle.plateNumber} · {vehicle.seats} seats · {vehicle.transmission}</p></div><Status status={vehicle.status} /></div>
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
+  const hasCover = Boolean(vehicle.primaryImageUrl && failedCoverUrl !== vehicle.primaryImageUrl)
+  return <article className="relative isolate overflow-hidden rounded-2xl border border-[#e0e9e4] bg-white shadow-sm">
+    {hasCover && <><img src={vehicle.primaryImageUrl!} alt="" className="absolute inset-0 z-0 h-full w-full object-cover" loading="lazy" onError={() => setFailedCoverUrl(vehicle.primaryImageUrl ?? null)} /><div className="absolute inset-0 z-0 bg-gradient-to-b from-[#102f2a]/85 via-white/90 to-white" /></>}
+    <div className="relative z-10 p-4 sm:p-5">
+    <div className={`flex items-start justify-between gap-3 ${hasCover ? 'min-h-20' : ''}`}><div className="min-w-0"><p className={`m-0 truncate text-base font-extrabold ${hasCover ? 'text-white' : ''}`}>{vehicle.brandName} {vehicle.modelName}</p><p className={`mb-0 mt-1 text-xs font-semibold ${hasCover ? 'text-white/85' : 'text-[#70817a]'}`}>{vehicle.plateNumber} · {vehicle.seats} seats · {vehicle.transmission}</p></div><Status status={vehicle.status} /></div>
     <p className="mb-0 mt-3 truncate text-xs text-[#70817a]">{vehicle.address}</p>
     <div className="mt-4 flex flex-wrap gap-2 border-t border-[#edf1ee] pt-3">
       {status !== 'PENDINGAPPROVAL' && <button type="button" onClick={onEdit} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c]"><Pencil size={14} /> Edit details</button>}
@@ -58,6 +62,7 @@ function VehicleCard({ vehicle, onEdit, onPhotos, onReviews, onConfigure, onCale
       {status === 'PUBLISHED' && <button type="button" disabled={busy} onClick={() => onVisibility(false)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c] disabled:opacity-50"><EyeOff size={14} /> Hide listing</button>}
       {status === 'HIDDEN' && <button type="button" disabled={busy} onClick={() => onVisibility(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#dce7e1] px-3 text-xs font-bold text-[#49635c] disabled:opacity-50"><Eye size={14} /> Show listing</button>}
       {status === 'PENDINGAPPROVAL' && <span className="self-center text-xs text-[#71817a]">Waiting for admin review. You can’t edit this listing while it is under review.</span>}
+    </div>
     </div>
   </article>
 }
