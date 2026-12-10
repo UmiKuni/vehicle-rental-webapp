@@ -41,7 +41,8 @@ public abstract class IntegrationTestBase : IAsyncLifetime
         string email = "customer@example.com",
         string phone = "0901234567",
         string password = "Password123!",
-        bool verified = true)
+        bool verified = true,
+        IReadOnlyList<LicenseClass>? licenseClasses = null)
     {
         var registerResponse = await Client.PostAsJsonAsync("/api/users/register", new RegisterUserDto(
             email,
@@ -66,7 +67,18 @@ public abstract class IntegrationTestBase : IAsyncLifetime
                 }
 
                 user.VerifyDocumentByTypeMock(DocumentType.CCCD);
-                user.VerifyDocumentByTypeMock(DocumentType.GPLX);
+                if (licenseClasses is { Count: > 0 })
+                {
+                    foreach (var licenseClass in licenseClasses)
+                    {
+                        user.VerifyDocumentByTypeMock(DocumentType.GPLX, licenseClass: licenseClass);
+                    }
+                }
+                else
+                {
+                    user.VerifyDocumentByTypeMock(DocumentType.GPLX);
+                }
+
                 await usersDb.SaveChangesAsync();
             }
 

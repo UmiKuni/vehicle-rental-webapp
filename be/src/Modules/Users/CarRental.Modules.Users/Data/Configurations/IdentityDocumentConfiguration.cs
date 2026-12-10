@@ -41,7 +41,21 @@ public class IdentityDocumentConfiguration : IEntityTypeConfiguration<IdentityDo
             .HasMaxLength(500)
             .HasColumnName("reject_reason");
 
-        builder.HasIndex(d => new { d.UserId, d.Type })
-            .IsUnique();
+        builder.Property(d => d.LicenseClass)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .HasColumnName("license_class");
+
+        builder.HasIndex(d => new { d.UserId, d.Type }, "IX_identity_documents_user_id_type_non_gplx")
+            .IsUnique()
+            .HasFilter("type <> 'GPLX'");
+
+        builder.HasIndex(d => new { d.UserId, d.Type, d.LicenseClass }, "IX_identity_documents_user_id_gplx_class")
+            .IsUnique()
+            .HasFilter("type = 'GPLX' AND license_class IS NOT NULL");
+
+        builder.HasIndex(d => new { d.UserId, d.Type }, "IX_identity_documents_user_id_gplx_unclassified")
+            .IsUnique()
+            .HasFilter("type = 'GPLX' AND license_class IS NULL");
     }
 }

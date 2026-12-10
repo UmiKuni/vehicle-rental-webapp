@@ -12,7 +12,8 @@ public sealed record CreateVehicleDto(
     int Seats,
     double Latitude,
     double Longitude,
-    string Address);
+    string Address,
+    VehicleType VehicleType = VehicleType.Car);
 
 public sealed record UpdateVehicleDto(
     Guid BrandId,
@@ -21,7 +22,8 @@ public sealed record UpdateVehicleDto(
     int Seats,
     double Latitude,
     double Longitude,
-    string Address);
+    string Address,
+    VehicleType VehicleType = VehicleType.Car);
 
 public sealed record RejectVehicleDto(string Reason);
 
@@ -39,8 +41,8 @@ public sealed record UpdateBrandDto(string Name);
 
 public sealed record BrandDto(Guid BrandId, string Name);
 
-public sealed record CreateModelDto(Guid BrandId, string Name);
+public sealed record CreateModelDto(Guid BrandId, string Name, VehicleType VehicleType = VehicleType.Car);
 
-public sealed record UpdateModelDto(Guid BrandId, string Name);
+public sealed record UpdateModelDto(Guid BrandId, string Name, VehicleType VehicleType = VehicleType.Car);
 
-public sealed record ModelDto(Guid ModelId, Guid BrandId, string Name);
+public sealed record ModelDto(Guid ModelId, Guid BrandId, string Name, VehicleType VehicleType = VehicleType.Car);

@@ -15,6 +15,7 @@ using CarRental.Modules.Fleet.Contracts.Dtos;
 using CarRental.Modules.Pricing.Contracts;
 using CarRental.Modules.Pricing.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts;
+using CarRental.Modules.Users.Contracts.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -436,6 +437,8 @@ internal sealed class BookingApiService : IBookingApi
         var booking = bookingResult.Value;
         var totalRentAmount = booking.GetTotalRentAmount().Amount;
         var depositAmount = booking.GetDepositAmount().Amount;
+        var vehicleResult = await _fleetApi.GetVehicleSummaryAsync(booking.VehicleId, ct);
+        var vehicleType = vehicleResult.IsSuccess ? vehicleResult.Value.VehicleType : "Car";
 
         return new BookingRentalDetailsDto(
             booking.Id.Value,
@@ -448,7 +451,8 @@ internal sealed class BookingApiService : IBookingApi
             totalRentAmount,
             depositAmount,
             booking.Purpose.ToString(),
-            booking.PurposeNote);
+            booking.PurposeNote,
+            vehicleType);
     }
 
     public async Task<Result> StartTripAsync(
@@ -519,6 +523,12 @@ internal sealed class BookingApiService : IBookingApi
         var vehicle = vehicleResult.Value;
         if (!string.Equals(vehicle.Status, "Published", StringComparison.OrdinalIgnoreCase))
             return BookingsErrors.VehicleNotPublished;
+
+        if (eligibilityResult.Value.VerifiedLicenseClasses is { } verifiedClasses &&
+            !IsLicenseCompatible(vehicle.VehicleType, verifiedClasses))
+        {
+            return BookingsErrors.IncompatibleDriverLicense(vehicle.VehicleType);
+        }
 
         var quoteResult = await _pricingApi.GetQuoteAsync(vehicleId, period, ct);
         if (quoteResult.IsFailure)
@@ -650,7 +660,8 @@ internal sealed class BookingApiService : IBookingApi
                 totalRentAmount,
                 booking.CreatedAt,
                 booking.Purpose.ToString(),
-                booking.PurposeNote));
+                booking.PurposeNote,
+                vehicle?.VehicleType ?? "Car"));
         }
 
         return summaries;
@@ -713,7 +724,28 @@ internal sealed class BookingApiService : IBookingApi
             lineItems,
             histories,
             booking.Purpose.ToString(),
-            booking.PurposeNote);
+            booking.PurposeNote,
+            vehicle?.VehicleType ?? "Car");
+    }
+
+    private static bool IsLicenseCompatible(string? vehicleType, IReadOnlyCollection<LicenseClass> verifiedClasses)
+    {
+        if (string.Equals(vehicleType, "Motorbike", StringComparison.OrdinalIgnoreCase))
+        {
+            return verifiedClasses.Any(c => c is LicenseClass.A1 or LicenseClass.A2 or LicenseClass.A or LicenseClass.IDP);
+        }
+
+        return verifiedClasses.Any(c => c is
+            LicenseClass.B1 or
+            LicenseClass.B2 or
+            LicenseClass.B or
+            LicenseClass.C or
+            LicenseClass.D1 or
+            LicenseClass.D2 or
+            LicenseClass.D or
+            LicenseClass.E or
+            LicenseClass.FC or
+            LicenseClass.IDP);
     }
 
     private static string FormatVehicleModel(VehicleSummaryDto? vehicle) =>

@@ -16,6 +16,7 @@ public class Vehicle : AggregateRoot<VehicleId>
     public Guid BrandId { get; private set; }
     public Guid ModelId { get; private set; }
     public TransmissionType Transmission { get; private set; }
+    public VehicleType VehicleType { get; private set; }
     public int Seats { get; private set; }
     public VehicleStatus Status { get; private set; }
     public GeoPoint Location { get; private set; } = default!;
@@ -36,7 +37,8 @@ public class Vehicle : AggregateRoot<VehicleId>
         TransmissionType transmission,
         int seats,
         GeoPoint location,
-        string address)
+        string address,
+        VehicleType vehicleType)
     {
         Id = id;
         OwnerId = ownerId;
@@ -44,6 +46,7 @@ public class Vehicle : AggregateRoot<VehicleId>
         BrandId = brandId;
         ModelId = modelId;
         Transmission = transmission;
+        VehicleType = vehicleType;
         Seats = seats;
         Location = location;
         Address = address.Trim();
@@ -59,7 +62,8 @@ public class Vehicle : AggregateRoot<VehicleId>
         TransmissionType transmission,
         int seats,
         GeoPoint location,
-        string address)
+        string address,
+        VehicleType vehicleType = VehicleType.Car)
     {
         if (ownerId == Guid.Empty)
             return Result.Failure<Vehicle>(FleetErrors.InvalidOwner);
@@ -67,7 +71,10 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (string.IsNullOrWhiteSpace(plateNumber))
             return Result.Failure<Vehicle>(FleetErrors.InvalidPlate);
 
-        if (seats <= 0)
+        if (!Enum.IsDefined(vehicleType))
+            return Result.Failure<Vehicle>(FleetErrors.InvalidVehicleType);
+
+        if (!IsValidSeats(vehicleType, seats))
             return Result.Failure<Vehicle>(FleetErrors.InvalidSeats);
 
         if (!Enum.IsDefined(transmission))
@@ -79,7 +86,7 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (string.IsNullOrWhiteSpace(address))
             return Result.Failure<Vehicle>(FleetErrors.InvalidAddress);
 
-        return Result.Success(new Vehicle(VehicleId.New(), ownerId, plateNumber, brandId, modelId, transmission, seats, location, address));
+        return Result.Success(new Vehicle(VehicleId.New(), ownerId, plateNumber, brandId, modelId, transmission, seats, location, address, vehicleType));
     }
 
     public static string NormalizePlateNumber(string plateNumber) =>
@@ -96,9 +103,13 @@ public class Vehicle : AggregateRoot<VehicleId>
         TransmissionType transmission,
         int seats,
         GeoPoint location,
-        string address)
+        string address,
+        VehicleType vehicleType = VehicleType.Car)
     {
-        if (seats <= 0)
+        if (!Enum.IsDefined(vehicleType))
+            return Result.Failure(FleetErrors.InvalidVehicleType);
+
+        if (!IsValidSeats(vehicleType, seats))
             return Result.Failure(FleetErrors.InvalidSeats);
 
         if (!Enum.IsDefined(transmission))
@@ -113,12 +124,20 @@ public class Vehicle : AggregateRoot<VehicleId>
         BrandId = brandId;
         ModelId = modelId;
         Transmission = transmission;
+        VehicleType = vehicleType;
         Seats = seats;
         Location = location;
         Address = address.Trim();
 
         return Result.Success();
     }
+
+    private static bool IsValidSeats(VehicleType vehicleType, int seats) => vehicleType switch
+    {
+        VehicleType.Car => seats is >= 2 and <= 16,
+        VehicleType.Motorbike => seats is >= 1 and <= 2,
+        _ => false
+    };
 
     public Result<Guid> AddImage(string storageKey)
     {

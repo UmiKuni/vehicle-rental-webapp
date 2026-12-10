@@ -24,7 +24,8 @@ public sealed record IdentityDocumentDto(
     string StorageKey,
     DocumentVerificationStatus VerificationStatus,
     string? RejectReason,
-    string? AccessUrl = null);
+    string? AccessUrl = null,
+    LicenseClass? LicenseClass = null);
 
 /// <summary>Verification status across citizen ID and driver's license for a user.</summary>
 public sealed record UserVerificationStatusDto(
@@ -44,7 +45,8 @@ public sealed record PendingVerificationDto(
     DocumentType DocumentType,
     string StorageKey,
     DocumentVerificationStatus Status,
-    string? AccessUrl = null);
+    string? AccessUrl = null,
+    LicenseClass? LicenseClass = null);
 
 /// <summary>Administrative review decision for an identity document.</summary>
 public sealed record ReviewIdentityDocumentDto(

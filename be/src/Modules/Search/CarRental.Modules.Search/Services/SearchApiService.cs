@@ -1,3 +1,4 @@
+using CarRental.Modules.Fleet.Contracts.Enums;
 using CarRental.Modules.Search.Errors;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Redis;
@@ -50,6 +51,20 @@ public sealed class SearchApiService : ISearchApi
             center = centerResult.Value;
         }
 
+        VehicleType? parsedVehicleType = null;
+        if (!string.IsNullOrWhiteSpace(request.VehicleType))
+        {
+            var rawType = request.VehicleType.Trim();
+            if (int.TryParse(rawType, out _) ||
+                !Enum.TryParse<VehicleType>(rawType, ignoreCase: true, out var parsed) ||
+                !Enum.IsDefined(parsed))
+            {
+                return Result.Failure<PagedVehicleSearchResultDto>(SearchErrors.InvalidVehicleType);
+            }
+
+            parsedVehicleType = parsed;
+        }
+
         string? cacheKey = null;
         if (_cacheService is not null)
         {
@@ -72,6 +87,8 @@ public sealed class SearchApiService : ISearchApi
             query = query.Where(d => d.Seats == request.Seats.Value);
         if (!string.IsNullOrWhiteSpace(request.Transmission))
             query = query.Where(d => d.Transmission == request.Transmission.Trim());
+        if (parsedVehicleType.HasValue)
+            query = query.Where(d => d.VehicleType == parsedVehicleType.Value.ToString());
         if (request.MinPrice.HasValue)
             query = query.Where(d => d.PriceFrom >= request.MinPrice.Value);
         if (request.MaxPrice.HasValue)
@@ -145,5 +162,6 @@ public sealed class SearchApiService : ISearchApi
             document.PriceFrom!.Value,
             document.AverageRating ?? 0,
             document.TotalReviews,
-            distanceKm);
+            distanceKm,
+            document.VehicleType);
 }

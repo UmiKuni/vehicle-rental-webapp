@@ -41,3 +41,9 @@ GET {{baseUrl}}/api/search/vehicles?brand=VinFast&page=1&pageSize=20
 Accept: application/json
 
 ###
+
+### Search motorbikes only
+GET {{baseUrl}}/api/search/vehicles?vehicleType=Motorbike&page=1&pageSize=20
+Accept: application/json
+
+###

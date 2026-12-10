@@ -202,7 +202,7 @@ public class User : AggregateRoot<UserId>
         return UpdateProfile(resolvedFullName, resolvedAddress);
     }
 
-    public Result AddIdentityDocument(DocumentType type, string storageKey)
+    public Result AddIdentityDocument(DocumentType type, string storageKey, LicenseClass? licenseClass = null)
     {
         if (Status == UserStatus.Banned)
             return Result.Failure(UsersErrors.BannedDocuments);
@@ -210,46 +210,100 @@ public class User : AggregateRoot<UserId>
         if (string.IsNullOrWhiteSpace(storageKey))
             return Result.Failure(UsersErrors.InvalidDocument);
 
-        storageKey = storageKey.Trim();
-        var existing = _identityDocuments.FirstOrDefault(d => d.Type == type);
+        if (type == DocumentType.GPLX && licenseClass.HasValue && !Enum.IsDefined(licenseClass.Value))
+            return Result.Failure(UsersErrors.InvalidLicenseClass);
+
+        var normalizedKey = storageKey.Trim();
+        var effectiveClass = type == DocumentType.GPLX ? licenseClass : null;
+        var existing = FindMatchingDocument(type, effectiveClass);
         if (existing is null)
         {
-            _identityDocuments.Add(new IdentityDocument(Guid.CreateVersion7(), Id, type, storageKey));
+            _identityDocuments.Add(new IdentityDocument(Guid.CreateVersion7(), Id, type, normalizedKey, effectiveClass));
         }
         else
         {
-            existing.UpdateStorageKey(storageKey);
+            existing.UpdateStorageKey(normalizedKey);
         }
 
         return Result.Success();
     }
 
-    public Result SubmitIdentityDocument(DocumentType type, string? storageKey)
+    public Result SubmitIdentityDocument(DocumentType type, string? storageKey, LicenseClass? licenseClass = null)
     {
         if (Status == UserStatus.Banned)
             return Result.Failure(UsersErrors.BannedDocuments);
 
+        if (type == DocumentType.GPLX && licenseClass.HasValue && !Enum.IsDefined(licenseClass.Value))
+            return Result.Failure(UsersErrors.InvalidLicenseClass);
+
+        var effectiveClass = type == DocumentType.GPLX ? licenseClass : null;
+
         if (!string.IsNullOrWhiteSpace(storageKey))
-            return AddIdentityDocument(type, storageKey);
+        {
+            var normalizedKey = storageKey.Trim();
+            if (type == DocumentType.GPLX && effectiveClass.HasValue)
+            {
+                var exactMatch = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == effectiveClass);
+                if (exactMatch is not null)
+                {
+                    exactMatch.UpdateStorageKey(normalizedKey);
+                    return Result.Success();
+                }
+
+                var unclassified = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == null);
+                if (unclassified is not null)
+                {
+                    unclassified.UpdateStorageKeyAndLicenseClass(normalizedKey, effectiveClass);
+                    return Result.Success();
+                }
+
+                _identityDocuments.Add(new IdentityDocument(Guid.CreateVersion7(), Id, DocumentType.GPLX, normalizedKey, effectiveClass));
+                return Result.Success();
+            }
+
+            return AddIdentityDocument(type, normalizedKey, effectiveClass);
+        }
+
+        if (type == DocumentType.GPLX && effectiveClass.HasValue)
+        {
+            var exactMatch = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == effectiveClass);
+            if (exactMatch is not null)
+                return Result.Success();
+
+            var unclassified = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == null);
+            if (unclassified is not null)
+            {
+                unclassified.SetLicenseClass(effectiveClass);
+                return Result.Success();
+            }
+
+            return Result.Failure(UsersErrors.DocumentMissing);
+        }
 
         return _identityDocuments.Any(document => document.Type == type)
             ? Result.Success()
             : Result.Failure(UsersErrors.DocumentMissing);
     }
 
-    public Result VerifyDocumentByTypeMock(DocumentType type, string? storageKey = null)
+    public Result VerifyDocumentByTypeMock(DocumentType type, string? storageKey = null, LicenseClass? licenseClass = null)
     {
         if (Status == UserStatus.Banned)
             return Result.Failure(UsersErrors.BannedDocuments);
 
+        if (type == DocumentType.GPLX && licenseClass.HasValue && !Enum.IsDefined(licenseClass.Value))
+            return Result.Failure(UsersErrors.InvalidLicenseClass);
+
+        var effectiveClass = type == DocumentType.GPLX ? licenseClass : null;
         var effectiveKey = string.IsNullOrWhiteSpace(storageKey)
-            ? $"mock/{type.ToString().ToLowerInvariant()}/{Id.Value:N}.jpg"
+            ? effectiveClass.HasValue
+                ? $"mock/{type.ToString().ToLowerInvariant()}/{effectiveClass.Value.ToString().ToLowerInvariant()}/{Id.Value:N}.jpg"
+                : $"mock/{type.ToString().ToLowerInvariant()}/{Id.Value:N}.jpg"
             : storageKey.Trim();
 
-        var existing = _identityDocuments.FirstOrDefault(d => d.Type == type);
+        var existing = FindMatchingDocument(type, effectiveClass);
         if (existing is null)
         {
-            var doc = new IdentityDocument(Guid.CreateVersion7(), Id, type, effectiveKey);
+            var doc = new IdentityDocument(Guid.CreateVersion7(), Id, type, effectiveKey, effectiveClass);
             doc.Verify(true, null);
             _identityDocuments.Add(doc);
         }
@@ -260,6 +314,18 @@ public class User : AggregateRoot<UserId>
         }
 
         return Result.Success();
+    }
+
+    internal IdentityDocument? FindMatchingDocument(DocumentType type, LicenseClass? licenseClass = null)
+    {
+        if (type != DocumentType.GPLX)
+            return _identityDocuments.FirstOrDefault(d => d.Type == type);
+
+        if (licenseClass.HasValue)
+            return _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == licenseClass.Value);
+
+        return _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == null)
+               ?? _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX);
     }
 
     public Result SubmitOwnerOnboarding(string taxCode, IEnumerable<string>? businessDocKeys = null)
@@ -337,19 +403,27 @@ public class User : AggregateRoot<UserId>
     public BookingEligibilityDto GetBookingEligibility()
     {
         if (Status == UserStatus.Banned)
-            return new BookingEligibilityDto(false, "User account is banned.");
+            return new BookingEligibilityDto(false, "User account is banned.", []);
 
         if (CustomerProfile == null || string.IsNullOrWhiteSpace(CustomerProfile.FullName))
-            return new BookingEligibilityDto(false, "Customer profile with full name is required.");
+            return new BookingEligibilityDto(false, "Customer profile with full name is required.", []);
 
         var hasVerifiedCccd = _identityDocuments.Any(d => d.Type == DocumentType.CCCD && d.VerificationStatus == DocumentVerificationStatus.Verified);
         if (!hasVerifiedCccd)
-            return new BookingEligibilityDto(false, "Verified citizen identity document (CCCD) is required.");
+            return new BookingEligibilityDto(false, "Verified citizen identity document (CCCD) is required.", []);
 
-        var hasVerifiedGplx = _identityDocuments.Any(d => d.Type == DocumentType.GPLX && d.VerificationStatus == DocumentVerificationStatus.Verified);
-        if (!hasVerifiedGplx)
-            return new BookingEligibilityDto(false, "Verified driver license (GPLX) is required.");
+        var verifiedGplxDocs = _identityDocuments
+            .Where(d => d.Type == DocumentType.GPLX && d.VerificationStatus == DocumentVerificationStatus.Verified)
+            .ToList();
+        if (verifiedGplxDocs.Count == 0)
+            return new BookingEligibilityDto(false, "Verified driver license (GPLX) is required.", []);
 
-        return new BookingEligibilityDto(true, null);
+        var verifiedClasses = verifiedGplxDocs
+            .Where(d => d.LicenseClass.HasValue)
+            .Select(d => d.LicenseClass!.Value)
+            .Distinct()
+            .ToArray();
+
+        return new BookingEligibilityDto(true, null, verifiedClasses.Length > 0 ? verifiedClasses : null);
     }
 }

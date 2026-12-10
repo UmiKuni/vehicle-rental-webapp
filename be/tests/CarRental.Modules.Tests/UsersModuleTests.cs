@@ -868,4 +868,54 @@ public class UsersModuleTests
             It.Is<string>(b => b.Contains("https://app.carrental.test/reset-password?token=tok_reset%2F2")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public void User_MultipleGplxLicenseClasses_ShouldPersistSeparatelyAndReportInEligibility()
+    {
+        var user = User.Register("multi_gplx@test.com", "0901234599", "pwd").Value;
+        user.UpdateProfile("Multi License Driver", "HCMC");
+        user.VerifyDocumentByTypeMock(DocumentType.CCCD, "mock/cccd.jpg");
+
+        user.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx-a1.jpg", LicenseClass.A1).IsSuccess.Should().BeTrue();
+        user.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx-b2.jpg", LicenseClass.B2).IsSuccess.Should().BeTrue();
+
+        user.IdentityDocuments.Should().HaveCount(3);
+        user.IdentityDocuments.Where(d => d.Type == DocumentType.GPLX).Select(d => d.LicenseClass)
+            .Should().BeEquivalentTo(new LicenseClass?[] { LicenseClass.A1, LicenseClass.B2 });
+
+        var eligibility = user.GetBookingEligibility();
+        eligibility.IsEligible.Should().BeTrue();
+        eligibility.VerifiedLicenseClasses.Should().BeEquivalentTo(new[] { LicenseClass.A1, LicenseClass.B2 });
+    }
+
+    [Fact]
+    public void SubmitIdentityDocument_UploadThenSubmitWithLicenseClass_ShouldAttachClassToUnclassifiedGplx()
+    {
+        var user = User.Register("twostep_gplx@test.com", "0901234588", "pwd").Value;
+        user.UpdateProfile("Two Step Driver", "HCMC");
+        user.VerifyDocumentByTypeMock(DocumentType.CCCD, "mock/cccd.jpg");
+
+        user.AddIdentityDocument(DocumentType.GPLX, "identity/user/gplx.jpg").IsSuccess.Should().BeTrue();
+        user.IdentityDocuments.Single(d => d.Type == DocumentType.GPLX).LicenseClass.Should().BeNull();
+
+        user.SubmitIdentityDocument(DocumentType.GPLX, null, LicenseClass.A1).IsSuccess.Should().BeTrue();
+        var gplx = user.IdentityDocuments.Single(d => d.Type == DocumentType.GPLX);
+        gplx.LicenseClass.Should().Be(LicenseClass.A1);
+
+        user.VerifyDocument(gplx.Id, Guid.NewGuid(), true).IsSuccess.Should().BeTrue();
+        user.GetBookingEligibility().VerifiedLicenseClasses.Should().BeEquivalentTo(new[] { LicenseClass.A1 });
+    }
+
+    [Fact]
+    public void GetBookingEligibility_WithLegacyUnclassifiedGplx_ShouldReturnNullVerifiedClasses()
+    {
+        var user = User.Register("legacy_gplx@test.com", "0901234577", "pwd").Value;
+        user.UpdateProfile("Legacy Driver", "HCMC");
+        user.VerifyDocumentByTypeMock(DocumentType.CCCD, "mock/cccd.jpg");
+        user.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx.jpg");
+
+        var eligibility = user.GetBookingEligibility();
+        eligibility.IsEligible.Should().BeTrue();
+        eligibility.VerifiedLicenseClasses.Should().BeNull();
+    }
 }

@@ -74,6 +74,11 @@ internal static class BookingsErrors
             "booking.customer_not_eligible",
             string.IsNullOrWhiteSpace(reason) ? "Customer is not eligible to create a booking." : reason);
 
+    public static Error IncompatibleDriverLicense(string vehicleType) =>
+        Error.Validation(
+            "booking.incompatible_driver_license",
+            $"A verified driver's license compatible with {vehicleType} is required to book this vehicle.");
+
     public static Error InvalidState(string expected, BookingStatus current) =>
         Error.Conflict(
             "booking.invalid_state",

@@ -36,7 +36,8 @@ public class SearchIntegrationTests : IntegrationTestBase
         string address,
         bool isPublished = true,
         decimal? rating = 4.8m,
-        int reviews = 15)
+        int reviews = 15,
+        string vehicleType = "Car")
     {
         var vehicleId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
@@ -47,7 +48,7 @@ public class SearchIntegrationTests : IntegrationTestBase
         var doc = VehicleSearchDocument.Create(vehicleId);
         if (isPublished)
         {
-            doc.ApplyPublished(brand, model, seats, transmission, location, address, now);
+            doc.ApplyPublished(brand, model, seats, transmission, location, address, now, vehicleType);
         }
 
         if (priceFrom.HasValue)
@@ -195,5 +196,80 @@ public class SearchIntegrationTests : IntegrationTestBase
         result.Items.First().Brand.Should().Be("Subaru");
         result.Items.First().Model.Should().Be("Forester");
         result.Items.First().PriceFrom.Should().Be(850_000m);
+    }
+
+    [Fact]
+    public async Task SearchVehicles_WithVehicleTypeFilter_ShouldReturnMatchingTypeCaseInsensitively()
+    {
+        await SeedVehicleSearchDocumentAsync("Toyota", "Vios", 5, "Auto", 600_000m, HanoiCenter, "Hanoi", vehicleType: "Car");
+        await SeedVehicleSearchDocumentAsync("Honda", "Vision", 2, "Auto", 120_000m, HanoiCenter, "Hanoi", vehicleType: "Motorbike");
+
+        var bikeResponse = await Client.GetAsync("/api/search/vehicles?vehicleType=motorbike");
+        bikeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bikeResult = await bikeResponse.Content.ReadFromJsonAsync<PagedVehicleSearchResultDto>();
+        bikeResult.Should().NotBeNull();
+        bikeResult!.TotalCount.Should().Be(1);
+        bikeResult.Items.Should().ContainSingle(i => i.Model == "Vision" && i.VehicleType == "Motorbike");
+
+        var carResponse = await Client.GetAsync("/api/search/vehicles?vehicleType=Car");
+        carResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var carResult = await carResponse.Content.ReadFromJsonAsync<PagedVehicleSearchResultDto>();
+        carResult.Should().NotBeNull();
+        carResult!.TotalCount.Should().Be(1);
+        carResult.Items.Should().ContainSingle(i => i.Model == "Vios" && i.VehicleType == "Car");
+    }
+
+    [Fact]
+    public async Task EventDriven_FleetMotorbikePublished_ShouldProjectVehicleTypeToSearchReadModel()
+    {
+        var vehicleId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new VehiclePublished(
+                Guid.NewGuid(),
+                now,
+                vehicleId,
+                ownerId,
+                "Yamaha",
+                "Exciter 155",
+                2,
+                "Manual",
+                HcmcCenter,
+                "District 1, HCMC",
+                "Motorbike"));
+
+            await bus.PublishAsync(new PricingUpdated(
+                Guid.NewGuid(),
+                now,
+                vehicleId,
+                180_000m));
+        }
+
+        HttpResponseMessage? response = null;
+        PagedVehicleSearchResultDto? result = null;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            response = await Client.GetAsync("/api/search/vehicles?vehicleType=Motorbike&brand=Yamaha");
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                result = await response.Content.ReadFromJsonAsync<PagedVehicleSearchResultDto>();
+                if (result?.TotalCount == 1)
+                    break;
+            }
+
+            await Task.Delay(150);
+        }
+
+        response.Should().NotBeNull();
+        response!.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Should().NotBeNull();
+        result!.TotalCount.Should().Be(1);
+        result.Items.First().Model.Should().Be("Exciter 155");
+        result.Items.First().VehicleType.Should().Be("Motorbike");
     }
 }
