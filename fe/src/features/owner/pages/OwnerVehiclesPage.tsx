@@ -6,6 +6,7 @@ import { useAuth } from '@/shared/contexts/AuthContext'
 import { getErrorMessage } from '@/shared/lib/query-client'
 import { ownerApi } from '../api/owner.api'
 import type { OwnerVehicle } from '../api/owner.api'
+import type { VehicleType } from '@/types/vehicle.types'
 import { Status } from './OwnerDashboardPage'
 import { reviewApi } from '@/features/vehicles/api/review.api'
 import { NativeDateTimeInput } from '@/shared/components/ui/NativeDateTimeInput'
@@ -103,6 +104,7 @@ function OwnerAvailabilityDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; 
 
 function EditVehicleDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; onClose: () => void }) {
   const queryClient = useQueryClient()
+  const [vehicleType, setVehicleType] = useState<VehicleType>(vehicle.vehicleType)
   const [brandId, setBrandId] = useState(vehicle.brandId)
   const [modelId, setModelId] = useState(vehicle.modelId)
   const [transmission, setTransmission] = useState<'Auto' | 'Manual'>(vehicle.transmission === 'Manual' ? 'Manual' : 'Auto')
@@ -110,12 +112,13 @@ function EditVehicleDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; onClos
   const [latitude, setLatitude] = useState(String(vehicle.location?.latitude ?? ''))
   const [longitude, setLongitude] = useState(String(vehicle.location?.longitude ?? ''))
   const [address, setAddress] = useState(vehicle.address)
-  const brands = useQuery({ queryKey: ['owner', 'fleet-brands'], queryFn: ownerApi.getBrands })
-  const models = useQuery({ queryKey: ['owner', 'fleet-models', brandId], queryFn: () => ownerApi.getModels(brandId), enabled: !!brandId })
+  const brands = useQuery({ queryKey: ['owner', 'fleet-brands', vehicleType], queryFn: () => ownerApi.getBrands(vehicleType) })
+  const models = useQuery({ queryKey: ['owner', 'fleet-models', brandId, vehicleType], queryFn: () => ownerApi.getModels(brandId, vehicleType), enabled: !!brandId })
   const update = useMutation({
     mutationFn: () => ownerApi.updateVehicle(vehicle.vehicleId, {
       brandId,
       modelId,
+      vehicleType,
       transmission,
       seats: Number(seats),
       latitude: Number(latitude),
@@ -129,16 +132,19 @@ function EditVehicleDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; onClos
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
-  const valid = !!brandId && !!modelId && !!address.trim() && Number.isInteger(Number(seats)) && Number(seats) >= 1 && Number(seats) <= 9 && latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number(longitude) >= -180 && Number(longitude) <= 180
+  const minSeats = vehicleType === 'Motorbike' ? 1 : 2
+  const maxSeats = vehicleType === 'Motorbike' ? 2 : 16
+  const valid = !!brandId && !!modelId && !!address.trim() && Number.isInteger(Number(seats)) && Number(seats) >= minSeats && Number(seats) <= maxSeats && latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number(longitude) >= -180 && Number(longitude) <= 180
 
   return <Dialog title="Edit vehicle details" onClose={update.isPending ? () => undefined : onClose}>
     <p className="-mt-2 mb-4 text-xs leading-5 text-[#71817a]">Update the vehicle information used in its listing. License plate numbers can’t be changed here.</p>
     {(brands.isError || models.isError) && <p role="alert" className="text-xs text-red-700">Could not load the vehicle catalog. <button type="button" onClick={() => { void brands.refetch(); void models.refetch() }} className="underline">Retry</button></p>}
     <form onSubmit={(event) => { event.preventDefault(); if (valid && !update.isPending) update.mutate() }} className="grid gap-3 sm:grid-cols-2">
+      <Field label="Vehicle type"><select value={vehicleType} onChange={(event) => { const nextType = event.target.value as VehicleType; setVehicleType(nextType); setBrandId(''); setModelId(''); setSeats(nextType === 'Motorbike' ? '2' : '5') }} className={inputClass}><option value="Car">Car</option><option value="Motorbike">Motorbike</option></select></Field>
       <Field label="Brand"><select required value={brandId} onChange={(event) => { setBrandId(event.target.value); setModelId('') }} className={inputClass}><option value="">Select brand</option>{(brands.data ?? []).map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.name}</option>)}</select></Field>
       <Field label="Model"><select required value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={!brandId || models.isPending} className={inputClass}><option value="">{models.isPending ? 'Loading…' : 'Select model'}</option>{(models.data ?? []).map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}</select></Field>
       <Field label="Transmission"><select value={transmission} onChange={(event) => setTransmission(event.target.value as 'Auto' | 'Manual')} className={inputClass}><option value="Auto">Automatic</option><option value="Manual">Manual</option></select></Field>
-      <Field label="Seats"><input required type="number" min={1} max={9} value={seats} onChange={(event) => setSeats(event.target.value)} className={inputClass} /></Field>
+      <Field label="Seats"><input required type="number" min={minSeats} max={maxSeats} value={seats} onChange={(event) => setSeats(event.target.value)} className={inputClass} /></Field>
       <Field label="Address"><input required value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} className={inputClass} /></Field>
       <Field label="Latitude"><input required type="number" min={-90} max={90} step="any" value={latitude} onChange={(event) => setLatitude(event.target.value)} className={inputClass} /></Field>
       <Field label="Longitude"><input required type="number" min={-180} max={180} step="any" value={longitude} onChange={(event) => setLongitude(event.target.value)} className={inputClass} /></Field>
@@ -169,6 +175,7 @@ function OwnerVehicleReviewsDialog({ vehicle, onClose }: { vehicle: OwnerVehicle
 }
 
 function CreateVehicleDialog({ ownerId, onClose, onCreated }: { ownerId: string; onClose: () => void; onCreated: (vehicle: OwnerVehicle) => void }) {
+  const [vehicleType, setVehicleType] = useState<VehicleType>('Car')
   const [brandId, setBrandId] = useState('')
   const [modelId, setModelId] = useState('')
   const [plateNumber, setPlateNumber] = useState('')
@@ -177,24 +184,27 @@ function CreateVehicleDialog({ ownerId, onClose, onCreated }: { ownerId: string;
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
   const [address, setAddress] = useState('')
-  const brands = useQuery({ queryKey: ['owner', 'fleet-brands'], queryFn: ownerApi.getBrands })
-  const models = useQuery({ queryKey: ['owner', 'fleet-models', brandId], queryFn: () => ownerApi.getModels(brandId), enabled: !!brandId })
+  const brands = useQuery({ queryKey: ['owner', 'fleet-brands', vehicleType], queryFn: () => ownerApi.getBrands(vehicleType) })
+  const models = useQuery({ queryKey: ['owner', 'fleet-models', brandId, vehicleType], queryFn: () => ownerApi.getModels(brandId, vehicleType), enabled: !!brandId })
   const create = useMutation({
-    mutationFn: () => ownerApi.createVehicle({ ownerId, plateNumber: plateNumber.trim(), brandId, modelId, transmission, seats, latitude: Number(latitude), longitude: Number(longitude), address: address.trim() }),
+    mutationFn: () => ownerApi.createVehicle({ ownerId, plateNumber: plateNumber.trim(), brandId, modelId, vehicleType, transmission, seats, latitude: Number(latitude), longitude: Number(longitude), address: address.trim() }),
     onSuccess: (vehicle) => onCreated(vehicle),
     onError: (error) => toast.error(getErrorMessage(error)),
   })
-  const valid = !!ownerId && !!brandId && !!modelId && !!plateNumber.trim() && !!address.trim() && Number.isInteger(seats) && seats >= 1 && seats <= 9 && latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number(longitude) >= -180 && Number(longitude) <= 180
+  const minSeats = vehicleType === 'Motorbike' ? 1 : 2
+  const maxSeats = vehicleType === 'Motorbike' ? 2 : 16
+  const valid = !!ownerId && !!brandId && !!modelId && !!plateNumber.trim() && !!address.trim() && Number.isInteger(seats) && seats >= minSeats && seats <= maxSeats && latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude)) && Number(latitude) >= -90 && Number(latitude) <= 90 && Number(longitude) >= -180 && Number(longitude) <= 180
 
   return <Dialog title="Create vehicle draft" onClose={onClose}>
     <p className="-mt-2 text-xs leading-5 text-[#71817a]">The backend creates the vehicle as Draft. You’ll configure the rental prices and upload at least three photos in the next step before submitting it for review.</p>
     {brands.isError && <p role="alert" className="text-xs text-red-700">Could not load vehicle brands. <button type="button" onClick={() => void brands.refetch()} className="underline">Retry</button></p>}
     <form onSubmit={(event) => { event.preventDefault(); if (valid) create.mutate() }} className="grid gap-3 sm:grid-cols-2">
+      <Field label="Vehicle type"><select value={vehicleType} onChange={(event) => { const nextType = event.target.value as VehicleType; setVehicleType(nextType); setBrandId(''); setModelId(''); setSeats(nextType === 'Motorbike' ? 2 : 5) }} className={inputClass}><option value="Car">Car</option><option value="Motorbike">Motorbike</option></select></Field>
       <Field label="Brand"><select required value={brandId} onChange={(event) => { setBrandId(event.target.value); setModelId('') }} className={inputClass}><option value="">Select brand</option>{(brands.data ?? []).map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.name}</option>)}</select></Field>
       <Field label="Model"><select required value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={!brandId || models.isPending} className={inputClass}><option value="">{models.isPending ? 'Loading…' : 'Select model'}</option>{(models.data ?? []).map((model) => <option key={model.modelId} value={model.modelId}>{model.name}</option>)}</select></Field>
       <Field label="License plate"><input required value={plateNumber} onChange={(event) => setPlateNumber(event.target.value.toUpperCase())} maxLength={15} className={inputClass} placeholder="51A-123.45" /></Field>
       <Field label="Transmission"><select value={transmission} onChange={(event) => setTransmission(event.target.value as 'Auto' | 'Manual')} className={inputClass}><option value="Auto">Automatic</option><option value="Manual">Manual</option></select></Field>
-      <Field label="Seats"><input required type="number" min={1} max={9} value={seats} onChange={(event) => setSeats(Number(event.target.value))} className={inputClass} /></Field>
+      <Field label="Seats"><input required type="number" min={minSeats} max={maxSeats} value={seats} onChange={(event) => setSeats(Number(event.target.value))} className={inputClass} /></Field>
       <Field label="Address"><input required value={address} onChange={(event) => setAddress(event.target.value)} maxLength={500} className={inputClass} /></Field>
       <Field label="Latitude"><input required type="number" min={-90} max={90} step="any" value={latitude} onChange={(event) => setLatitude(event.target.value)} className={inputClass} placeholder="10.78" /></Field>
       <Field label="Longitude"><input required type="number" min={-180} max={180} step="any" value={longitude} onChange={(event) => setLongitude(event.target.value)} className={inputClass} placeholder="106.70" /></Field>

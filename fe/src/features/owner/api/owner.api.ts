@@ -115,16 +115,18 @@ export const ownerApi = {
   getPublicRenterProfile: async (userId: string) =>
     (await apiClient.get<PublicRenterProfile>(`/users/${encodeURIComponent(userId)}/public-profile`)).data,
 
-  getBrands: async () => (await apiClient.get<VehicleBrand[]>('/fleet/brands')).data,
+  getBrands: async (vehicleType?: VehicleType) =>
+    (await apiClient.get<VehicleBrand[]>('/fleet/brands', { params: { vehicleType } })).data,
 
-  getModels: async (brandId?: string) =>
-    (await apiClient.get<VehicleModel[]>('/fleet/models', { params: { brandId: brandId || undefined } })).data,
+  getModels: async (brandId?: string, vehicleType?: VehicleType) =>
+    (await apiClient.get<VehicleModel[]>('/fleet/models', { params: { brandId: brandId || undefined, vehicleType } })).data,
 
   createVehicle: async (payload: {
     ownerId: string
     plateNumber: string
     brandId: string
     modelId: string
+    vehicleType: VehicleType
     transmission: 'Auto' | 'Manual'
     seats: number
     latitude: number
@@ -135,6 +137,7 @@ export const ownerApi = {
   updateVehicle: async (vehicleId: string, payload: {
     brandId: string
     modelId: string
+    vehicleType: VehicleType
     transmission: 'Auto' | 'Manual'
     seats: number
     latitude: number

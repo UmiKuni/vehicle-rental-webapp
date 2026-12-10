@@ -38,7 +38,7 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
 
   const brands = useQuery({
     queryKey: ['owner', 'fleet-brands'],
-    queryFn: ownerApi.getBrands,
+    queryFn: () => ownerApi.getBrands(),
     enabled: filterOpen,
     staleTime: 5 * 60 * 1000,
   })
