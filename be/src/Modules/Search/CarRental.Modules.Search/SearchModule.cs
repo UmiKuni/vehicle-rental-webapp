@@ -26,10 +26,6 @@ public static class SearchModule
 
         services.AddScoped<ISearchApi, SearchApiService>();
         services.AddScoped<SearchEventHandlers>();
-        services.AddScoped<VehiclePublishedConsumer>();
-        services.AddScoped<VehicleUnpublishedConsumer>();
-        services.AddScoped<PricingUpdatedConsumer>();
-        services.AddScoped<RatingSummaryUpdatedConsumer>();
 
         return services;
     }

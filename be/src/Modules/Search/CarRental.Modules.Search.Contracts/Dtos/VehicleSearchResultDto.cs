@@ -13,4 +13,5 @@ public sealed record VehicleSearchResultDto(
     decimal PriceFrom,
     decimal AverageRating,
     int TotalReviews,
-    double DistanceKm);
+    double DistanceKm,
+    string VehicleType = "Car");
