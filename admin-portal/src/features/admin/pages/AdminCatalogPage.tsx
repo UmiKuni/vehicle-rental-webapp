@@ -254,7 +254,6 @@ export default function AdminCatalogPage() {
                 <label className="block text-xs font-semibold">
                   Name
                   <input
-                    autoFocus
                     value={editor.name}
                     onChange={(event) => setEditor({ ...editor, name: event.target.value })}
                     maxLength={100}

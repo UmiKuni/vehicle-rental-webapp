@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Filter, MapPin, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import type { VehicleFilterParams } from '@/types/vehicle.types'
-import { Dialog, DialogContent, DialogHeader } from '@/shared/components/ui/Dialog'
+import { ownerApi } from '@/features/owner/api/owner.api'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/Dialog'
 
 interface VehicleFilterBarProps {
   location: string
-  onLocate: () => void
+  onLocate: () => Promise<boolean>
+  onManualLocation: (latitude: number, longitude: number) => void
   locating: boolean
   filters: VehicleFilterParams
   onApply: (filters: VehicleFilterParams) => void
@@ -14,68 +17,145 @@ interface VehicleFilterBarProps {
 const fieldClass = 'h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15'
 const fieldLabel = 'mb-1.5 block text-xs font-semibold text-foreground'
 
-function localDateInputValue(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-function addDaysToDateInput(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00`)
-  date.setDate(date.getDate() + days)
-  return localDateInputValue(date)
-}
-
-export function VehicleFilterBar({ location, onLocate, locating, filters, onApply }: VehicleFilterBarProps) {
-  const [open, setOpen] = useState(false)
+export function VehicleFilterBar({ location, onLocate, onManualLocation, locating, filters, onApply }: VehicleFilterBarProps) {
+  const filterTitleRef = useRef<HTMLSpanElement>(null)
+  const locationTitleRef = useRef<HTMLSpanElement>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [locationOpen, setLocationOpen] = useState(false)
   const [draft, setDraft] = useState<VehicleFilterParams>(filters)
+  const [latitudeText, setLatitudeText] = useState('')
+  const [longitudeText, setLongitudeText] = useState('')
+  const [locationError, setLocationError] = useState('')
   const query = filters.search ?? ''
-  const today = localDateInputValue()
-  const pickupDate = draft.pickupAt?.slice(0, 10) || today
-  const maxPickupDate = addDaysToDateInput(today, 30)
   const invalidPriceRange = draft.minPrice != null && draft.maxPrice != null && draft.minPrice > draft.maxPrice
+  const invalidRadius = draft.radiusKm != null && (!Number.isInteger(draft.radiusKm) || draft.radiusKm < 0 || draft.radiusKm > 50)
+  const coordinatePattern = /^-?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/
+  const latitude = Number(latitudeText.trim().replace(',', '.'))
+  const longitude = Number(longitudeText.trim().replace(',', '.'))
+  const validCoordinates = coordinatePattern.test(latitudeText.trim()) && coordinatePattern.test(longitudeText.trim())
+    && Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+
+  const brands = useQuery({
+    queryKey: ['owner', 'fleet-brands'],
+    queryFn: ownerApi.getBrands,
+    enabled: filterOpen,
+    staleTime: 5 * 60 * 1000,
+  })
+  const selectedBrandId = brands.data?.find((brand) => brand.name === draft.brand)?.brandId
+  const models = useQuery({
+    queryKey: ['owner', 'fleet-models', selectedBrandId],
+    queryFn: () => ownerApi.getModels(selectedBrandId),
+    enabled: filterOpen && !!selectedBrandId,
+    staleTime: 5 * 60 * 1000,
+  })
+
   const update = <K extends keyof VehicleFilterParams>(key: K, value: VehicleFilterParams[K]) => setDraft((prev) => ({ ...prev, [key]: value }))
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (invalidPriceRange) return
-    onApply({ ...draft, search: query.trim() || undefined })
-    setOpen(false)
+    if (invalidPriceRange || invalidRadius) return
+    onApply({ ...draft, radiusKm: draft.radiusKm ?? 25, search: query.trim() || undefined })
+    setFilterOpen(false)
   }
+
   const clearFilters = () => {
-    setDraft({ latitude: filters.latitude, longitude: filters.longitude, transmission: 'ALL', pickupAt: filters.pickupAt, returnAt: filters.returnAt })
-    onApply({ ...filters, search: undefined })
+    const cleared: VehicleFilterParams = {
+      latitude: filters.latitude,
+      longitude: filters.longitude,
+      radiusKm: 25,
+      transmission: 'ALL',
+      pickupAt: filters.pickupAt,
+      returnAt: filters.returnAt,
+    }
+    setDraft(cleared)
+    onApply(cleared)
   }
+
+  const openLocationDialog = () => {
+    setLatitudeText(filters.latitude?.toString() ?? '')
+    setLongitudeText(filters.longitude?.toString() ?? '')
+    setLocationError('')
+    setLocationOpen(true)
+  }
+
+  const handleCurrentLocation = async () => {
+    setLocationError('')
+    if (await onLocate()) setLocationOpen(false)
+    else setLocationError('Location is unavailable. Check device permissions or enter coordinates manually.')
+  }
+
+  const handleManualLocation = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!validCoordinates) return
+    onManualLocation(latitude, longitude)
+    setLocationOpen(false)
+  }
+
   return (
     <>
       <div className="search-toolbar">
-        <label className="search-location">
-          <MapPin size={18} className="search-location-icon" />
-          <span className="search-location-copy"><small>Your Location</small><input value={location} readOnly aria-label="Search area" placeholder="Finding your location..." /></span>
-        </label>
-        <button type="button" onClick={onLocate} disabled={locating} className="locate-button" aria-label="Use my current location"><MapPin size={17} /></button>
-        <button type="button" className="filter-open-button" onClick={() => { setDraft(filters); setOpen(true) }}><SlidersHorizontal size={17} /><span>Filters</span></button>
+        <div className="search-location">
+          <button type="button" className="search-location-trigger" onClick={openLocationDialog} aria-label="Choose search location" title="Choose search location">
+            <MapPin size={19} className="search-location-icon" />
+          </button>
+          <span className="search-location-copy"><small>Your Location</small><input value={location} readOnly aria-label="Search area" /></span>
+        </div>
+        <button type="button" className="filter-open-button" onClick={() => { setDraft(filters); setFilterOpen(true) }} aria-label="Open search filters"><SlidersHorizontal size={17} /><span>Filters</span></button>
       </div>
       <div className="search-query-row"><Search size={16} /><input value={query} onChange={(event) => { const value = event.target.value; onApply({ ...filters, search: value.trim() || undefined }) }} placeholder="Search by car or brand" aria-label="Search by car or brand" />{query && <button type="button" onClick={() => onApply({ ...filters, search: undefined })}>Clear</button>}</div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="vehicle-filter-dialog">
-            <DialogHeader><span className="filter-dialog-kicker"><Filter size={14} /> SEARCH PREFERENCES</span></DialogHeader>
+      <Dialog open={filterOpen} onOpenChange={setFilterOpen}>
+        <DialogContent className="vehicle-filter-dialog" onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          filterTitleRef.current?.focus()
+        }}>
+          <DialogHeader>
+            <DialogTitle className="sr-only">Search preferences</DialogTitle>
+            <span ref={filterTitleRef} tabIndex={-1} className="filter-dialog-kicker"><Filter size={14} /> SEARCH PREFERENCES</span>
+          </DialogHeader>
           <form onSubmit={submit} className="filter-form">
             <div className="filter-date-grid">
-              <label><span className={fieldLabel}>Pickup date</span><input className={fieldClass} type="date" aria-label="Pickup date" min={today} max={maxPickupDate} value={pickupDate} onChange={(event) => {
-                const nextPickup = event.target.value || today
-                setDraft((current) => ({
-                  ...current,
-                  pickupAt: nextPickup,
-                  returnAt: current.returnAt && current.returnAt <= nextPickup ? addDaysToDateInput(nextPickup, 1) : current.returnAt,
-                }))
-              }} /></label>
-              <label><span className={fieldLabel}>Return date</span><input className={fieldClass} type="date" aria-label="Return date" min={addDaysToDateInput(pickupDate, 1)} value={draft.returnAt?.slice(0, 10) ?? ''} onChange={(event) => update('returnAt', event.target.value || undefined)} /></label>
+              <label><span className={fieldLabel}>Brands</span><select className={fieldClass} value={draft.brand ?? ''} onChange={(event) => setDraft((current) => ({ ...current, brand: event.target.value || undefined, model: undefined }))} disabled={brands.isPending || brands.isError}>
+                <option value="">All brands</option>
+                {(brands.data ?? []).map((brand) => <option key={brand.brandId} value={brand.name}>{brand.name}</option>)}
+              </select></label>
+              <label><span className={fieldLabel}>Models</span><select className={fieldClass} value={draft.model ?? ''} onChange={(event) => update('model', event.target.value || undefined)} disabled={!selectedBrandId || models.isPending || models.isError}>
+                <option value="">{!selectedBrandId ? 'Choose a brand first' : 'All models'}</option>
+                {(models.data ?? []).map((model) => <option key={model.modelId} value={model.name}>{model.name}</option>)}
+              </select></label>
             </div>
+            {(brands.isError || models.isError) && <p role="alert" className="text-xs text-destructive">Could not load vehicle brands or models. <button type="button" className="underline" onClick={() => { void brands.refetch(); if (selectedBrandId) void models.refetch() }}>Retry</button></p>}
             <div className="filter-date-grid"><label><span className={fieldLabel}>Min price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.minPrice ?? ''} onChange={(e) => update('minPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No minimum" /></label><label><span className={fieldLabel}>Max price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.maxPrice ?? ''} onChange={(e) => update('maxPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No maximum" /></label></div>
-            <label><span className={fieldLabel}>Make</span><input className={fieldClass} list="vehicle-brands" value={draft.brand ?? ''} onChange={(e) => update('brand', e.target.value || undefined)} placeholder="e.g. Toyota, VinFast" /><datalist id="vehicle-brands"><option value="Toyota" /><option value="VinFast" /><option value="Mazda" /><option value="Hyundai" /><option value="Mitsubishi" /><option value="Ford" /><option value="Honda" /></datalist></label>
             <div className="filter-date-grid"><label><span className={fieldLabel}>Seats</span><select className={fieldClass} value={draft.seats ?? ''} onChange={(e) => update('seats', e.target.value ? Number(e.target.value) : undefined)}><option value="">Any</option>{[1,2,3,4,5,6,7,8,9].map((n) => <option key={n} value={n}>{n} seats</option>)}</select></label><label><span className={fieldLabel}>Transmission</span><select className={fieldClass} value={draft.transmission ?? 'ALL'} onChange={(e) => update('transmission', e.target.value as VehicleFilterParams['transmission'])}><option value="ALL">Any</option><option value="AUTOMATIC">Automatic</option><option value="MANUAL">Manual</option></select></label></div>
+            <label><span className={fieldLabel}>Radius (km)</span><input className={fieldClass} type="number" min="0" max="50" step="1" inputMode="numeric" value={draft.radiusKm ?? ''} onChange={(event) => update('radiusKm', event.target.value === '' ? undefined : Number(event.target.value))} /></label>
+            <p className="-mt-2 text-xs text-muted-foreground">0 shows all locations. Choose a location to search within the radius.</p>
             {invalidPriceRange && <p role="alert" className="text-xs text-destructive">Minimum price must not exceed maximum price.</p>}
-            <div className="filter-form-footer"><button type="button" className="filter-reset" onClick={clearFilters}><RotateCcw size={15} /> Clear filters</button><button type="submit" className="filter-submit" disabled={invalidPriceRange}><Filter size={15} /> Show results</button></div>
+            {invalidRadius && <p role="alert" className="text-xs text-destructive">Radius must be a whole number from 0 to 50 km.</p>}
+            <div className="filter-form-footer"><button type="button" className="filter-reset" onClick={clearFilters}><RotateCcw size={15} /> Clear filters</button><button type="submit" className="filter-submit" disabled={invalidPriceRange || invalidRadius}><Filter size={15} /> Show results</button></div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={locationOpen} onOpenChange={setLocationOpen}>
+        <DialogContent className="vehicle-filter-dialog" onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          locationTitleRef.current?.focus()
+        }}>
+          <DialogHeader>
+            <DialogTitle className="sr-only">Choose search location</DialogTitle>
+            <span ref={locationTitleRef} tabIndex={-1} className="filter-dialog-kicker"><MapPin size={14} /> SEARCH LOCATION</span>
+          </DialogHeader>
+          <form onSubmit={handleManualLocation} className="filter-form">
+            <div className="filter-date-grid">
+              <label><span className={fieldLabel}>Latitude</span><input className={fieldClass} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={latitudeText} onChange={(event) => setLatitudeText(event.target.value)} placeholder="10.7769" /></label>
+              <label><span className={fieldLabel}>Longitude</span><input className={fieldClass} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={longitudeText} onChange={(event) => setLongitudeText(event.target.value)} placeholder="106.7009" /></label>
+            </div>
+            {locationError && <p role="alert" className="text-xs text-destructive">{locationError}</p>}
+            <div className="filter-form-footer">
+              <button type="submit" className="filter-reset" disabled={!validCoordinates}>Enter manually</button>
+              <button type="button" className="filter-submit" disabled={locating} onClick={() => { void handleCurrentLocation() }}><MapPin size={15} /> {locating ? 'Locating…' : 'Get current'}</button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>

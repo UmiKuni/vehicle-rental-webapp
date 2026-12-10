@@ -274,14 +274,38 @@
 .mobile-main.is-viewport-locked .vehicle-search-page { height: 100%; min-height: 0; }
 .scrollbar-hidden { scrollbar-width: none; }
 .scrollbar-hidden::-webkit-scrollbar { display: none; }
+.native-date-time-control { position: relative; display: flex; min-width: 0; height: 44px; align-items: center; gap: 7px; overflow: hidden; padding: 0 10px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--background)); color: hsl(var(--foreground)); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.native-date-time-control > svg { flex: none; color: hsl(var(--muted-foreground)); }
+.native-date-time-control > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.native-date-time-control:focus-within { border-color: #0d9488; outline: 2px solid #0d948826; }
+.native-date-time-control input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* Keep the auth shell still while allowing the form to remain reachable above
+   the on-screen keyboard and on short displays. */
+html:has(.auth-screen-scroll),
+body:has(.auth-screen-scroll),
+#root:has(.auth-screen-scroll) {
+  height: 100%;
+  overflow: hidden;
+}
+.auth-screen-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.auth-screen-scroll::-webkit-scrollbar { display: none; }
 .search-toolbar { min-height: 65px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .search-location { min-width: 0; flex: 1; display: flex; align-items: center; gap: 9px; }
+.search-location-trigger { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.search-location-trigger:hover { background: #ffffff99; }
+.search-location-trigger:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
 .search-location-icon { flex: 0 0 auto; color: #347a65; }
 .search-location-copy { min-width: 0; display: grid; gap: 3px; }
 .search-location-copy small { color: #89948f; font-size: 9px; font-weight: 650; }
 .search-location-copy input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #243a35; font-size: 12px; font-weight: 700; }
-.locate-button,.filter-open-button { height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid #e2e8e1; border-radius: 11px; background: #fff; color: #315a4e; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.locate-button:disabled { opacity: .58; }
+.filter-open-button { height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid #e2e8e1; border-radius: 11px; background: #fff; color: #315a4e; font-size: 10px; font-weight: 700; white-space: nowrap; }
 .filter-open-button { width: 42px; padding: 0; border-color: #174d44; background: #174d44; color: #fff; }
 .filter-open-button span { display: none; }
 .search-query-row { height: 42px; flex: 0 0 auto; display: flex; align-items: center; gap: 9px; margin: 9px 12px 7px; padding: 0 12px; border: 1px solid #e4e9e3; border-radius: 12px; background: #fff; color: #81908a; }
@@ -340,7 +364,7 @@
 .dark .search-location-copy small,.dark .search-results-kicker,.dark .sheet-handle-text { color: #98aaa3; }
 .dark .search-location-copy input { color: #243a35; }
 .dark .search-query-row input { color: #e5eeeb; }
-.dark .locate-button,.dark .search-query-row { border-color: #35423e; background: #18211f; color: #a9bbb4; }
+.dark .search-query-row { border-color: #35423e; background: #18211f; color: #a9bbb4; }
 .dark .filter-open-button { border-color: #287f70; background: #206b5d; }
 .dark .search-query-row input::placeholder { color: #82948d; }
 .dark .goong-map canvas { filter: saturate(1.4) contrast(1.18) brightness(.98); }
@@ -487,7 +511,7 @@ body:has(.vehicle-search-page.is-active),
 .search-results-sheet.is-collapsed .search-featured-vehicle { height: 100%; min-height: 0; overflow: hidden; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .rounded-2xl { min-width: 0; height: 100%; display: grid; grid-template-columns: minmax(102px, 32%) minmax(0, 1fr); }
 .search-results-sheet.is-collapsed .search-featured-vehicle .aspect-\[16\/10\] { height: 100%; min-height: 0; aspect-ratio: auto; }
-.search-results-sheet.is-collapsed .search-featured-vehicle .p-3\.5 { min-width: 0; padding: 8px 9px; }
+.search-results-sheet.is-collapsed .search-featured-vehicle .p-3\.5 { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 9px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: .3rem; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .grid-cols-3 { display: grid; gap: 2px; padding: 5px 3px; font-size: 9px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .grid-cols-3 > div { gap: 2px; }
@@ -496,9 +520,13 @@ body:has(.vehicle-search-page.is-active),
 .search-results-sheet.is-collapsed .search-featured-vehicle [class~="sm:text-lg"] { font-size: 12px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle button.min-w-\[100px\] { min-width: 76px; min-height: 40px; padding-inline: 8px; }
 .search-results-sheet.is-collapsed .search-featured-vehicle .aspect-\[16\/10\] > div.grid svg { width: 30px; height: 30px; }
-.vehicle-rating-summary { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: #6d7872; font-size: 10px; line-height: 1.2; }
+.vehicle-card-footer { padding-top: 14px; }
+.search-results-sheet.is-collapsed .search-featured-vehicle .vehicle-card-footer { padding-top: 8px; }
+.vehicle-rating-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.vehicle-rating-summary { display: flex; align-items: center; gap: 4px; min-width: 0; color: #6d7872; font-size: 10px; line-height: 1.2; }
 .vehicle-rating-summary strong { color: #384a43; font-size: 11px; }
 .vehicle-rating-summary span::before { content: '·'; margin-right: 4px; color: #a3ada7; }
+.vehicle-distance { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: auto; color: #5d7770; font-size: 10px; font-weight: 700; white-space: nowrap; }
 @media (max-width: 380px) {
   .search-results-sheet.is-collapsed .search-featured-vehicle .rounded-2xl { grid-template-columns: minmax(88px, 29%) minmax(0, 1fr); }
 }

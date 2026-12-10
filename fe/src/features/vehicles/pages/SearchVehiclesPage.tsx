@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation as useRouterLocation, useNavigate } from 'react-router-dom'
 import type { Vehicle, VehicleFilterParams } from '@/types/vehicle.types'
 import { useVehicles } from '../hooks/useVehicles'
@@ -36,24 +36,27 @@ export default function SearchVehiclesPage() {
   const [filters, setFilters] = useState<VehicleFilterParams>(() => {
     try {
       const saved = sessionStorage.getItem('vehicle-search-filters')
-      if (!saved) return { category: 'ALL', transmission: 'ALL', pickupAt: today }
+      if (!saved) return { category: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: today }
       const parsed = JSON.parse(saved) as VehicleFilterParams
       const savedPickup = parsed.pickupAt?.slice(0, 10)
       return {
         category: 'ALL',
         transmission: 'ALL',
         ...parsed,
+        radiusKm: Number.isInteger(parsed.radiusKm) && parsed.radiusKm! >= 0 && parsed.radiusKm! <= 50 ? parsed.radiusKm : 25,
         pickupAt: savedPickup && savedPickup >= today && savedPickup <= maxBookingDate ? savedPickup : today,
         returnAt: parsed.returnAt?.slice(0, 10),
       }
     } catch {
-      return { category: 'ALL', transmission: 'ALL', pickupAt: localDateInputValue() }
+      return { category: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: localDateInputValue() }
     }
   })
   const [location, setLocation] = useState(() => {
     try { return filters.latitude != null && filters.longitude != null ? sessionStorage.getItem('vehicle-search-location') ?? 'Near your current location' : 'All available locations' } catch { return 'All available locations' }
   })
   const [locating, setLocating] = useState(false)
+  const locationRequestId = useRef(0)
+  const initialLocationRequested = useRef(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVehicleForBooking, setSelectedVehicleForBooking] = useState<Vehicle | null>(null)
@@ -69,36 +72,48 @@ export default function SearchVehiclesPage() {
       : undefined
   ), [filters.latitude, filters.longitude])
 
-  const locate = useCallback(() => {
+  const locate = useCallback((): Promise<boolean> => new Promise((resolve) => {
+    const requestId = ++locationRequestId.current
     if (!navigator.geolocation) {
-      setLocation('All available locations')
-      setFilters((current) => ({ ...current, location: undefined, latitude: undefined, longitude: undefined }))
+      resolve(false)
       return
     }
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
+      ({ coords }) => {
+        if (requestId !== locationRequestId.current) { resolve(false); return }
         setFilters((current) => ({ ...current, location: undefined, latitude: coords.latitude, longitude: coords.longitude }))
-        try {
-          setLocation(await reverseGeocode(coords.latitude, coords.longitude))
-        } catch {
-          setLocation('Near your current location')
-        } finally {
-          setLocating(false)
-        }
+        setLocation('Near your current location')
+        setLocating(false)
+        resolve(true)
+        void reverseGeocode(coords.latitude, coords.longitude)
+          .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
+          .catch(() => undefined)
       },
       () => {
-        setLocation('All available locations')
-        setFilters((current) => ({ ...current, location: undefined, latitude: undefined, longitude: undefined }))
-        setLocating(false)
+        if (requestId === locationRequestId.current) setLocating(false)
+        resolve(false)
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
     )
+  }), [])
+
+  const setManualLocation = useCallback((latitude: number, longitude: number) => {
+    const requestId = ++locationRequestId.current
+    setLocating(false)
+    setFilters((current) => ({ ...current, location: undefined, latitude, longitude }))
+    setLocation(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
+    void reverseGeocode(latitude, longitude)
+      .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
+      .catch(() => undefined)
   }, [])
 
   useEffect(() => {
-    if (hasSavedFilters && location !== 'Finding your location...') return
-    const timer = window.setTimeout(locate, 0)
+    if (initialLocationRequested.current || (hasSavedFilters && location !== 'Finding your location...')) return
+    const timer = window.setTimeout(() => {
+      initialLocationRequested.current = true
+      void locate()
+    }, 0)
     return () => window.clearTimeout(timer)
   }, [hasSavedFilters, location, locate])
   useEffect(() => {
@@ -134,7 +149,7 @@ export default function SearchVehiclesPage() {
 
   return (
     <div className={`vehicle-search-page ${routerLocation.pathname === '/search' ? 'is-active' : ''} ${isExpanded ? 'is-expanded' : ''}`}>
-      <VehicleFilterBar location={location} onLocate={locate} locating={locating} filters={filters} onApply={setFilters} />
+      <VehicleFilterBar location={location} onLocate={locate} onManualLocation={setManualLocation} locating={locating} filters={filters} onApply={setFilters} />
       <div className="search-map-stage">
         <GoongVehicleMap
           vehicles={sortedVehicles}
@@ -155,7 +170,7 @@ export default function SearchVehiclesPage() {
         error={isError}
         onExpandedChange={setIsExpanded}
         onRetry={() => void refetch()}
-        onClearFilters={() => setFilters((current) => ({ category: 'ALL', transmission: 'ALL', pickupAt: current.pickupAt, returnAt: current.returnAt }))}
+        onClearFilters={() => setFilters((current) => ({ category: 'ALL', transmission: 'ALL', latitude: current.latitude, longitude: current.longitude, radiusKm: 25, pickupAt: current.pickupAt, returnAt: current.returnAt }))}
         onBook={setSelectedVehicleForBooking}
         onViewDetails={(car) => navigate(`/vehicles/${car.id}`, { state: { pickupAt: filters.pickupAt, returnAt: filters.returnAt } })}
       />

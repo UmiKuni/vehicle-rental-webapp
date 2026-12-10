@@ -8,6 +8,7 @@ import { ownerApi } from '../api/owner.api'
 import type { OwnerVehicle } from '../api/owner.api'
 import { Status } from './OwnerDashboardPage'
 import { reviewApi } from '@/features/vehicles/api/review.api'
+import { NativeDateTimeInput } from '@/shared/components/ui/NativeDateTimeInput'
 
 const money = (value: number) => new Intl.NumberFormat('vi-VN').format(value)
 const maxVehicleImageSize = 10 * 1024 * 1024
@@ -83,8 +84,8 @@ function OwnerAvailabilityDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; 
   return <Dialog title="Manage vehicle availability" onClose={() => block.isPending || unblock.isPending ? undefined : onClose()}>
     <p className="-mt-2 text-xs text-[#71817a]">{vehicle.brandName} {vehicle.modelName} · {vehicle.plateNumber}. Booking and hold periods are shown with owner blocks.</p>
     <form onSubmit={(event) => { event.preventDefault(); if (valid && !block.isPending) block.mutate() }} className="grid gap-3 rounded-xl bg-[#f6f9f7] p-3 sm:grid-cols-2">
-      <Field label="Block starts"><input required type="datetime-local" value={startTime} onChange={(event) => setStartTime(event.target.value)} className={inputClass} /></Field>
-      <Field label="Block ends"><input required type="datetime-local" value={endTime} onChange={(event) => setEndTime(event.target.value)} className={inputClass} /></Field>
+      <Field label="Block starts"><NativeDateTimeInput required label="Block starts" type="datetime-local" value={startTime} onChange={setStartTime} className="bg-white" /></Field>
+      <Field label="Block ends"><NativeDateTimeInput required label="Block ends" type="datetime-local" value={endTime} onChange={setEndTime} className="bg-white" /></Field>
       <Field label="Reason"><input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} className={inputClass} placeholder="Personal use or scheduled service" /></Field>
       <Field label="Type"><select value={type} onChange={(event) => setType(event.target.value as 'OwnerBlocked' | 'Maintenance')} className={inputClass}><option value="OwnerBlocked">Personal use</option><option value="Maintenance">Maintenance</option></select></Field>
       <button type="submit" disabled={!valid || block.isPending || unblock.isPending} className="h-10 rounded-lg bg-[#20786d] px-4 text-xs font-bold text-white disabled:opacity-50 sm:col-span-2">{block.isPending ? 'Saving block…' : 'Block selected dates'}</button>

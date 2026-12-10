@@ -40,6 +40,7 @@ export interface Vehicle {
   location: string
   latitude?: number
   longitude?: number
+  distanceKm?: number
   features: string[]
   isAvailable: boolean
   depositAmount: number
@@ -64,6 +65,8 @@ export interface VehicleFilterParams {
   latitude?: number
   longitude?: number
   brand?: string
+  model?: string
+  radiusKm?: number
   pickupAt?: string
   returnAt?: string
 }
