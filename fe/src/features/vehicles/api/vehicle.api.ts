@@ -99,6 +99,7 @@ export const vehicleApi = {
       ? { latitude: params.latitude, longitude: params.longitude }
       : undefined
     const commonParams = {
+        vehicleType: params?.vehicleType && params.vehicleType !== 'ALL' ? params.vehicleType : undefined,
         seats: params?.seats,
         transmission: params?.transmission === 'ALL' ? undefined
           : params?.transmission === 'AUTOMATIC' ? 'Auto'

@@ -127,12 +127,13 @@ export const profileApi = {
     const licenseClasses: Record<string, number> = { A1: 0, A2: 1, A: 2, B1: 3, B2: 4, B: 5, C: 6, D1: 7, D2: 8, D: 9, E: 10, FC: 11, INTERNATIONAL: 12 }
     const licenseClass = licenseClasses[payload.step1.licenseClass]
     if (licenseClass === undefined) throw new Error("This driver's license class is not supported by the backend.")
+    const backendLicenseClass = payload.step1.licenseClass === 'INTERNATIONAL' ? 'IDP' : payload.step1.licenseClass
     let licenseStorageKey: string | undefined
     const licenseImages = [payload.licenseFrontImage, payload.licenseBackImage].filter((file): file is File => file instanceof File)
     if (licenseImages.length > 0) {
       const licenseDocument = await combineImages(licenseImages, 'drivers-license.jpg')
-      const uploaded = await profileApi.uploadIdentityDocument(licenseDocument, 'GPLX')
-      licenseStorageKey = uploaded.documents.find((document) => document.type === 'GPLX')?.storageKey
+      const uploaded = await profileApi.uploadIdentityDocument(licenseDocument, 'GPLX', backendLicenseClass)
+      licenseStorageKey = uploaded.documents.find((document) => document.type === 'GPLX' && document.licenseClass === backendLicenseClass)?.storageKey
     }
     await apiClient.post('/users/me/verify-driver-license', {
       licenseNumber: payload.licenseNumber,
@@ -142,10 +143,10 @@ export const profileApi = {
     return profileApi.getKycStatus()
   },
 
-  uploadIdentityDocument: async (file: File, type: 'CCCD' | 'GPLX' | 'Passport'): Promise<VerificationStatus> => {
+  uploadIdentityDocument: async (file: File, type: 'CCCD' | 'GPLX' | 'Passport', licenseClass?: string): Promise<VerificationStatus> => {
     const form = new FormData()
     form.append('file', file)
-    const { data } = await apiClient.post<VerificationStatus>(`/users/me/documents/${type}`, form)
+    const { data } = await apiClient.post<VerificationStatus>(`/users/me/documents/${type}`, form, { params: { licenseClass } })
     return data
   },
 

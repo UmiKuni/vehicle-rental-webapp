@@ -36,19 +36,20 @@ export default function SearchVehiclesPage() {
   const [filters, setFilters] = useState<VehicleFilterParams>(() => {
     try {
       const saved = sessionStorage.getItem('vehicle-search-filters')
-      if (!saved) return { category: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: today }
+      if (!saved) return { category: 'ALL', vehicleType: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: today }
       const parsed = JSON.parse(saved) as VehicleFilterParams
       const savedPickup = parsed.pickupAt?.slice(0, 10)
       return {
         category: 'ALL',
         transmission: 'ALL',
         ...parsed,
+        vehicleType: parsed.vehicleType === 'Car' || parsed.vehicleType === 'Motorbike' ? parsed.vehicleType : 'ALL',
         radiusKm: Number.isInteger(parsed.radiusKm) && parsed.radiusKm! >= 0 && parsed.radiusKm! <= 50 ? parsed.radiusKm : 25,
         pickupAt: savedPickup && savedPickup >= today && savedPickup <= maxBookingDate ? savedPickup : today,
         returnAt: parsed.returnAt?.slice(0, 10),
       }
     } catch {
-      return { category: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: localDateInputValue() }
+      return { category: 'ALL', vehicleType: 'ALL', transmission: 'ALL', radiusKm: 25, pickupAt: localDateInputValue() }
     }
   })
   const [location, setLocation] = useState(() => {
@@ -164,13 +165,14 @@ export default function SearchVehiclesPage() {
 
       <SearchResultsSheet
         vehicles={sortedVehicles}
+        vehicleType={filters.vehicleType}
         selectedVehicle={selectedVehicle}
         expanded={isExpanded}
         loading={isLoading}
         error={isError}
         onExpandedChange={setIsExpanded}
         onRetry={() => void refetch()}
-        onClearFilters={() => setFilters((current) => ({ category: 'ALL', transmission: 'ALL', latitude: current.latitude, longitude: current.longitude, radiusKm: 25, pickupAt: current.pickupAt, returnAt: current.returnAt }))}
+        onClearFilters={() => setFilters((current) => ({ category: 'ALL', vehicleType: 'ALL', transmission: 'ALL', latitude: current.latitude, longitude: current.longitude, radiusKm: 25, pickupAt: current.pickupAt, returnAt: current.returnAt }))}
         onBook={setSelectedVehicleForBooking}
         onViewDetails={(car) => navigate(`/vehicles/${car.id}`, { state: { pickupAt: filters.pickupAt, returnAt: filters.returnAt } })}
       />

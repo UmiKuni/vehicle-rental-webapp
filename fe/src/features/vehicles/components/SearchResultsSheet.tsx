@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
-import type { Vehicle } from '@/types/vehicle.types'
+import type { Vehicle, VehicleType } from '@/types/vehicle.types'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import { ErrorState } from '@/shared/components/common/StateViews'
 import { VehicleCard } from './VehicleCard'
@@ -11,6 +11,7 @@ const SNAP_THRESHOLD_RATIO = 0.5
 
 interface SearchResultsSheetProps {
   vehicles: Vehicle[]
+  vehicleType?: VehicleType | 'ALL'
   selectedVehicle?: Vehicle
   expanded: boolean
   loading: boolean
@@ -32,6 +33,7 @@ interface DragSession {
 
 export function SearchResultsSheet({
   vehicles,
+  vehicleType,
   selectedVehicle,
   expanded,
   loading,
@@ -98,11 +100,13 @@ export function SearchResultsSheet({
 
   const sheetTop = dragTop ?? (expanded ? snapPoints.expandedTop : snapPoints.collapsedTop)
   const visibleVehicles = expanded ? vehicles : selectedVehicle ? [selectedVehicle] : []
+  const resultNoun = vehicleType === 'Car' ? 'cars' : vehicleType === 'Motorbike' ? 'motorbikes' : 'vehicles'
+  const singularNoun = vehicleType === 'Car' ? 'car' : vehicleType === 'Motorbike' ? 'motorbike' : 'vehicle'
   const resultLabel = loading
-    ? 'Finding cars…'
+    ? `Finding ${resultNoun}…`
     : expanded
       ? `${vehicles.length} results found`
-      : `${vehicles.length} cars nearby`
+      : `${vehicles.length} ${vehicles.length === 1 ? singularNoun : resultNoun} nearby`
 
   return (
     <section
@@ -167,7 +171,7 @@ export function SearchResultsSheet({
         {!loading && !error && vehicles.length === 0 && (
           <div className="search-empty">
             <Search size={24} />
-            <strong>No matching cars found</strong>
+            <strong>No matching {resultNoun} found</strong>
             <span>Try changing your filters or search area.</span>
             <button type="button" onClick={onClearFilters}>Clear filters</button>
           </div>

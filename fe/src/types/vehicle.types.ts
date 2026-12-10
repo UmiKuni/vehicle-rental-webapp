@@ -58,6 +58,7 @@ export interface Vehicle {
 
 export interface VehicleFilterParams {
   category?: VehicleInterest | 'ALL'
+  vehicleType?: VehicleType | 'ALL'
   search?: string
   minPrice?: number
   maxPrice?: number
