@@ -23,7 +23,7 @@ export default function HomePage() {
       <section className="home-hero">
         <div className="home-hero-copy">
           <span className="home-eyebrow">A simpler way to rent</span>
-          <h1>Find the right car for your trip.</h1>
+          <h1 className="display-title">Find the right car for your trip.</h1>
           <p>Browse local cars, request your dates, and confirm with the owner.</p>
           <Link to={ROUTES.SEARCH} className="home-cta">Find a car <ArrowRight size={17} /></Link>
         </div>
