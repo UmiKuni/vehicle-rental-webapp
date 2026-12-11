@@ -18,13 +18,13 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
     : null
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs hover:shadow-md transition-all">
+    <div className="vehicle-card overflow-hidden bg-card text-card-foreground">
       {/* Vehicle Image with Aspect Ratio & Badges */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
+      <div className="vehicle-card-media relative aspect-[16/10] w-full overflow-hidden bg-card">
         {imageUrl ? <img
           src={imageUrl}
           alt={vehicle.name}
-          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+          className="vehicle-card-image h-full w-full object-cover"
           loading="lazy"
           onError={() => setFailedImageUrl(imageUrl)}
         /> : <div className="grid h-full w-full place-items-center text-muted-foreground"><TypeIcon size={48} /></div>}
@@ -44,7 +44,7 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
       </div>
 
       {/* Content */}
-      <div className="p-3.5 space-y-3">
+      <div className="py-3 pl-2 pr-2 space-y-4">
         {/* Name & Location */}
         <div>
           <div className="flex items-start justify-between gap-2">

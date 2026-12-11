@@ -5,8 +5,6 @@ import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import { ErrorState } from '@/shared/components/common/StateViews'
 import { VehicleCard } from './VehicleCard'
 
-const COLLAPSED_HEIGHT_RATIO = 0.4
-const COLLAPSED_MAX_HEIGHT = 300
 const SNAP_THRESHOLD_RATIO = 0.5
 
 interface SearchResultsSheetProps {
@@ -45,6 +43,9 @@ export function SearchResultsSheet({
   onViewDetails,
 }: SearchResultsSheetProps) {
   const sheetRef = useRef<HTMLElement>(null)
+  const headerRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const collapsedHeightRef = useRef(0)
   const dragRef = useRef<DragSession | null>(null)
   const suppressClickRef = useRef(false)
   const [dragTop, setDragTop] = useState<number | null>(null)
@@ -56,15 +57,26 @@ export function SearchResultsSheet({
     const parent = sheet?.parentElement
     if (!sheet || !parent) return
 
-    const parentRect = parent.getBoundingClientRect()
-    const collapsedHeight = Math.min(COLLAPSED_MAX_HEIGHT, parentRect.height * COLLAPSED_HEIGHT_RATIO)
-    const collapsedTop = Math.max(parentRect.height * (1 - COLLAPSED_HEIGHT_RATIO), parentRect.height - collapsedHeight)
+    const parentHeight = parent.getBoundingClientRect().height
+    if (!expanded) {
+      const content = contentRef.current
+      const contentStyle = content ? getComputedStyle(content) : null
+      const sheetStyle = getComputedStyle(sheet)
+      const bodyHeight = content?.firstElementChild?.getBoundingClientRect().height ?? 0
+      const paddingHeight = contentStyle
+        ? parseFloat(contentStyle.paddingTop) + parseFloat(contentStyle.paddingBottom)
+        : 0
+      const borderHeight = parseFloat(sheetStyle.borderTopWidth) + parseFloat(sheetStyle.borderBottomWidth)
+      collapsedHeightRef.current = (headerRef.current?.getBoundingClientRect().height ?? 0)
+        + bodyHeight + paddingHeight + borderHeight
+    }
 
-    setSnapPoints({
-      expandedTop: 0,
-      collapsedTop,
+    const collapsedTop = Math.max(0, parentHeight - Math.min(parentHeight, collapsedHeightRef.current))
+    setSnapPoints((current) => {
+      if (current.expandedTop === 0 && Math.abs(current.collapsedTop - collapsedTop) < 0.5) return current
+      return { expandedTop: 0, collapsedTop }
     })
-  }, [])
+  }, [expanded])
 
   useLayoutEffect(() => {
     measureSnapPoints()
@@ -73,12 +85,17 @@ export function SearchResultsSheet({
 
     const observer = new ResizeObserver(measureSnapPoints)
     observer.observe(parent)
+    if (!expanded) {
+      if (headerRef.current) observer.observe(headerRef.current)
+      const body = contentRef.current?.firstElementChild
+      if (body) observer.observe(body)
+    }
     window.visualViewport?.addEventListener('resize', measureSnapPoints)
     return () => {
       observer.disconnect()
       window.visualViewport?.removeEventListener('resize', measureSnapPoints)
     }
-  }, [measureSnapPoints, vehicles.length, selectedVehicle?.id, loading, error])
+  }, [measureSnapPoints, expanded, vehicles.length, selectedVehicle?.id, loading, error])
 
   const finishDrag = (event: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
     const drag = dragRef.current
@@ -89,7 +106,11 @@ export function SearchResultsSheet({
 
     if (!cancelled && drag.moved) {
       const parentHeight = sheetRef.current?.parentElement?.getBoundingClientRect().height ?? window.innerHeight
-      onExpandedChange(drag.currentTop < parentHeight * SNAP_THRESHOLD_RATIO)
+      const halfwayDown = parentHeight * SNAP_THRESHOLD_RATIO
+      const threshold = snapPoints.collapsedTop > halfwayDown
+        ? halfwayDown
+        : Math.max(1, snapPoints.collapsedTop / 2)
+      onExpandedChange(drag.currentTop < threshold)
       suppressClickRef.current = true
     }
 
@@ -100,13 +121,13 @@ export function SearchResultsSheet({
 
   const sheetTop = dragTop ?? (expanded ? snapPoints.expandedTop : snapPoints.collapsedTop)
   const visibleVehicles = expanded ? vehicles : selectedVehicle ? [selectedVehicle] : []
-  const resultNoun = vehicleType === 'Car' ? 'cars' : vehicleType === 'Motorbike' ? 'motorbikes' : 'vehicles'
-  const singularNoun = vehicleType === 'Car' ? 'car' : vehicleType === 'Motorbike' ? 'motorbike' : 'vehicle'
+  const resultNoun = vehicleType === 'Car' ? 'cars' : vehicleType === 'Motorbike' ? 'motorbikes' : 'results'
+  const singularNoun = vehicleType === 'Car' ? 'car' : vehicleType === 'Motorbike' ? 'motorbike' : 'result'
   const resultLabel = loading
     ? `Finding ${resultNoun}…`
     : expanded
       ? `${vehicles.length} results found`
-      : `${vehicles.length} ${vehicles.length === 1 ? singularNoun : resultNoun} nearby`
+      : `${vehicles.length} ${vehicles.length === 1 ? singularNoun : resultNoun}`
 
   return (
     <section
@@ -115,57 +136,58 @@ export function SearchResultsSheet({
       style={{ top: `${sheetTop}px` }}
       aria-label="Search results"
     >
-      <button
-        type="button"
-        className="sheet-handle-area"
-        onClick={() => {
-          if (suppressClickRef.current) {
-            suppressClickRef.current = false
-            return
-          }
-          onExpandedChange(!expanded)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowUp') onExpandedChange(true)
-          if (event.key === 'ArrowDown') onExpandedChange(false)
-        }}
-        onPointerDown={(event) => {
-          const sheet = sheetRef.current
-          const parent = sheet?.parentElement
-          if (!sheet || !parent) return
-          const currentTop = sheet.getBoundingClientRect().top - parent.getBoundingClientRect().top
-          dragRef.current = {
-            pointerId: event.pointerId,
-            startY: event.clientY,
-            startTop: currentTop,
-            currentTop,
-            moved: false,
-          }
-          setDragTop(currentTop)
-          setDragging(true)
-          event.currentTarget.setPointerCapture(event.pointerId)
-        }}
-        onPointerMove={(event) => {
-          const drag = dragRef.current
-          if (!drag || drag.pointerId !== event.pointerId) return
-          const nextTop = Math.min(
-            snapPoints.collapsedTop,
-            Math.max(snapPoints.expandedTop, drag.startTop + event.clientY - drag.startY),
-          )
-          drag.currentTop = nextTop
-          drag.moved ||= Math.abs(event.clientY - drag.startY) > 5
-          setDragTop(nextTop)
-        }}
-        onPointerUp={(event) => finishDrag(event)}
-        onPointerCancel={(event) => finishDrag(event, true)}
-        aria-label={expanded ? 'Collapse vehicle list' : 'Expand vehicle list'}
-        aria-expanded={expanded}
-      >
-        <span className="sheet-handle" />
-      </button>
-
-      <div className="search-results-heading"><h1>{resultLabel}</h1></div>
-      <div className="sheet-content">
+      <div ref={headerRef} className="sheet-header">
+        <button
+          type="button"
+          className="sheet-handle-area"
+          onClick={() => {
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false
+              return
+            }
+            onExpandedChange(!expanded)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowUp') onExpandedChange(true)
+            if (event.key === 'ArrowDown') onExpandedChange(false)
+          }}
+          onPointerDown={(event) => {
+            const sheet = sheetRef.current
+            const parent = sheet?.parentElement
+            if (!sheet || !parent) return
+            const currentTop = sheet.getBoundingClientRect().top - parent.getBoundingClientRect().top
+            dragRef.current = {
+              pointerId: event.pointerId,
+              startY: event.clientY,
+              startTop: currentTop,
+              currentTop,
+              moved: false,
+            }
+            setDragTop(currentTop)
+            setDragging(true)
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }}
+          onPointerMove={(event) => {
+            const drag = dragRef.current
+            if (!drag || drag.pointerId !== event.pointerId) return
+            const nextTop = Math.min(
+              snapPoints.collapsedTop,
+              Math.max(snapPoints.expandedTop, drag.startTop + event.clientY - drag.startY),
+            )
+            drag.currentTop = nextTop
+            drag.moved ||= Math.abs(event.clientY - drag.startY) > 5
+            setDragTop(nextTop)
+          }}
+          onPointerUp={(event) => finishDrag(event)}
+          onPointerCancel={(event) => finishDrag(event, true)}
+          aria-label={expanded ? 'Collapse vehicle list' : 'Expand vehicle list'}
+          aria-expanded={expanded}
+        >
+          <span className="sheet-handle" />
+        </button>
+        <div className="search-results-heading"><h1>{resultLabel}</h1></div>
+      </div>
+      <div ref={contentRef} className="sheet-content">
         {loading && <div className="grid gap-3"><CardSkeleton /><CardSkeleton /></div>}
         {error && <ErrorState message="Could not load vehicles." onRetry={onRetry} />}
         {!loading && !error && vehicles.length === 0 && (
