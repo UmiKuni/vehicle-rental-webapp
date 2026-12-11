@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ShieldAlert, ChevronRight, LogOut, BellOff,
-  Settings, Bell, Pencil,
+  Bell, Pencil,
 } from 'lucide-react'
 import { useProfile, useKycStatus } from '../hooks/useProfile'
 import { useAuth } from '@/shared/contexts/AuthContext'
@@ -15,6 +15,12 @@ import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { getInitials } from '@/shared/utils'
 import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/shared/components/ui/Dialog'
 import { authApi } from '@/features/auth/api/auth.api'
 
 // ─── Sub-components to keep this file under 250 lines ────────────────────────
@@ -120,6 +126,7 @@ function NotificationToggle() {
 // ─── Main Profile Page ────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const { user, logout } = useAuth()
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false)
   const { data: profile, isLoading: profileLoading } = useProfile()
   const isCustomer = user?.role === 'CUSTOMER'
   const { data: kyc, isLoading: kycLoading } = useKycStatus(isCustomer)
@@ -192,13 +199,41 @@ export default function ProfilePage() {
       {/* ── Actions ── */}
       <div className="mx-4 rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
         <button
-          onClick={logout}
+          type="button"
+          onClick={() => setLogoutDialogOpen(true)}
           className="flex justify-center w-full items-center gap-3 px-4 py-3.5 text-destructive hover:bg-destructive/5 transition-colors"
         >
           <LogOut className="size-4 shrink-0" />
           <span className="text-sm font-semibold">Log Out</span>
         </button>
       </div>
+      <Dialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm">
+          <DialogTitle>Log out?</DialogTitle>
+          <DialogDescription className="mt-2">
+            Are you sure you want to log out of your account?
+          </DialogDescription>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLogoutDialogOpen(false)}
+              className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLogoutDialogOpen(false)
+                void logout()
+              }}
+              className="min-h-11 rounded-lg bg-destructive px-4 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Log out
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
