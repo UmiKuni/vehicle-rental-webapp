@@ -17,4 +17,8 @@ public sealed record VehicleSummaryDto(
     string? PrimaryImageKey,
     GeoPoint Location,
     string Address,
-    string VehicleType = nameof(Enums.VehicleType.Car));
+    string VehicleType = nameof(Enums.VehicleType.Car))
+{
+    public string? PrimaryImageUrl { get; init; }
+    public IReadOnlyList<string> ImageUrls { get; init; } = [];
+}

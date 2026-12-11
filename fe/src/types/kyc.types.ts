@@ -107,6 +107,7 @@ export interface KycProfile {
     type: string
     storageKey: string
     verificationStatus: string
+    licenseClass?: string | null
     rejectReason?: string | null
     accessUrl?: string | null
   }>

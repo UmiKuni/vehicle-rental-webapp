@@ -1,8 +1,10 @@
 import apiClient from '@/shared/lib/axios'
 import type { Booking, BookingStatus, CreateBookingPayload } from '@/types/booking.types'
+import type { VehicleType } from '@/types/vehicle.types'
 
 interface BookingSummaryDto {
   id: string
+  vehicleType: VehicleType
   vehicleId: string
   vehicleModel: string
   vehiclePlate: string
@@ -64,12 +66,14 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
   const detail = dto as BookingDetailDto
   const vehicle = {
     id: dto.vehicleId,
+    vehicleType: dto.vehicleType,
     name: dto.vehicleModel,
     pricePerDay: (detail.totalRentAmount ?? dto.totalAmount ?? 0) / totalDays,
   }
 
   return {
     id: dto.id,
+    vehicleType: dto.vehicleType,
     bookingCode: dto.id.slice(0, 8).toUpperCase(),
     vehicleId: dto.vehicleId,
     vehicle,

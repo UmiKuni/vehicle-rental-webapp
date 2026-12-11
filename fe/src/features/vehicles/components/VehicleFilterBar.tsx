@@ -37,15 +37,15 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
     && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
 
   const brands = useQuery({
-    queryKey: ['owner', 'fleet-brands'],
-    queryFn: ownerApi.getBrands,
+    queryKey: ['owner', 'fleet-brands', draft.vehicleType ?? 'ALL'],
+    queryFn: () => ownerApi.getBrands(draft.vehicleType === 'ALL' ? undefined : draft.vehicleType),
     enabled: filterOpen,
     staleTime: 5 * 60 * 1000,
   })
   const selectedBrandId = brands.data?.find((brand) => brand.name === draft.brand)?.brandId
   const models = useQuery({
-    queryKey: ['owner', 'fleet-models', selectedBrandId],
-    queryFn: () => ownerApi.getModels(selectedBrandId),
+    queryKey: ['owner', 'fleet-models', selectedBrandId, draft.vehicleType ?? 'ALL'],
+    queryFn: () => ownerApi.getModels(selectedBrandId, draft.vehicleType === 'ALL' ? undefined : draft.vehicleType),
     enabled: filterOpen && !!selectedBrandId,
     staleTime: 5 * 60 * 1000,
   })
@@ -64,6 +64,7 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
       latitude: filters.latitude,
       longitude: filters.longitude,
       radiusKm: 25,
+      vehicleType: 'ALL',
       transmission: 'ALL',
       pickupAt: filters.pickupAt,
       returnAt: filters.returnAt,
@@ -103,7 +104,7 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
         </div>
         <button type="button" className="filter-open-button" onClick={() => { setDraft(filters); setFilterOpen(true) }} aria-label="Open search filters"><SlidersHorizontal size={17} /><span>Filters</span></button>
       </div>
-      <div className="search-query-row"><Search size={16} /><input value={query} onChange={(event) => { const value = event.target.value; onApply({ ...filters, search: value.trim() || undefined }) }} placeholder="Search by car or brand" aria-label="Search by car or brand" />{query && <button type="button" onClick={() => onApply({ ...filters, search: undefined })}>Clear</button>}</div>
+      <div className="search-query-row"><Search size={16} /><input value={query} onChange={(event) => { const value = event.target.value; onApply({ ...filters, search: value.trim() || undefined }) }} placeholder="Search vehicles or brands" aria-label="Search vehicles or brands" />{query && <button type="button" onClick={() => onApply({ ...filters, search: undefined })}>Clear</button>}</div>
 
       <Dialog open={filterOpen} onOpenChange={setFilterOpen}>
         <DialogContent className="vehicle-filter-dialog" onOpenAutoFocus={(event) => {
@@ -116,6 +117,14 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
           </DialogHeader>
           <form onSubmit={submit} className="filter-form">
             <div className="filter-date-grid">
+              <label><span className={fieldLabel}>Vehicle type</span><select className={fieldClass} value={draft.vehicleType ?? 'ALL'} onChange={(event) => setDraft((current) => ({ ...current, vehicleType: event.target.value as VehicleFilterParams['vehicleType'], brand: undefined, model: undefined, seats: undefined }))}>
+                <option value="ALL">All vehicles</option>
+                <option value="Car">Cars</option>
+                <option value="Motorbike">Motorbikes</option>
+              </select></label>
+              <label><span className={fieldLabel}>Radius (km)</span><input className={fieldClass} type="number" min="0" max="50" step="1" inputMode="numeric" value={draft.radiusKm ?? ''} onChange={(event) => update('radiusKm', event.target.value === '' ? undefined : Number(event.target.value))} /></label>
+            </div>
+            <div className="filter-date-grid">
               <label><span className={fieldLabel}>Brands</span><select className={fieldClass} value={draft.brand ?? ''} onChange={(event) => setDraft((current) => ({ ...current, brand: event.target.value || undefined, model: undefined }))} disabled={brands.isPending || brands.isError}>
                 <option value="">All brands</option>
                 {(brands.data ?? []).map((brand) => <option key={brand.brandId} value={brand.name}>{brand.name}</option>)}
@@ -127,9 +136,7 @@ export function VehicleFilterBar({ location, onLocate, onManualLocation, locatin
             </div>
             {(brands.isError || models.isError) && <p role="alert" className="text-xs text-destructive">Could not load vehicle brands or models. <button type="button" className="underline" onClick={() => { void brands.refetch(); if (selectedBrandId) void models.refetch() }}>Retry</button></p>}
             <div className="filter-date-grid"><label><span className={fieldLabel}>Min price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.minPrice ?? ''} onChange={(e) => update('minPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No minimum" /></label><label><span className={fieldLabel}>Max price (VND / day)</span><input className={fieldClass} type="number" min="0" step="50000" value={draft.maxPrice ?? ''} onChange={(e) => update('maxPrice', e.target.value ? Number(e.target.value) : undefined)} placeholder="No maximum" /></label></div>
-            <div className="filter-date-grid"><label><span className={fieldLabel}>Seats</span><select className={fieldClass} value={draft.seats ?? ''} onChange={(e) => update('seats', e.target.value ? Number(e.target.value) : undefined)}><option value="">Any</option>{[1,2,3,4,5,6,7,8,9].map((n) => <option key={n} value={n}>{n} seats</option>)}</select></label><label><span className={fieldLabel}>Transmission</span><select className={fieldClass} value={draft.transmission ?? 'ALL'} onChange={(e) => update('transmission', e.target.value as VehicleFilterParams['transmission'])}><option value="ALL">Any</option><option value="AUTOMATIC">Automatic</option><option value="MANUAL">Manual</option></select></label></div>
-            <label><span className={fieldLabel}>Radius (km)</span><input className={fieldClass} type="number" min="0" max="50" step="1" inputMode="numeric" value={draft.radiusKm ?? ''} onChange={(event) => update('radiusKm', event.target.value === '' ? undefined : Number(event.target.value))} /></label>
-            <p className="-mt-2 text-xs text-muted-foreground">0 shows all locations. Choose a location to search within the radius.</p>
+            <div className="filter-date-grid"><label><span className={fieldLabel}>Seats</span><select className={fieldClass} value={draft.seats ?? ''} onChange={(e) => update('seats', e.target.value ? Number(e.target.value) : undefined)}><option value="">Any</option>{Array.from({ length: draft.vehicleType === 'Motorbike' ? 2 : 16 }, (_, index) => index + 1).filter((n) => draft.vehicleType !== 'Car' || n >= 2).map((n) => <option key={n} value={n}>{n} seats</option>)}</select></label><label><span className={fieldLabel}>Transmission</span><select className={fieldClass} value={draft.transmission ?? 'ALL'} onChange={(e) => update('transmission', e.target.value as VehicleFilterParams['transmission'])}><option value="ALL">Any</option><option value="AUTOMATIC">Automatic</option><option value="MANUAL">Manual</option></select></label></div>
             {invalidPriceRange && <p role="alert" className="text-xs text-destructive">Minimum price must not exceed maximum price.</p>}
             {invalidRadius && <p role="alert" className="text-xs text-destructive">Radius must be a whole number from 0 to 50 km.</p>}
             <div className="filter-form-footer"><button type="button" className="filter-reset" onClick={clearFilters}><RotateCcw size={15} /> Clear filters</button><button type="submit" className="filter-submit" disabled={invalidPriceRange || invalidRadius}><Filter size={15} /> Show results</button></div>

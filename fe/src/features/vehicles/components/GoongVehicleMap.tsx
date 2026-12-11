@@ -43,6 +43,45 @@ function markerLabel(vehicle: Vehicle) {
     .format(vehicle.pricePerDay)
 }
 
+function markerTypeIcon(vehicle: Vehicle) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('width', '13')
+  svg.setAttribute('height', '13')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '2')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+  const paths = vehicle.vehicleType === 'Motorbike'
+    ? ['m18 14-1-3', 'm3 9 6 2a2 2 0 0 1 2-2h2a2 2 0 0 1 1.99 1.81', 'M8 17h3a1 1 0 0 0 1-1 6 6 0 0 1 6-6 1 1 0 0 0 1-1v-.75A5 5 0 0 0 17 5']
+    : ['m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8', 'M7 14h.01', 'M17 14h.01', 'M5 18v2', 'M19 18v2']
+  for (const d of paths) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  if (vehicle.vehicleType === 'Motorbike') {
+    for (const cx of ['5', '19']) {
+      const wheel = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+      wheel.setAttribute('cx', cx)
+      wheel.setAttribute('cy', '17')
+      wheel.setAttribute('r', '3')
+      svg.append(wheel)
+    }
+  } else {
+    const body = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+    body.setAttribute('x', '3')
+    body.setAttribute('y', '10')
+    body.setAttribute('width', '18')
+    body.setAttribute('height', '8')
+    body.setAttribute('rx', '2')
+    svg.append(body)
+  }
+  return svg
+}
+
 function mapMessage(status: MapStatus) {
   if (status === 'missing-key') return 'Add a Goong Maptiles key to display the map.'
   if (status === 'unsupported') return 'This device cannot display the interactive map.'
@@ -153,10 +192,13 @@ export function GoongVehicleMap({ vehicles, selectedVehicleId, currentLocation, 
       const element = document.createElement('button')
       element.type = 'button'
       element.className = 'goong-vehicle-marker'
-      element.setAttribute('aria-label', `Select ${vehicle.name}, ${markerLabel(vehicle)} VND per day`)
+      element.setAttribute('aria-label', `Select ${vehicle.vehicleType.toLowerCase()} ${vehicle.name}, ${markerLabel(vehicle)} VND per day`)
+      const type = document.createElement('span')
+      type.className = 'goong-marker-type'
       const label = document.createElement('span')
+      label.className = 'goong-marker-price'
       label.textContent = markerLabel(vehicle)
-      element.append(label)
+      element.append(markerTypeIcon(vehicle), type, label)
       element.addEventListener('click', () => onSelectRef.current(vehicle))
 
       const coordinates: [number, number] = [vehicle.longitude!, vehicle.latitude!]

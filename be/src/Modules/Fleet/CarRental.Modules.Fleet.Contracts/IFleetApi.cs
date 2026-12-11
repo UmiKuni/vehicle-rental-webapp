@@ -25,6 +25,8 @@ public interface IFleetApi
         string fileName,
         string contentType,
         CancellationToken ct = default);
+    Task<Result<IReadOnlyList<VehicleImageDto>>> GetVehicleImagesAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default);
+    Task<Result> SetPrimaryImageAsync(Guid vehicleId, Guid ownerId, Guid imageId, CancellationToken ct = default);
     Task<Result> RemoveImageAsync(Guid vehicleId, Guid ownerId, Guid imageId, CancellationToken ct = default);
     Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(VehicleType? vehicleType, CancellationToken ct = default);

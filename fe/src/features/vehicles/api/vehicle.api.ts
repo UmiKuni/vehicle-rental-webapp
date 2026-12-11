@@ -1,8 +1,9 @@
 import apiClient from '@/shared/lib/axios'
-import type { Vehicle, VehicleFilterParams } from '@/types/vehicle.types'
+import type { Vehicle, VehicleFilterParams, VehicleType } from '@/types/vehicle.types'
 
 interface VehicleSearchItem {
   vehicleId: string
+  vehicleType: VehicleType
   brand: string
   model: string
   seats: number
@@ -22,6 +23,7 @@ interface VehicleSearchPage {
 
 interface FleetVehicle {
   vehicleId: string
+  vehicleType: VehicleType
   status: string
   brandName: string
   modelName: string
@@ -29,6 +31,8 @@ interface FleetVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  primaryImageUrl?: string | null
+  imageUrls?: string[]
   address: string
   location: { latitude: number; longitude: number }
 }
@@ -60,7 +64,7 @@ function distanceBetweenKm(latitude: number, longitude: number, vehicleLatitude:
 }
 
 function mapVehicle(
-  vehicle: Pick<FleetVehicle, 'vehicleId' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'location'>,
+  vehicle: Pick<FleetVehicle, 'vehicleId' | 'vehicleType' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'primaryImageUrl' | 'imageUrls' | 'location'>,
   pricePerDay = 0,
   rating = 0,
   reviewCount = 0,
@@ -68,13 +72,15 @@ function mapVehicle(
 ): Vehicle {
   return {
     id: vehicle.vehicleId,
+    vehicleType: vehicle.vehicleType,
     name: `${vehicle.brandName} ${vehicle.modelName}`,
     brand: vehicle.brandName,
     modelYear: undefined,
     transmission: vehicle.transmission.toLowerCase().includes('manual') ? 'MANUAL' : 'AUTOMATIC',
     seats: vehicle.seats,
     pricePerDay,
-    imageUrl: vehicle.primaryImageKey?.startsWith('http') ? vehicle.primaryImageKey : undefined,
+    imageUrl: vehicle.primaryImageUrl ?? (vehicle.primaryImageKey?.startsWith('http') ? vehicle.primaryImageKey : undefined),
+    images: vehicle.imageUrls,
     rating,
     location: vehicle.address,
     latitude: vehicle.location.latitude,
@@ -96,6 +102,7 @@ export const vehicleApi = {
       ? { latitude: params.latitude, longitude: params.longitude }
       : undefined
     const commonParams = {
+        vehicleType: params?.vehicleType && params.vehicleType !== 'ALL' ? params.vehicleType : undefined,
         seats: params?.seats,
         transmission: params?.transmission === 'ALL' ? undefined
           : params?.transmission === 'AUTOMATIC' ? 'Auto'
@@ -118,7 +125,13 @@ export const vehicleApi = {
             searchAllPages({ ...commonParams, model: search }),
           ]
         : [searchAllPages(commonParams)]
-    const pages = await Promise.all(requests)
+    const [pages, fleetVehicles] = await Promise.all([
+      Promise.all(requests),
+      apiClient.get<FleetVehicle[]>('/fleet/vehicles', { params: { vehicleType: commonParams.vehicleType } })
+        .then(({ data }) => data)
+        .catch(() => [] as FleetVehicle[]),
+    ])
+    const covers = new Map(fleetVehicles.map((vehicle) => [vehicle.vehicleId, vehicle.primaryImageUrl]))
     const results = new Map<string, VehicleSearchItem>()
     pages.forEach((items) => items.forEach((vehicle) => results.set(vehicle.vehicleId, vehicle)))
 
@@ -129,6 +142,7 @@ export const vehicleApi = {
     return matchingResults.map((vehicle) => ({
       ...mapVehicle({
         vehicleId: vehicle.vehicleId,
+        vehicleType: vehicle.vehicleType,
         status: 'Published',
         brandName: vehicle.brand,
         modelName: vehicle.model,
@@ -136,6 +150,7 @@ export const vehicleApi = {
         seats: vehicle.seats,
         address: vehicle.address,
         location: vehicle.location,
+        primaryImageUrl: covers.get(vehicle.vehicleId),
       }, vehicle.priceFrom, vehicle.averageRating, vehicle.totalReviews),
       distanceKm: searchCenter
         ? useRadius && Number.isFinite(vehicle.distanceKm)

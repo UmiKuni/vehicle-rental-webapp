@@ -1,4 +1,5 @@
-import { Star, MapPin, Users, Gauge, CarFront } from 'lucide-react'
+import { useState } from 'react'
+import { Star, MapPin, Users, Gauge, CarFront, Motorbike } from 'lucide-react'
 import type { Vehicle } from '@/types/vehicle.types'
 
 interface VehicleCardProps {
@@ -8,21 +9,25 @@ interface VehicleCardProps {
 }
 
 export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps) {
+  const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  const imageUrl = vehicle.imageUrl && failedImageUrl !== vehicle.imageUrl ? vehicle.imageUrl : null
   const formattedPrice = new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)
   const distanceLabel = typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm) && vehicle.distanceKm >= 0
     ? `${vehicle.distanceKm < 10 ? (Math.round(vehicle.distanceKm * 10) / 10).toFixed(1) : Math.round(vehicle.distanceKm)} km`
     : null
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs hover:shadow-md transition-all">
+    <div className="vehicle-card overflow-hidden bg-card text-card-foreground">
       {/* Vehicle Image with Aspect Ratio & Badges */}
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
-        {vehicle.imageUrl ? <img
-          src={vehicle.imageUrl}
+      <div className="vehicle-card-media relative aspect-[16/10] w-full overflow-hidden bg-card">
+        {imageUrl ? <img
+          src={imageUrl}
           alt={vehicle.name}
-          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+          className="vehicle-card-image h-full w-full object-cover"
           loading="lazy"
-        /> : <div className="grid h-full w-full place-items-center text-muted-foreground"><CarFront size={48} /></div>}
+          onError={() => setFailedImageUrl(imageUrl)}
+        /> : <div className="grid h-full w-full place-items-center text-muted-foreground"><TypeIcon size={48} /></div>}
 
         {/* Fuel / Eco Badge Bottom Right */}
         {vehicle.fuelType && <div className="absolute bottom-2.5 right-2.5">
@@ -39,14 +44,11 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
       </div>
 
       {/* Content */}
-      <div className="p-3.5 space-y-3">
+      <div className="py-3 pl-2 pr-2 space-y-4">
         {/* Name & Location */}
         <div>
           <div className="flex items-start justify-between gap-2">
             <button type="button" onClick={() => onViewDetails?.(vehicle)} className="font-bold text-foreground text-sm sm:text-base leading-snug line-clamp-1 text-left hover:text-teal-700">{vehicle.name}</button>
-            {vehicle.modelYear && vehicle.modelYear > 0 && <span className="text-[11px] font-semibold text-muted-foreground shrink-0 mt-0.5">
-              {vehicle.modelYear}
-            </span>}
           </div>
           <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground truncate">
             <span>{vehicle.location}</span>
@@ -75,7 +77,7 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
             <span>{vehicle.transmission === 'AUTOMATIC' ? 'Automatic' : 'Manual'}</span>
           </div>
           <div className="flex items-center gap-1.5 justify-center">
-            <CarFront className="size-3.5 text-foreground/70" />
+            <TypeIcon className="size-3.5 text-foreground/70" />
             <span className="truncate">{vehicle.brand}</span>
           </div>
         </div>
