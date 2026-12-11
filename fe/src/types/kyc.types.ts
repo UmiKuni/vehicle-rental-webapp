@@ -62,6 +62,12 @@ export interface KycSubmitPayload {
   licenseNumber?: string
   licenseFrontImage?: File | null
   licenseBackImage?: File | null
+  licenses?: Array<{
+    licenseClass: LicenseClass
+    licenseNumber: string
+    frontImage: File
+    backImage?: File | null
+  }>
   step2: {
     docType: IdentityDocType
     idNumber: string

@@ -109,7 +109,18 @@ export const profileApi = {
       throw new Error('The current backend verification API only accepts National ID (CCCD) documents.')
     }
     if (!payload.step2.idNumber.trim()) throw new Error('Enter your National ID number.')
-    if (!payload.licenseNumber?.trim()) throw new Error("Enter your driver's license number. The backend requires a license verification.")
+    const licenses = payload.licenses?.length ? payload.licenses : [{
+      licenseClass: payload.step1.licenseClass,
+      licenseNumber: payload.licenseNumber ?? '',
+      frontImage: payload.licenseFrontImage,
+      backImage: payload.licenseBackImage,
+    }]
+    if (licenses.some((license) => !license.licenseNumber.trim() || !license.frontImage)) {
+      throw new Error('Add a license number and document for each driver’s license.')
+    }
+    if (new Set(licenses.map((license) => license.licenseClass)).size !== licenses.length) {
+      throw new Error('Add each license class only once.')
+    }
 
     let idStorageKey: string | undefined
     const idImages = [payload.step2.frontImage, payload.step2.backImage].filter((file): file is File => file instanceof File)
@@ -125,21 +136,20 @@ export const profileApi = {
       storageKey: idStorageKey,
     })
     const licenseClasses: Record<string, number> = { A1: 0, A2: 1, A: 2, B1: 3, B2: 4, B: 5, C: 6, D1: 7, D2: 8, D: 9, E: 10, FC: 11, INTERNATIONAL: 12 }
-    const licenseClass = licenseClasses[payload.step1.licenseClass]
-    if (licenseClass === undefined) throw new Error("This driver's license class is not supported by the backend.")
-    const backendLicenseClass = payload.step1.licenseClass === 'INTERNATIONAL' ? 'IDP' : payload.step1.licenseClass
-    let licenseStorageKey: string | undefined
-    const licenseImages = [payload.licenseFrontImage, payload.licenseBackImage].filter((file): file is File => file instanceof File)
-    if (licenseImages.length > 0) {
-      const licenseDocument = await combineImages(licenseImages, 'drivers-license.jpg')
+    for (const license of licenses) {
+      const licenseClass = licenseClasses[license.licenseClass]
+      if (licenseClass === undefined) throw new Error("This driver's license class is not supported by the backend.")
+      const backendLicenseClass = license.licenseClass === 'INTERNATIONAL' ? 'IDP' : license.licenseClass
+      const licenseImages = [license.frontImage, license.backImage].filter((file): file is File => file instanceof File)
+      const licenseDocument = await combineImages(licenseImages, `drivers-license-${backendLicenseClass}.jpg`)
       const uploaded = await profileApi.uploadIdentityDocument(licenseDocument, 'GPLX', backendLicenseClass)
-      licenseStorageKey = uploaded.documents.find((document) => document.type === 'GPLX' && document.licenseClass === backendLicenseClass)?.storageKey
+      const licenseStorageKey = uploaded.documents.find((document) => document.type === 'GPLX' && document.licenseClass === backendLicenseClass)?.storageKey
+      await apiClient.post('/users/me/verify-driver-license', {
+        licenseNumber: license.licenseNumber.trim(),
+        licenseClass,
+        storageKey: licenseStorageKey,
+      })
     }
-    await apiClient.post('/users/me/verify-driver-license', {
-      licenseNumber: payload.licenseNumber,
-      licenseClass,
-      storageKey: licenseStorageKey,
-    })
     return profileApi.getKycStatus()
   },
 
