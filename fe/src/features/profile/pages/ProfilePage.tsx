@@ -29,22 +29,23 @@ function KycPendingBanner({ kyc }: { kyc: NonNullable<ReturnType<typeof useKycSt
   const documentState = (type: 'CCCD' | 'GPLX', verified: boolean) => {
     if (verified) return 'Verified'
     const status = kyc.documents?.find((document) => document.type === type)?.verificationStatus.toLowerCase()
-    if (status === 'pending') return 'Awaiting administrator review'
+    if (status === 'pending') return 'Awaiting...'
     if (status === 'rejected') return 'Rejected — resubmission needed'
     return 'Not submitted'
   }
 
   return (
-    <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
+    <div className="mx-4 rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
       <div className="flex items-start gap-3">
         <Clock className="size-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div>
           <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-            Verification in progress
+            Document Verification in progress...
           </p>
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            National ID: {documentState('CCCD', Boolean(kyc.isIdVerified))}.{' '}
-            Driver's license: {documentState('GPLX', Boolean(kyc.isDriverLicenseVerified))}.
+            National ID: {documentState('CCCD', Boolean(kyc.isIdVerified))}
+            <br/>
+            Driver's license: {documentState('GPLX', Boolean(kyc.isDriverLicenseVerified))}
           </p>
         </div>
       </div>
@@ -55,31 +56,23 @@ function KycPendingBanner({ kyc }: { kyc: NonNullable<ReturnType<typeof useKycSt
 function KycUnverifiedCta() {
   return (
     <div className="mx-4">
-      <div className="rounded-2xl overflow-hidden">
+      <div className="rounded-b-3xl rounded-t-md overflow-hidden">
         {/* Gradient header */}
         <div className="bg-gradient-to-br from-[#0c1017] to-[#1a3040] p-5">
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10">
               <ShieldAlert className="size-5 text-[#22d3ee]" />
             </div>
             <div>
-              <p className="text-sm font-bold text-white">Account Verification</p>
-              <p className="text-xs text-zinc-400">To rent vehicles, please verify your identity</p>
+              <p className="text-sm font-bold text-white">Need Account Verification</p>
+              <p className="text-xs text-zinc-400">To rent vehicles, please verify your identity first</p>
             </div>
-          </div>
-          <div className="flex gap-2 text-xs text-zinc-400">
-            {['Easy Vehicle Rental', 'Fast Checkout', 'Priority Support'].map((b) => (
-              <span key={b} className="flex items-center gap-1">
-                <span className="size-1 rounded-full bg-[#22d3ee]" />
-                {b}
-              </span>
-            ))}
           </div>
         </div>
         {/* CTA button */}
         <Link
           to={ROUTES.PROFILE_VERIFY}
-          className="flex items-center justify-between bg-[#1a8a9d] px-5 py-3.5 transition-colors hover:bg-[#147485] active-press"
+          className="flex items-center justify-between bg-[#1a8a9d] px-5 py-3.5 transition-colors hover:bg-[#147485]"
         >
           <span className="text-sm font-bold text-white">Start Verification Now</span>
           <ChevronRight className="size-5 text-white/80" />
@@ -133,7 +126,7 @@ function EmailVerificationBanner({ email }: { email: string }) {
     catch { setFailed(true) }
     finally { setSending(false) }
   }
-  return <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+  return <div className="mx-4 rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
     <p className="m-0 text-sm font-semibold text-amber-900 dark:text-amber-200">Verify your email address</p>
     <p className="mb-0 mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{sent ? `A verification link was sent to ${email}.` : `Confirm ${email} to secure your account and receive account updates.`}</p>
     {failed && <p role="alert" className="mb-0 mt-2 text-xs text-red-700">Could not request a verification email. Try again.</p>}
@@ -198,7 +191,7 @@ export default function ProfilePage() {
       {isCustomer && kycStatus === 'REJECTED' && <KycRejectedBanner reason={kyc?.rejectionReason} />}
 
       {/* ── Account Info Card ── */}
-      <div className="mx-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+      <div className="mx-4 flex items-center justify-between gap-3 p-3">
         <div>
           <p className="text-sm font-semibold text-foreground">Appearance</p>
           <p className="mt-1 text-xs text-muted-foreground">Choose light or dark mode</p>
