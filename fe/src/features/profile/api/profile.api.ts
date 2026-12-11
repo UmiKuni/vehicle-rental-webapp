@@ -160,6 +160,15 @@ export const profileApi = {
     return data
   },
 
+  resubmitIdentityDocument: async (files: File[], type: 'CCCD' | 'GPLX', licenseClass?: string): Promise<VerificationStatus> => {
+    if (files.length === 0) throw new Error('Choose a document to upload.')
+    const fileName = type === 'CCCD'
+      ? 'national-id.jpg'
+      : `drivers-license-${licenseClass ?? 'document'}.jpg`
+    const documentFile = await combineImages(files, fileName)
+    return profileApi.uploadIdentityDocument(documentFile, type, licenseClass)
+  },
+
   resubmitKyc: async (payload: KycSubmitPayload): Promise<KycProfile> => {
     return profileApi.submitKyc(payload)
   },
