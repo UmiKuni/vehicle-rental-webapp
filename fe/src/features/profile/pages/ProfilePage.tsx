@@ -1,16 +1,26 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ShieldAlert, ChevronRight, LogOut, User, Mail, Shield,
-  AlertTriangle, Clock, Settings, CreditCard, Bell, Pencil, FileImage,
+  ShieldAlert, ChevronRight, LogOut, BellOff,
+  Bell, Pencil,
 } from 'lucide-react'
 import { useProfile, useKycStatus } from '../hooks/useProfile'
 import { useAuth } from '@/shared/contexts/AuthContext'
+import { useTheme } from '@/shared/contexts/ThemeContext'
+import { useRealtimeNotifications } from '@/shared/contexts/NotificationRealtimeContext'
 import { VerificationBadge } from '../components/VerificationBadge'
+import { AccountProfileCard } from '../components/AccountProfileCard'
+import { ProfileSettingRow } from '../components/ProfileSettingRow'
 import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
 import { getInitials } from '@/shared/utils'
 import { ThemeToggle } from '@/shared/components/common/ThemeToggle'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/shared/components/ui/Dialog'
 import { authApi } from '@/features/auth/api/auth.api'
 
 // ─── Sub-components to keep this file under 250 lines ────────────────────────
@@ -25,98 +35,30 @@ function ProfileSkeleton() {
   )
 }
 
-function KycPendingBanner({ kyc }: { kyc: NonNullable<ReturnType<typeof useKycStatus>['data']> }) {
-  const documentState = (type: 'CCCD' | 'GPLX', verified: boolean) => {
-    if (verified) return 'Verified'
-    const status = kyc.documents?.find((document) => document.type === type)?.verificationStatus.toLowerCase()
-    if (status === 'pending') return 'Awaiting administrator review'
-    if (status === 'rejected') return 'Rejected — resubmission needed'
-    return 'Not submitted'
-  }
-
-  return (
-    <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 p-4">
-      <div className="flex items-start gap-3">
-        <Clock className="size-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-        <div>
-          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-            Verification in progress
-          </p>
-          <p className="mt-1 text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            National ID: {documentState('CCCD', Boolean(kyc.isIdVerified))}.{' '}
-            Driver's license: {documentState('GPLX', Boolean(kyc.isDriverLicenseVerified))}.
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function KycUnverifiedCta() {
   return (
     <div className="mx-4">
-      <div className="rounded-2xl overflow-hidden">
+      <div className="rounded-b-3xl rounded-t-md overflow-hidden">
         {/* Gradient header */}
         <div className="bg-gradient-to-br from-[#0c1017] to-[#1a3040] p-5">
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10">
               <ShieldAlert className="size-5 text-[#22d3ee]" />
             </div>
             <div>
-              <p className="text-sm font-bold text-white">Account Verification</p>
-              <p className="text-xs text-zinc-400">To rent vehicles, please verify your identity</p>
+              <p className="text-sm font-bold text-white">Need Account Verification</p>
+              <p className="text-xs text-zinc-400">To rent vehicles, please verify your identity first</p>
             </div>
-          </div>
-          <div className="flex gap-2 text-xs text-zinc-400">
-            {['Easy Vehicle Rental', 'Fast Checkout', 'Priority Support'].map((b) => (
-              <span key={b} className="flex items-center gap-1">
-                <span className="size-1 rounded-full bg-[#22d3ee]" />
-                {b}
-              </span>
-            ))}
           </div>
         </div>
         {/* CTA button */}
         <Link
           to={ROUTES.PROFILE_VERIFY}
-          className="flex items-center justify-between bg-[#1a8a9d] px-5 py-3.5 transition-colors hover:bg-[#147485] active-press"
+          className="flex items-center justify-between bg-[#1a8a9d] px-5 py-3.5 transition-colors hover:bg-[#147485]"
         >
           <span className="text-sm font-bold text-white">Start Verification Now</span>
           <ChevronRight className="size-5 text-white/80" />
         </Link>
-      </div>
-    </div>
-  )
-}
-
-function KycRejectedBanner({ reason }: { reason?: string }) {
-  return (
-    <div className="mx-4 rounded-2xl border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/30 p-4">
-      <div className="flex items-start gap-3">
-        <AlertTriangle className="size-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-        <div className="flex-1">
-          <p className="text-sm font-semibold text-red-800 dark:text-red-300">Profile Rejected</p>
-          {reason && <p className="mt-1 text-xs text-red-700 dark:text-red-400">{reason}</p>}
-          <Link
-            to={ROUTES.PROFILE_VERIFY}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline"
-          >
-            Resubmit Profile <ChevronRight className="size-3" />
-          </Link>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function InfoRow({ icon: Icon, label, value }: { icon: typeof User; label: string; value?: string }) {
-  if (!value) return null
-  return (
-    <div className="flex items-start gap-3 py-2.5 border-b border-border last:border-0">
-      <Icon className="size-4 text-muted-foreground shrink-0 mt-0.5" />
-      <div className="min-w-0">
-        <p className="text-[11px] text-muted-foreground">{label}</p>
-        <p className="text-sm font-medium text-foreground truncate">{value}</p>
       </div>
     </div>
   )
@@ -133,7 +75,7 @@ function EmailVerificationBanner({ email }: { email: string }) {
     catch { setFailed(true) }
     finally { setSending(false) }
   }
-  return <div className="mx-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+  return <div className="mx-4 rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
     <p className="m-0 text-sm font-semibold text-amber-900 dark:text-amber-200">Verify your email address</p>
     <p className="mb-0 mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">{sent ? `A verification link was sent to ${email}.` : `Confirm ${email} to secure your account and receive account updates.`}</p>
     {failed && <p role="alert" className="mb-0 mt-2 text-xs text-red-700">Could not request a verification email. Try again.</p>}
@@ -141,9 +83,50 @@ function EmailVerificationBanner({ email }: { email: string }) {
   </div>
 }
 
+function NotificationToggle() {
+  const { toastAlertsEnabled, setToastAlertsEnabled } = useRealtimeNotifications()
+  const { resolvedTheme } = useTheme()
+  const isDark = resolvedTheme === 'dark'
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={toastAlertsEnabled}
+      aria-label="Notification pop-up alerts"
+      title={`Turn ${toastAlertsEnabled ? 'off' : 'on'} notification alerts`}
+      onClick={() => setToastAlertsEnabled(!toastAlertsEnabled)}
+      className="inline-flex min-h-11 items-center gap-2.5 rounded-full border px-3.5 text-sm font-bold shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a8a9d]"
+      style={{
+        color: isDark ? '#f8fafc' : '#0f172a',
+        backgroundColor: isDark ? '#18181b' : '#ffffff',
+        borderColor: isDark ? '#52525b' : '#cbd5e1',
+      }}
+    >
+      {toastAlertsEnabled ? (
+        <Bell size={17} className="text-[#168b9a]" aria-hidden="true" />
+      ) : (
+        <BellOff size={17} className="text-muted-foreground" aria-hidden="true" />
+      )}
+      <span>{toastAlertsEnabled ? 'On' : 'Off'}</span>
+      <span
+        aria-hidden="true"
+        className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
+        style={{ backgroundColor: toastAlertsEnabled ? '#168b9a' : '#64748b' }}
+      >
+        <span
+          className="absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform duration-200"
+          style={{ transform: `translateX(${toastAlertsEnabled ? 20 : 0}px)` }}
+        />
+      </span>
+    </button>
+  )
+}
+
 // ─── Main Profile Page ────────────────────────────────────────────────────────
 export default function ProfilePage() {
   const { user, logout } = useAuth()
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false)
   const { data: profile, isLoading: profileLoading } = useProfile()
   const isCustomer = user?.role === 'CUSTOMER'
   const { data: kyc, isLoading: kycLoading } = useKycStatus(isCustomer)
@@ -153,7 +136,7 @@ export default function ProfilePage() {
   const kycStatus = isCustomer ? kyc?.status ?? 'UNVERIFIED' : undefined
 
   return (
-    <div className="pb-24 space-y-4">
+    <div className="pb-24 space-y-3">
       {/* ── Profile Hero ── */}
       <div className="relative px-4 pt-6 pb-4">
         <div className="flex items-center gap-4">
@@ -175,7 +158,7 @@ export default function ProfilePage() {
             <h1 className="text-lg font-bold text-foreground truncate">
               {profile?.fullName ?? user?.fullName ?? 'User'}
             </h1>
-            <p className="text-xs text-muted-foreground truncate">@{user?.username} · {user?.role}</p>
+            <p className="text-xs text-muted-foreground truncate">@{user?.username}</p>
             <div className="mt-1.5">
               {isCustomer && kycStatus && <VerificationBadge status={kycStatus} size="sm" />}
             </div>
@@ -190,61 +173,67 @@ export default function ProfilePage() {
 
       {user?.emailVerified === false && user.email && <EmailVerificationBanner email={user.email} />}
 
-      {/* ── Quick Dev/Demo State Switcher ── */}
-
       {/* ── KYC Status Banner ── */}
       {isCustomer && kycStatus === 'UNVERIFIED' && <KycUnverifiedCta />}
-      {isCustomer && kycStatus === 'PENDING' && <KycPendingBanner kyc={kyc!} />}
-      {isCustomer && kycStatus === 'REJECTED' && <KycRejectedBanner reason={kyc?.rejectionReason} />}
 
-      {/* ── Account Info Card ── */}
-      <div className="mx-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
-        <div>
-          <p className="text-sm font-semibold text-foreground">Appearance</p>
-          <p className="mt-1 text-xs text-muted-foreground">Choose light or dark mode</p>
-        </div>
+      {/* ── Account Info Card ── */}    
+      <AccountProfileCard
+        fullName={profile?.fullName ?? user?.fullName}
+        email={profile?.email ?? user?.email}
+        emailVerified={user?.emailVerified}
+        phone={profile?.phone}
+        role={user?.role}
+        isCustomer={isCustomer}
+        kyc={kyc}
+        kycStatus={kycStatus}
+      />
+
+      {/* ── Settings ── */}
+      <ProfileSettingRow title="Appearance" description="Choose light or dark mode">
         <ThemeToggle />
-      </div>
-
-      <div className="mx-4 rounded-2xl border border-border bg-card p-4 space-y-0.5">
-        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-          Account Information
-        </p>
-        <InfoRow icon={User} label="Full Name" value={profile?.fullName ?? user?.fullName} />
-        <InfoRow icon={Mail} label="Email" value={profile?.email ?? user?.email} />
-        <InfoRow icon={Shield} label="Role" value={user?.role} />
-      </div>
-
-      {/* ── KYC Info Card (if verified or pending) ── */}
-      {isCustomer && (kycStatus === 'VERIFIED' || kycStatus === 'PENDING' || kycStatus === 'REJECTED') && kyc && (
-        <div className="mx-4 rounded-2xl border border-border bg-card p-4">
-          <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Verification Profile
-          </p>
-          <InfoRow icon={CreditCard} label="National ID" value={kyc.documents?.find((document) => document.type === 'CCCD')?.verificationStatus ?? 'Not submitted'} />
-          <InfoRow icon={Shield} label="Driver's license" value={kyc.documents?.find((document) => document.type === 'GPLX')?.verificationStatus ?? 'Not submitted'} />
-          {kyc.documents?.map((document) => <InfoRow key={document.documentId} icon={FileImage} label={`${document.type} document`} value={document.verificationStatus} />)}
-        </div>
-      )}
+      </ProfileSettingRow>
+      <ProfileSettingRow title="Notification alerts" description="Control notification pop-up alerts">
+        <NotificationToggle />
+      </ProfileSettingRow>
 
       {/* ── Actions ── */}
       <div className="mx-4 rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
-        <Link to={ROUTES.PROFILE_EDIT} className="flex w-full items-center gap-3 px-4 py-3.5 text-foreground hover:bg-muted/60 transition-colors">
-          <Settings className="size-4 shrink-0" />
-          <span className="text-sm font-semibold">Edit profile</span>
-        </Link>
-        {isCustomer && <Link to={ROUTES.NOTIFICATIONS} className="flex w-full items-center gap-3 px-4 py-3.5 text-foreground hover:bg-muted/60 transition-colors">
-          <Bell className="size-4 shrink-0" />
-          <span className="text-sm font-semibold">Notifications</span>
-        </Link>}
         <button
-          onClick={logout}
-          className="flex w-full items-center gap-3 px-4 py-3.5 text-destructive hover:bg-destructive/5 transition-colors"
+          type="button"
+          onClick={() => setLogoutDialogOpen(true)}
+          className="flex justify-center w-full items-center gap-3 px-4 py-3.5 text-destructive hover:bg-destructive/5 transition-colors"
         >
           <LogOut className="size-4 shrink-0" />
           <span className="text-sm font-semibold">Log Out</span>
         </button>
       </div>
+      <Dialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm">
+          <DialogTitle>Log out?</DialogTitle>
+          <DialogDescription className="mt-2">
+            Are you sure you want to log out of your account?
+          </DialogDescription>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLogoutDialogOpen(false)}
+              className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLogoutDialogOpen(false)
+                void logout()
+              }}
+              className="min-h-11 rounded-lg bg-destructive px-4 text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Log out
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
