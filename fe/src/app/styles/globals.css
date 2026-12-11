@@ -251,7 +251,7 @@
 .home-hero h1 { margin: 16px 0 13px; color: #fff; font-size: clamp(48px, 13vw, 68px); font-weight: 750; line-height: 1.04; letter-spacing: -.065em; }
 .home-hero h1 em { color: #91ddbf; font-family: var(--font-title-display); font-weight: 500; }
 .home-hero-copy > p { max-width: 350px; margin: 0; color: #e4eeea; font-size: 14px; line-height: 1.65; }
-.home-cta { width: fit-content; min-height: 48px; display: inline-flex; align-items: center; gap: 18px; margin-top: 22px; padding: 0 19px; border-radius: 13px; background: linear-gradient(110deg,#174d44 0%,#23665a 52%,#174d44 100%); background-size: 200% 100%; background-position: 0% 50%; color: #fff; text-decoration: none; font-size: 13px; font-weight: 750; box-shadow: 0 8px 20px #174d4438; transition: transform .18s,background-position .45s ease,box-shadow .18s; }
+.home-cta { width: fit-content; min-height: 48px; display: inline-flex; align-items: center; gap: 10px; margin-top: 22px; padding: 0 19px; border-radius: 13px; background: linear-gradient(110deg,#174d44 0%,#23665a 52%,#174d44 100%); background-size: 200% 100%; background-position: 0% 50%; color: #fff; text-decoration: none; font-size: 13px; font-weight: 750; box-shadow: 0 8px 20px #174d4438; transition: transform .18s,background-position .45s ease,box-shadow .18s; }
 .home-cta:hover,.home-cta:focus-visible { transform: translateY(-2px); background-position: 100% 50%; box-shadow: 0 12px 26px #174d4452; }
 .home-cta:focus-visible { outline: 2px solid #91ddbf; outline-offset: 3px; }
 .home-trust { display: flex; align-items: center; gap: 8px; margin-top: 18px; color: #62726e; font-size: 10px; line-height: 1.4; }
@@ -267,7 +267,7 @@
 .home-art-road:after { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed #e9dfb6a8; }
 .home-art-location { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid #ffffff60; border-radius: 99px; color: #fff; background: #17382ee0; font-size: 9px; font-weight: 650; }
 .home-how { padding: 29px 0 6px; border-top: 1px solid #e5eae4; }
-.home-section-heading h2 { margin: 9px 0 5px; color: #1b3330; font-size: 23px; line-height: 1.16; letter-spacing: -.05em; }
+.home-section-heading h2 { margin: 9px 0 5px; color: #1b3330; font-size: clamp(30px, 4vw, 38px); line-height: 1.16; letter-spacing: -.05em; }
 .home-section-heading p { margin: 0; color: #75827e; font-size: 12px; }
 .home-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 20px; }
 .home-step { min-height: 123px; padding: 13px; border: 1px solid #e8ece7; border-radius: 14px; background: #fff; }
