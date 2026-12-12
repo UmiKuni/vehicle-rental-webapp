@@ -34,3 +34,70 @@ cors_allowed_origins = [
 
 # Enable /health HTTP probes once CarRental.Api exposes GET /health
 enable_health_probes = false
+
+# ------------------------------------------------------------------------------
+# OAuth (Google)
+# ------------------------------------------------------------------------------
+# Set oauth_google_client_id for ID-token login; also set client_secret and
+# allowed_redirect_uris if using the authorization code exchange flow.
+oauth_google_client_id             = ""
+oauth_google_client_secret         = ""
+oauth_google_allowed_redirect_uris = []
+
+# ------------------------------------------------------------------------------
+# Notifications: Frontend URL, SMTP Email & Twilio SMS
+# ------------------------------------------------------------------------------
+# Used to build email verification and password reset links
+notifications_frontend_base_url = "https://your-frontend.example.com"
+
+# SMTP Email sender (set host and from_address together; username required if password is set)
+notifications_smtp_host            = ""
+notifications_smtp_port            = 587
+notifications_smtp_enable_ssl      = true
+notifications_smtp_username        = ""
+notifications_smtp_password        = ""
+notifications_smtp_from_address    = ""
+notifications_smtp_from_name       = "CarRental"
+notifications_smtp_timeout_seconds = 30
+
+# Twilio SMS (set account_sid, auth_token, and either from_number or messaging_service_sid)
+notifications_twilio_account_sid           = ""
+notifications_twilio_auth_token            = ""
+notifications_twilio_from_number           = ""
+notifications_twilio_messaging_service_sid = ""
+notifications_twilio_base_url              = "https://api.twilio.com"
+notifications_twilio_default_country_code  = "+84"
+
+# ------------------------------------------------------------------------------
+# Payment Gateways
+# ------------------------------------------------------------------------------
+# Explicitly overrides appsettings.Development.json when staging runs in Development mode
+payments_use_mock_gateway = false
+payments_webhook_secret   = ""
+
+# VNPay (set tmn_code and hash_secret together)
+vnpay_tmn_code    = ""
+vnpay_hash_secret = ""
+vnpay_base_url    = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+vnpay_api_url     = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+
+# PayPal (set client_id and client_secret together; webhook_id required for webhook verification)
+paypal_client_id     = ""
+paypal_client_secret = ""
+paypal_webhook_id    = ""
+paypal_base_url      = "https://api-m.sandbox.paypal.com"
+paypal_currency      = "USD"
+paypal_exchange_rate = 25000
+
+# Stripe (secret_key required when configuring Stripe; webhook_secret required for webhooks)
+stripe_secret_key      = ""
+stripe_publishable_key = ""
+stripe_webhook_secret  = ""
+stripe_api_base_url    = "https://api.stripe.com"
+stripe_currency        = "vnd"
+
+# Bank Transfer / VietQR (set bank_code, account_number, and account_name together)
+transfer_bank_code      = ""
+transfer_account_number = ""
+transfer_account_name   = ""
+transfer_webhook_secret = ""

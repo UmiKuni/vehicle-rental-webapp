@@ -20,6 +20,52 @@ locals {
     trimspace(var.cloudinary_api_secret) != ""
   )
 
+  oauth_google_client_id_set     = trimspace(var.oauth_google_client_id) != ""
+  oauth_google_client_secret_set = trimspace(var.oauth_google_client_secret) != ""
+  oauth_google_redirect_uris_set = length(var.oauth_google_allowed_redirect_uris) > 0
+
+  notifications_frontend_base_url_set = trimspace(var.notifications_frontend_base_url) != ""
+
+  smtp_host_set         = trimspace(var.notifications_smtp_host) != ""
+  smtp_from_address_set = trimspace(var.notifications_smtp_from_address) != ""
+  smtp_username_set     = trimspace(var.notifications_smtp_username) != ""
+  smtp_password_set     = trimspace(var.notifications_smtp_password) != ""
+  smtp_any              = local.smtp_host_set || local.smtp_from_address_set || local.smtp_username_set || local.smtp_password_set
+  smtp_enabled          = local.smtp_host_set && local.smtp_from_address_set
+
+  twilio_account_sid_set           = trimspace(var.notifications_twilio_account_sid) != ""
+  twilio_auth_token_set            = trimspace(var.notifications_twilio_auth_token) != ""
+  twilio_from_number_set           = trimspace(var.notifications_twilio_from_number) != ""
+  twilio_messaging_service_sid_set = trimspace(var.notifications_twilio_messaging_service_sid) != ""
+  twilio_any                       = local.twilio_account_sid_set || local.twilio_auth_token_set || local.twilio_from_number_set || local.twilio_messaging_service_sid_set
+  twilio_enabled                   = local.twilio_account_sid_set && local.twilio_auth_token_set && (local.twilio_from_number_set || local.twilio_messaging_service_sid_set)
+
+  payments_webhook_secret_set = trimspace(var.payments_webhook_secret) != ""
+
+  vnpay_tmn_code_set    = trimspace(var.vnpay_tmn_code) != ""
+  vnpay_hash_secret_set = trimspace(var.vnpay_hash_secret) != ""
+  vnpay_any             = local.vnpay_tmn_code_set || local.vnpay_hash_secret_set
+  vnpay_enabled         = local.vnpay_tmn_code_set && local.vnpay_hash_secret_set
+
+  paypal_client_id_set     = trimspace(var.paypal_client_id) != ""
+  paypal_client_secret_set = trimspace(var.paypal_client_secret) != ""
+  paypal_webhook_id_set    = trimspace(var.paypal_webhook_id) != ""
+  paypal_any               = local.paypal_client_id_set || local.paypal_client_secret_set || local.paypal_webhook_id_set
+  paypal_enabled           = local.paypal_client_id_set && local.paypal_client_secret_set
+
+  stripe_secret_key_set      = trimspace(var.stripe_secret_key) != ""
+  stripe_publishable_key_set = trimspace(var.stripe_publishable_key) != ""
+  stripe_webhook_secret_set  = trimspace(var.stripe_webhook_secret) != ""
+  stripe_any                 = local.stripe_secret_key_set || local.stripe_publishable_key_set || local.stripe_webhook_secret_set
+  stripe_enabled             = local.stripe_secret_key_set
+
+  transfer_bank_code_set      = trimspace(var.transfer_bank_code) != ""
+  transfer_account_number_set = trimspace(var.transfer_account_number) != ""
+  transfer_account_name_set   = trimspace(var.transfer_account_name) != ""
+  transfer_webhook_secret_set = trimspace(var.transfer_webhook_secret) != ""
+  transfer_any                = local.transfer_bank_code_set || local.transfer_account_number_set || local.transfer_account_name_set || local.transfer_webhook_secret_set
+  transfer_enabled            = local.transfer_bank_code_set && local.transfer_account_number_set && local.transfer_account_name_set
+
   common_tags = {
     project     = var.project_name
     environment = var.environment
@@ -165,6 +211,78 @@ resource "azurerm_container_app" "api" {
     }
   }
 
+  dynamic "secret" {
+    for_each = local.oauth_google_client_secret_set ? [1] : []
+    content {
+      name  = "oauth-google-client-secret"
+      value = var.oauth_google_client_secret
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.smtp_password_set ? [1] : []
+    content {
+      name  = "notifications-smtp-password"
+      value = var.notifications_smtp_password
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.twilio_enabled ? [1] : []
+    content {
+      name  = "notifications-twilio-auth-token"
+      value = var.notifications_twilio_auth_token
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.payments_webhook_secret_set ? [1] : []
+    content {
+      name  = "payments-webhook-secret"
+      value = var.payments_webhook_secret
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.vnpay_enabled ? [1] : []
+    content {
+      name  = "vnpay-hash-secret"
+      value = var.vnpay_hash_secret
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.paypal_enabled ? [1] : []
+    content {
+      name  = "paypal-client-secret"
+      value = var.paypal_client_secret
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.stripe_enabled ? [1] : []
+    content {
+      name  = "stripe-secret-key"
+      value = var.stripe_secret_key
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.stripe_webhook_secret_set ? [1] : []
+    content {
+      name  = "stripe-webhook-secret"
+      value = var.stripe_webhook_secret
+    }
+  }
+
+  dynamic "secret" {
+    for_each = local.transfer_webhook_secret_set ? [1] : []
+    content {
+      name  = "transfer-webhook-secret"
+      value = var.transfer_webhook_secret
+    }
+  }
+
   template {
     min_replicas = var.container_app_min_replicas
     max_replicas = var.container_app_max_replicas
@@ -245,6 +363,318 @@ resource "azurerm_container_app" "api" {
         }
       }
 
+      # --- OAuth (Google) ---
+      dynamic "env" {
+        for_each = local.oauth_google_client_id_set ? [1] : []
+        content {
+          name  = "OAuth__Google__ClientId"
+          value = var.oauth_google_client_id
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.oauth_google_client_secret_set ? [1] : []
+        content {
+          name        = "OAuth__Google__ClientSecret"
+          secret_name = "oauth-google-client-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = { for idx, uri in var.oauth_google_allowed_redirect_uris : idx => uri }
+        content {
+          name  = "OAuth__Google__AllowedRedirectUris__${env.key}"
+          value = env.value
+        }
+      }
+
+      # --- Notifications (Frontend URL, SMTP Email, Twilio SMS) ---
+      dynamic "env" {
+        for_each = local.notifications_frontend_base_url_set ? [1] : []
+        content {
+          name  = "Notifications__FrontendBaseUrl"
+          value = var.notifications_frontend_base_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__Host"
+          value = var.notifications_smtp_host
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__Port"
+          value = tostring(var.notifications_smtp_port)
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__EnableSsl"
+          value = tostring(var.notifications_smtp_enable_ssl)
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled && local.smtp_username_set ? [1] : []
+        content {
+          name  = "Notifications__Smtp__Username"
+          value = var.notifications_smtp_username
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled && local.smtp_password_set ? [1] : []
+        content {
+          name        = "Notifications__Smtp__Password"
+          secret_name = "notifications-smtp-password"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__FromAddress"
+          value = var.notifications_smtp_from_address
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__FromName"
+          value = var.notifications_smtp_from_name
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.smtp_enabled ? [1] : []
+        content {
+          name  = "Notifications__Smtp__TimeoutSeconds"
+          value = tostring(var.notifications_smtp_timeout_seconds)
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled ? [1] : []
+        content {
+          name  = "Notifications__Twilio__AccountSid"
+          value = var.notifications_twilio_account_sid
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled ? [1] : []
+        content {
+          name        = "Notifications__Twilio__AuthToken"
+          secret_name = "notifications-twilio-auth-token"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled && local.twilio_from_number_set ? [1] : []
+        content {
+          name  = "Notifications__Twilio__FromNumber"
+          value = var.notifications_twilio_from_number
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled && local.twilio_messaging_service_sid_set ? [1] : []
+        content {
+          name  = "Notifications__Twilio__MessagingServiceSid"
+          value = var.notifications_twilio_messaging_service_sid
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled ? [1] : []
+        content {
+          name  = "Notifications__Twilio__BaseUrl"
+          value = var.notifications_twilio_base_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.twilio_enabled ? [1] : []
+        content {
+          name  = "Notifications__Twilio__DefaultCountryCode"
+          value = var.notifications_twilio_default_country_code
+        }
+      }
+
+      # --- Payment Gateways ---
+      env {
+        name  = "Payments__UseMockGateway"
+        value = tostring(var.payments_use_mock_gateway)
+      }
+
+      dynamic "env" {
+        for_each = local.payments_webhook_secret_set ? [1] : []
+        content {
+          name        = "Payments__WebhookSecret"
+          secret_name = "payments-webhook-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.vnpay_enabled ? [1] : []
+        content {
+          name  = "Payments__VNPay__TmnCode"
+          value = var.vnpay_tmn_code
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.vnpay_enabled ? [1] : []
+        content {
+          name        = "Payments__VNPay__HashSecret"
+          secret_name = "vnpay-hash-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.vnpay_enabled ? [1] : []
+        content {
+          name  = "Payments__VNPay__BaseUrl"
+          value = var.vnpay_base_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.vnpay_enabled ? [1] : []
+        content {
+          name  = "Payments__VNPay__ApiUrl"
+          value = var.vnpay_api_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled ? [1] : []
+        content {
+          name  = "Payments__PayPal__ClientId"
+          value = var.paypal_client_id
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled ? [1] : []
+        content {
+          name        = "Payments__PayPal__ClientSecret"
+          secret_name = "paypal-client-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled && local.paypal_webhook_id_set ? [1] : []
+        content {
+          name  = "Payments__PayPal__WebhookId"
+          value = var.paypal_webhook_id
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled ? [1] : []
+        content {
+          name  = "Payments__PayPal__BaseUrl"
+          value = var.paypal_base_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled ? [1] : []
+        content {
+          name  = "Payments__PayPal__Currency"
+          value = var.paypal_currency
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.paypal_enabled ? [1] : []
+        content {
+          name  = "Payments__PayPal__ExchangeRate"
+          value = tostring(var.paypal_exchange_rate)
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled ? [1] : []
+        content {
+          name        = "Payments__Stripe__SecretKey"
+          secret_name = "stripe-secret-key"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled && local.stripe_publishable_key_set ? [1] : []
+        content {
+          name  = "Payments__Stripe__PublishableKey"
+          value = var.stripe_publishable_key
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled && local.stripe_webhook_secret_set ? [1] : []
+        content {
+          name        = "Payments__Stripe__WebhookSecret"
+          secret_name = "stripe-webhook-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled ? [1] : []
+        content {
+          name  = "Payments__Stripe__ApiBaseUrl"
+          value = var.stripe_api_base_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled ? [1] : []
+        content {
+          name  = "Payments__Stripe__Currency"
+          value = var.stripe_currency
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.transfer_enabled ? [1] : []
+        content {
+          name  = "Payments__Transfer__BankCode"
+          value = var.transfer_bank_code
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.transfer_enabled ? [1] : []
+        content {
+          name  = "Payments__Transfer__AccountNumber"
+          value = var.transfer_account_number
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.transfer_enabled ? [1] : []
+        content {
+          name  = "Payments__Transfer__AccountName"
+          value = var.transfer_account_name
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.transfer_enabled && local.transfer_webhook_secret_set ? [1] : []
+        content {
+          name        = "Payments__Transfer__WebhookSecret"
+          secret_name = "transfer-webhook-secret"
+        }
+      }
+
       dynamic "liveness_probe" {
         for_each = var.enable_health_probes ? [1] : []
         content {
@@ -293,6 +723,41 @@ resource "azurerm_container_app" "api" {
     precondition {
       condition     = !local.cloudinary_any || local.cloudinary_enabled
       error_message = "Cloudinary requires cloudinary_cloud_name, cloudinary_api_key, and cloudinary_api_secret to all be set together or all left empty."
+    }
+
+    precondition {
+      condition     = !((local.oauth_google_client_secret_set || local.oauth_google_redirect_uris_set) && !local.oauth_google_client_id_set)
+      error_message = "Google OAuth requires oauth_google_client_id when oauth_google_client_secret or oauth_google_allowed_redirect_uris is set."
+    }
+
+    precondition {
+      condition     = (!local.smtp_any || local.smtp_enabled) && (!local.smtp_password_set || local.smtp_username_set)
+      error_message = "SMTP requires notifications_smtp_host and notifications_smtp_from_address together (and notifications_smtp_username when notifications_smtp_password is set)."
+    }
+
+    precondition {
+      condition     = !local.twilio_any || local.twilio_enabled
+      error_message = "Twilio SMS requires notifications_twilio_account_sid, notifications_twilio_auth_token, and either notifications_twilio_from_number or notifications_twilio_messaging_service_sid."
+    }
+
+    precondition {
+      condition     = !local.vnpay_any || local.vnpay_enabled
+      error_message = "VNPay requires both vnpay_tmn_code and vnpay_hash_secret to be set together or both left empty."
+    }
+
+    precondition {
+      condition     = !local.paypal_any || local.paypal_enabled
+      error_message = "PayPal requires both paypal_client_id and paypal_client_secret to be set together or left empty."
+    }
+
+    precondition {
+      condition     = !local.stripe_any || local.stripe_enabled
+      error_message = "Stripe requires stripe_secret_key when stripe_publishable_key or stripe_webhook_secret is set."
+    }
+
+    precondition {
+      condition     = !local.transfer_any || local.transfer_enabled
+      error_message = "Bank Transfer requires transfer_bank_code, transfer_account_number, and transfer_account_name to all be set together or left empty."
     }
   }
 }

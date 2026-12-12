@@ -233,3 +233,264 @@ variable "key_vault_purge_protection_enabled" {
   type        = bool
   default     = false
 }
+
+# --- OAuth (Google) ---
+variable "oauth_google_client_id" {
+  description = "Google OAuth 2.0 Client ID (required to enable Google sign-in)"
+  type        = string
+  default     = ""
+}
+
+variable "oauth_google_client_secret" {
+  description = "Google OAuth 2.0 Client Secret (required for authorization code exchange flow)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "oauth_google_allowed_redirect_uris" {
+  description = "Allowed redirect URIs for Google OAuth authorization code flow (e.g., https://app.example.com/auth/google/callback)"
+  type        = list(string)
+  default     = []
+}
+
+# --- Notifications (Frontend URL, SMTP Email, Twilio SMS) ---
+variable "notifications_frontend_base_url" {
+  description = "Frontend base URL used in email verification and password reset links (defaults to http://localhost:3000 in app if unset)"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_smtp_host" {
+  description = "SMTP server hostname for email notifications and transactional emails"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_smtp_port" {
+  description = "SMTP server port"
+  type        = number
+  default     = 587
+
+  validation {
+    condition     = var.notifications_smtp_port >= 1 && var.notifications_smtp_port <= 65535
+    error_message = "notifications_smtp_port must be between 1 and 65535."
+  }
+}
+
+variable "notifications_smtp_enable_ssl" {
+  description = "Enable SSL/TLS for SMTP connections"
+  type        = bool
+  default     = true
+}
+
+variable "notifications_smtp_username" {
+  description = "SMTP authentication username"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_smtp_password" {
+  description = "SMTP authentication password or app password"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "notifications_smtp_from_address" {
+  description = "Sender email address for SMTP emails"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_smtp_from_name" {
+  description = "Sender display name for SMTP emails"
+  type        = string
+  default     = "CarRental"
+}
+
+variable "notifications_smtp_timeout_seconds" {
+  description = "SMTP client timeout in seconds (clamped to 5-120 in app)"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.notifications_smtp_timeout_seconds >= 5 && var.notifications_smtp_timeout_seconds <= 120
+    error_message = "notifications_smtp_timeout_seconds must be between 5 and 120."
+  }
+}
+
+variable "notifications_twilio_account_sid" {
+  description = "Twilio Account SID for SMS notifications"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_twilio_auth_token" {
+  description = "Twilio Auth Token for SMS notifications"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "notifications_twilio_from_number" {
+  description = "Twilio sender phone number (E.164 format); required unless notifications_twilio_messaging_service_sid is set"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_twilio_messaging_service_sid" {
+  description = "Twilio Messaging Service SID (alternative to notifications_twilio_from_number)"
+  type        = string
+  default     = ""
+}
+
+variable "notifications_twilio_base_url" {
+  description = "Twilio API base URL"
+  type        = string
+  default     = "https://api.twilio.com"
+}
+
+variable "notifications_twilio_default_country_code" {
+  description = "Default country dialing prefix for normalizing local phone numbers"
+  type        = string
+  default     = "+84"
+}
+
+# --- Payment Gateways ---
+variable "payments_use_mock_gateway" {
+  description = "Use MockPaymentGateway instead of real payment gateways (set false when testing/using real gateways even in Development mode)"
+  type        = bool
+  default     = false
+}
+
+variable "payments_webhook_secret" {
+  description = "Optional shared secret for unified/mock payment webhook signature verification"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "vnpay_tmn_code" {
+  description = "VNPay Merchant Terminal Code (vnp_TmnCode)"
+  type        = string
+  default     = ""
+}
+
+variable "vnpay_hash_secret" {
+  description = "VNPay HMAC-SHA512 Hash Secret"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "vnpay_base_url" {
+  description = "VNPay payment checkout URL"
+  type        = string
+  default     = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+}
+
+variable "vnpay_api_url" {
+  description = "VNPay merchant API URL (used for refunds)"
+  type        = string
+  default     = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+}
+
+variable "paypal_client_id" {
+  description = "PayPal REST API Client ID"
+  type        = string
+  default     = ""
+}
+
+variable "paypal_client_secret" {
+  description = "PayPal REST API Client Secret"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "paypal_webhook_id" {
+  description = "PayPal Webhook ID for webhook signature verification"
+  type        = string
+  default     = ""
+}
+
+variable "paypal_base_url" {
+  description = "PayPal API base URL (sandbox: https://api-m.sandbox.paypal.com, live: https://api-m.paypal.com)"
+  type        = string
+  default     = "https://api-m.sandbox.paypal.com"
+}
+
+variable "paypal_currency" {
+  description = "PayPal checkout currency code"
+  type        = string
+  default     = "USD"
+}
+
+variable "paypal_exchange_rate" {
+  description = "VND to PayPal currency exchange rate (must be > 0)"
+  type        = number
+  default     = 25000
+
+  validation {
+    condition     = var.paypal_exchange_rate > 0
+    error_message = "paypal_exchange_rate must be greater than 0."
+  }
+}
+
+variable "stripe_secret_key" {
+  description = "Stripe Secret API key (sk_test_... or sk_live_...)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "stripe_publishable_key" {
+  description = "Optional Stripe Publishable key"
+  type        = string
+  default     = ""
+}
+
+variable "stripe_webhook_secret" {
+  description = "Stripe Webhook signing secret (whsec_...)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "stripe_api_base_url" {
+  description = "Stripe API base URL"
+  type        = string
+  default     = "https://api.stripe.com"
+}
+
+variable "stripe_currency" {
+  description = "Stripe checkout currency code"
+  type        = string
+  default     = "vnd"
+}
+
+variable "transfer_bank_code" {
+  description = "VietQR Bank BIN / code (e.g., VCB, MB, TCB)"
+  type        = string
+  default     = ""
+}
+
+variable "transfer_account_number" {
+  description = "Destination bank account number for VietQR transfers"
+  type        = string
+  default     = ""
+}
+
+variable "transfer_account_name" {
+  description = "Destination bank account holder name for VietQR transfers"
+  type        = string
+  default     = ""
+}
+
+variable "transfer_webhook_secret" {
+  description = "Shared secret / API key for bank transfer webhook verification (SePay/Casso/VietQR)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}

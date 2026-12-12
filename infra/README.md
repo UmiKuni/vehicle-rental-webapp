@@ -52,6 +52,11 @@ Copy `infra/terraform.tfvars.example` to `infra/terraform.tfvars` (gitignored) a
 - `jwt_signing_key` (>= 32 characters, required by `UsersModule`)
 - `upstash_redis_connection_string` (optional — Upstash TLS string `host:6379,password=...,ssl=True,abortConnect=False`; omit to run with in-memory fallback)
 - `cloudinary_cloud_name`, `cloudinary_api_key`, `cloudinary_api_secret` (optional — set all three together, or leave all empty for in-memory storage)
+- `oauth_google_client_id`, `oauth_google_client_secret`, `oauth_google_allowed_redirect_uris` (optional — set `oauth_google_client_id` for Google ID-token login; also set `oauth_google_client_secret` and `oauth_google_allowed_redirect_uris` for authorization code flow)
+- `notifications_frontend_base_url` (optional — public frontend URL used for email verification and password reset links; defaults to `http://localhost:3000` in app if unset)
+- `notifications_smtp_*` (optional — set `notifications_smtp_host` and `notifications_smtp_from_address` together for SMTP email notifications and verification/reset emails; include `notifications_smtp_username` when `notifications_smtp_password` is set)
+- `notifications_twilio_*` (optional — set `notifications_twilio_account_sid`, `notifications_twilio_auth_token`, and either `notifications_twilio_from_number` or `notifications_twilio_messaging_service_sid` for SMS notifications)
+- `payments_use_mock_gateway`, `payments_webhook_secret`, `vnpay_*`, `paypal_*`, `stripe_*`, `transfer_*` (optional — `payments_use_mock_gateway` defaults to `false` to override `appsettings.Development.json` in staging; configure credentials per enabled gateway)
 - `name_suffix` (optional 1–6 lowercase alphanumeric characters if default ACR/PostgreSQL/Key Vault names collide globally)
 
 ## 3. Plan & Apply
