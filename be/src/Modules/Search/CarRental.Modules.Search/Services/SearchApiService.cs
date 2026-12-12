@@ -1,3 +1,4 @@
+using CarRental.Modules.Fleet.Contracts.Enums;
 using CarRental.Modules.Search.Errors;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Redis;
@@ -5,6 +6,7 @@ using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Search.Contracts;
 using CarRental.Modules.Search.Contracts.Dtos;
 using CarRental.Modules.Search.Data;
+using CarRental.Modules.Search.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarRental.Modules.Search.Services;
@@ -49,6 +51,20 @@ public sealed class SearchApiService : ISearchApi
             center = centerResult.Value;
         }
 
+        VehicleType? parsedVehicleType = null;
+        if (!string.IsNullOrWhiteSpace(request.VehicleType))
+        {
+            var rawType = request.VehicleType.Trim();
+            if (int.TryParse(rawType, out _) ||
+                !Enum.TryParse<VehicleType>(rawType, ignoreCase: true, out var parsed) ||
+                !Enum.IsDefined(parsed))
+            {
+                return Result.Failure<PagedVehicleSearchResultDto>(SearchErrors.InvalidVehicleType);
+            }
+
+            parsedVehicleType = parsed;
+        }
+
         string? cacheKey = null;
         if (_cacheService is not null)
         {
@@ -61,7 +77,7 @@ public sealed class SearchApiService : ISearchApi
 
         var query = _dbContext.VehicleSearchDocuments
             .AsNoTracking()
-            .Where(d => d.IsPublished && d.PriceFrom.HasValue);
+            .Where(VehicleSearchDocument.VisibleExpression);
 
         if (!string.IsNullOrWhiteSpace(request.Brand))
             query = query.Where(d => d.Brand.ToLower().Contains(request.Brand.Trim().ToLower()));
@@ -71,6 +87,8 @@ public sealed class SearchApiService : ISearchApi
             query = query.Where(d => d.Seats == request.Seats.Value);
         if (!string.IsNullOrWhiteSpace(request.Transmission))
             query = query.Where(d => d.Transmission == request.Transmission.Trim());
+        if (parsedVehicleType.HasValue)
+            query = query.Where(d => d.VehicleType == parsedVehicleType.Value.ToString());
         if (request.MinPrice.HasValue)
             query = query.Where(d => d.PriceFrom >= request.MinPrice.Value);
         if (request.MaxPrice.HasValue)
@@ -79,14 +97,13 @@ public sealed class SearchApiService : ISearchApi
         if (center is not null)
         {
             var radius = request.RadiusKm!.Value;
-            var latitudeDelta = radius / 111.045;
-            var longitudeDelta = radius / (111.045 * Math.Max(Math.Cos(center.Latitude * Math.PI / 180), 0.01));
+            var bounds = center.GetBoundingBox(radius);
             query = query.Where(d =>
                 d.Location != null &&
-                d.Location.Latitude >= center.Latitude - latitudeDelta &&
-                d.Location.Latitude <= center.Latitude + latitudeDelta &&
-                d.Location.Longitude >= center.Longitude - longitudeDelta &&
-                d.Location.Longitude <= center.Longitude + longitudeDelta);
+                d.Location.Latitude >= bounds.MinLatitude &&
+                d.Location.Latitude <= bounds.MaxLatitude &&
+                d.Location.Longitude >= bounds.MinLongitude &&
+                d.Location.Longitude <= bounds.MaxLongitude);
         }
 
         var documents = await query
@@ -94,7 +111,7 @@ public sealed class SearchApiService : ISearchApi
             .ThenBy(d => d.PriceFrom)
             .ToListAsync(ct);
 
-        var results = documents
+        var matchingVehicles = documents
             .Select(d => new
             {
                 Document = d,
@@ -102,6 +119,14 @@ public sealed class SearchApiService : ISearchApi
             })
             .Where(item => center is null || item.DistanceKm <= request.RadiusKm)
             .ToList();
+
+        var results = center is null
+            ? matchingVehicles
+            : matchingVehicles
+                .OrderBy(item => item.DistanceKm)
+                .ThenByDescending(item => item.Document.AverageRating ?? 0)
+                .ThenBy(item => item.Document.PriceFrom)
+                .ToList();
 
         var totalCount = results.Count;
         var items = results
@@ -137,5 +162,6 @@ public sealed class SearchApiService : ISearchApi
             document.PriceFrom!.Value,
             document.AverageRating ?? 0,
             document.TotalReviews,
-            distanceKm);
+            distanceKm,
+            document.VehicleType);
 }

@@ -63,21 +63,26 @@ internal sealed class HandoverApiService : IHandoverApi
             return detailsResult.Error;
 
         var details = detailsResult.Value;
-        if (type == HandoverType.Pickup && !string.Equals(details.Status, "Paid", StringComparison.OrdinalIgnoreCase))
-            return HandoverErrors.BookingNotReadyForPickup;
-
-        if (type == HandoverType.Return && !string.Equals(details.Status, "InProgress", StringComparison.OrdinalIgnoreCase))
-            return HandoverErrors.BookingNotInProgress;
 
         var existing = await _repository.GetByBookingAndTypeAsync(request.BookingId, type, ct);
         if (existing is not null)
             return HandoverErrors.AlreadyExistsForType;
 
-        var context = await GetOrCreateContextAsync(details, ct);
+        var existingContext = await _repository.GetContextAsync(details.BookingId, ct);
+        var context = existingContext ?? new HandoverContext(
+            details.BookingId,
+            details.VehicleId,
+            details.CustomerId,
+            details.OwnerId,
+            details.StartTime,
+            details.EndTime);
 
-        var startResult = HandoverEntity.Start(context, type, actorId, _clock.GetUtcNow());
+        var startResult = HandoverEntity.Start(context, type, details.Status, actorId, _clock.GetUtcNow());
         if (startResult.IsFailure)
             return startResult.Error;
+
+        if (existingContext is null)
+            _repository.AddContext(context);
 
         var handover = startResult.Value;
         _repository.Add(handover);
@@ -195,8 +200,9 @@ internal sealed class HandoverApiService : IHandoverApi
         if (authResult.IsFailure)
             return authResult.Error;
 
-        if (handover.Status != HandoverStatus.Draft)
-            return HandoverErrors.Immutable;
+        var mutableResult = handover.EnsureMutable();
+        if (mutableResult.IsFailure)
+            return mutableResult.Error;
 
         var previousStorageKey = handover.Photos.FirstOrDefault(p => p.Corner == corner)?.StorageKey;
 
@@ -238,7 +244,7 @@ internal sealed class HandoverApiService : IHandoverApi
         ConfirmHandoverRequest request,
         CancellationToken ct = default)
     {
-        if (!TryParseConfirmationRole(request.ConfirmedByRole, out var isCustomerRole))
+        if (!HandoverEntity.TryParseConfirmationRole(request.ConfirmedByRole, out var role))
             return HandoverErrors.InvalidRole;
 
         var handoverResult = await GetHandoverOrFailAsync(handoverId, ct);
@@ -251,12 +257,6 @@ internal sealed class HandoverApiService : IHandoverApi
             return detailsResult.Error;
 
         var details = detailsResult.Value;
-        if (actorId != details.CustomerId && actorId != details.OwnerId)
-            return HandoverErrors.NotParticipant;
-
-        var expectedActorId = isCustomerRole ? details.CustomerId : details.OwnerId;
-        if (actorId != expectedActorId)
-            return HandoverErrors.RoleMismatch;
 
         int? pickupOdometer = null;
         if (handover.Type == HandoverType.Return)
@@ -266,7 +266,7 @@ internal sealed class HandoverApiService : IHandoverApi
         }
 
         var now = _clock.GetUtcNow();
-        var confirmResult = handover.Confirm(actorId, details.CustomerId, details.OwnerId, now, pickupOdometer);
+        var confirmResult = handover.Confirm(actorId, role, details.CustomerId, details.OwnerId, now, pickupOdometer);
         if (confirmResult.IsFailure)
             return confirmResult.Error;
 
@@ -303,25 +303,6 @@ internal sealed class HandoverApiService : IHandoverApi
         return HandoverErrors.NotParticipant;
     }
 
-    private async Task<HandoverContext> GetOrCreateContextAsync(
-        BookingRentalDetailsDto details,
-        CancellationToken ct)
-    {
-        var context = await _repository.GetContextAsync(details.BookingId, ct);
-        if (context is not null)
-            return context;
-
-        context = new HandoverContext(
-            details.BookingId,
-            details.VehicleId,
-            details.CustomerId,
-            details.OwnerId,
-            details.StartTime,
-            details.EndTime);
-        _repository.AddContext(context);
-        return context;
-    }
-
     private async Task<Result> PublishConfirmedSideEffectsAsync(
         HandoverEntity handover,
         BookingRentalDetailsDto details,
@@ -329,9 +310,7 @@ internal sealed class HandoverApiService : IHandoverApi
         DateTimeOffset now,
         CancellationToken ct)
     {
-        int? distanceKm = handover.Type == HandoverType.Return && pickupOdometer.HasValue
-            ? handover.Condition!.Odometer - pickupOdometer.Value
-            : null;
+        int? distanceKm = handover.CalculateDrivenDistanceKm(pickupOdometer);
 
         if (handover.Type == HandoverType.Pickup)
         {
@@ -341,11 +320,19 @@ internal sealed class HandoverApiService : IHandoverApi
         }
         else if (handover.Type == HandoverType.Return)
         {
+            var context = await _repository.GetContextAsync(handover.BookingId, ct)
+                ?? new HandoverContext(
+                    details.BookingId,
+                    details.VehicleId,
+                    details.CustomerId,
+                    details.OwnerId,
+                    details.StartTime,
+                    details.EndTime);
+
             var overKmFee = await CalculateOverKmFeeAsync(
-                details.VehicleId,
-                details.StartTime,
-                details.EndTime,
-                distanceKm,
+                handover,
+                context,
+                pickupOdometer,
                 ct);
 
             var completeResult = await _bookingApi.CompleteTripAsync(
@@ -373,13 +360,12 @@ internal sealed class HandoverApiService : IHandoverApi
     }
 
     private async Task<decimal?> CalculateOverKmFeeAsync(
-        Guid vehicleId,
-        DateTimeOffset startTime,
-        DateTimeOffset endTime,
-        int? distanceKm,
+        HandoverEntity handover,
+        HandoverContext context,
+        int? pickupOdometer,
         CancellationToken ct)
     {
-        var pricingResult = await _pricingApi.GetPricingAsync(vehicleId, ct);
+        var pricingResult = await _pricingApi.GetPricingAsync(context.VehicleId, ct);
         if (pricingResult.IsFailure)
             return null;
 
@@ -389,10 +375,11 @@ internal sealed class HandoverApiService : IHandoverApi
         if (overKmRule is null)
             return null;
 
-        var days = Math.Max(1, (int)Math.Ceiling((endTime - startTime).TotalDays));
-        var allowedKm = pricing.KmLimit * days;
-        var overKm = Math.Max(0, (distanceKm ?? 0) - allowedKm);
-        return overKm * overKmRule.Amount.Amount;
+        return handover.CalculateOverKmFee(
+            context,
+            pickupOdometer,
+            pricing.KmLimit,
+            overKmRule.Amount.Amount);
     }
 
     private static bool TryParseEnum<TEnum>(string? value, out TEnum parsed)
@@ -403,19 +390,6 @@ internal sealed class HandoverApiService : IHandoverApi
             return false;
 
         return Enum.TryParse(value.Trim(), ignoreCase: true, out parsed) && Enum.IsDefined(parsed);
-    }
-
-    private static bool TryParseConfirmationRole(string? role, out bool isCustomer)
-    {
-        isCustomer = false;
-        var trimmed = role?.Trim();
-        if (string.Equals(trimmed, "Customer", StringComparison.OrdinalIgnoreCase))
-        {
-            isCustomer = true;
-            return true;
-        }
-
-        return string.Equals(trimmed, "Owner", StringComparison.OrdinalIgnoreCase);
     }
 
     private HandoverDetailDto ToDetailDto(HandoverEntity handover) =>
@@ -432,11 +406,7 @@ internal sealed class HandoverApiService : IHandoverApi
                 .ToList(),
             handover.ConfirmedByOwnerAt.HasValue,
             handover.ConfirmedByCustomerAt.HasValue,
-            handover.Status == HandoverStatus.Confirmed
-                ? (handover.ConfirmedByCustomerAt >= handover.ConfirmedByOwnerAt
-                    ? handover.ConfirmedByCustomerAt
-                    : handover.ConfirmedByOwnerAt)
-                : null);
+            handover.ConfirmedAt);
 
     private static HandoverSummaryDto ToSummaryDto(HandoverEntity handover) =>
         new(

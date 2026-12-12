@@ -36,12 +36,10 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
         CancellationToken ct = default) =>
         _dbContext.CalendarEntries
             .AsNoTracking()
-            .AnyAsync(
-                e => e.VehicleId == vehicleId
-                     && (e.Type != CalendarEntryType.Hold || (e.ExpiresAt.HasValue && e.ExpiresAt.Value > now))
-                     && e.TimeRange.Start < range.End
-                     && e.TimeRange.End > range.Start,
-                ct);
+            .Where(e => e.VehicleId == vehicleId)
+            .Where(CalendarEntry.IsActiveAtExpression(now))
+            .Where(CalendarEntry.OverlapsExpression(range))
+            .AnyAsync(ct);
 
     public async Task<IReadOnlyList<CalendarEntry>> GetActiveOverlappingEntriesAsync(
         Guid vehicleId,
@@ -50,10 +48,9 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
         CancellationToken ct = default) =>
         await _dbContext.CalendarEntries
             .AsNoTracking()
-            .Where(e => e.VehicleId == vehicleId
-                        && (e.Type != CalendarEntryType.Hold || (e.ExpiresAt.HasValue && e.ExpiresAt.Value > now))
-                        && e.TimeRange.Start < range.End
-                        && e.TimeRange.End > range.Start)
+            .Where(e => e.VehicleId == vehicleId)
+            .Where(CalendarEntry.IsActiveAtExpression(now))
+            .Where(CalendarEntry.OverlapsExpression(range))
             .OrderBy(e => e.TimeRange.Start)
             .ToListAsync(ct);
 
@@ -66,8 +63,8 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
     {
         var query = _dbContext.CalendarEntries
             .AsNoTracking()
-            .Where(e => e.VehicleId == vehicleId
-                        && (e.Type != CalendarEntryType.Hold || (e.ExpiresAt.HasValue && e.ExpiresAt.Value > now)));
+            .Where(e => e.VehicleId == vehicleId)
+            .Where(CalendarEntry.IsActiveAtExpression(now));
 
         if (from.HasValue)
             query = query.Where(e => e.TimeRange.End > from.Value);
@@ -89,16 +86,6 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
                 e.Type == CalendarEntryType.Hold
                 && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now)))
             .ToListAsync(ct);
-
-    public Task<int> DeleteExpiredHoldsAsync(
-        Guid vehicleId,
-        DateTimeOffset now,
-        CancellationToken ct = default) =>
-        _dbContext.CalendarEntries
-            .Where(e => e.VehicleId == vehicleId
-                        && e.Type == CalendarEntryType.Hold
-                        && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now))
-            .ExecuteDeleteAsync(ct);
 
     public void ClearChangeTracker() =>
         _dbContext.ChangeTracker.Clear();

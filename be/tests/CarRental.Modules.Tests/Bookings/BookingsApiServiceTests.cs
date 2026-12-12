@@ -17,6 +17,7 @@ using CarRental.Modules.Pricing.Contracts;
 using CarRental.Modules.Pricing.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts;
 using CarRental.Modules.Users.Contracts.Dtos;
+using CarRental.Modules.Users.Contracts.Enums;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -320,7 +321,60 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == created.Value.Id
                     && e.PenaltyAmount.Amount == 600_000
-                    && e.RefundableAmount.Amount == 6_400_000),
+                    && e.RefundableAmount.Amount == 6_400_000
+                    && e.CancelledBy == "Customer"
+                    && e.OwnerId == harness.OwnerId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task OwnerCancelAsync_WhenPaid_ShouldRefund100PercentReleaseHoldAndPublishOwnerCancelledEvent()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+        var start = Now.AddDays(2);
+        var end = start.AddDays(2);
+
+        var created = (await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, start, end, "HCMC", false, null))).Value;
+
+        // Pending cannot be owner-cancelled (must use Reject)
+        var pendingAttempt = await harness.Service.OwnerCancelAsync(created.Id, harness.OwnerId, "Unavailable");
+        pendingAttempt.IsFailure.Should().BeTrue();
+        pendingAttempt.Error.Code.Should().Be("booking.invalid_state");
+
+        (await harness.Service.ApproveAsync(created.Id, harness.OwnerId)).IsSuccess.Should().BeTrue();
+        (await harness.Service.MarkPaidAsync(created.Id, Guid.NewGuid(), Now.AddMinutes(5))).IsSuccess.Should().BeTrue();
+
+        // Non-owner cannot cancel
+        var nonOwnerAttempt = await harness.Service.OwnerCancelAsync(created.Id, customerId, "Not owner");
+        nonOwnerAttempt.IsFailure.Should().BeTrue();
+        nonOwnerAttempt.Error.Code.Should().Be("booking.not_owner");
+        nonOwnerAttempt.Error.Type.Should().Be(ErrorType.Forbidden);
+
+        var result = await harness.Service.OwnerCancelAsync(created.Id, harness.OwnerId, "Vehicle breakdown");
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(nameof(BookingStatus.Cancelled));
+        result.Value.TotalPaid.Should().Be(7_000_000m);
+        result.Value.PenaltyAmount.Should().Be(0m);
+        result.Value.RefundAmount.Should().Be(7_000_000m);
+        result.Value.CancellationReason.Should().Be("Vehicle breakdown");
+
+        harness.AvailabilityMock.Verify(
+            x => x.ReleaseHoldAsync(vehicleId, created.Id, It.IsAny<CancellationToken>()),
+            Times.Once);
+        harness.OutboxMock.Verify(
+            x => x.PublishAsync(
+                It.Is<BookingCancelled>(e =>
+                    e.BookingId == created.Id
+                    && e.CustomerId == customerId
+                    && e.OwnerId == harness.OwnerId
+                    && e.CancelledBy == "Owner"
+                    && e.PenaltyAmount.Amount == 0
+                    && e.RefundableAmount.Amount == 7_000_000),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -359,6 +413,32 @@ public class BookingsApiServiceTests
         harness.OutboxMock.Verify(
             x => x.PublishAsync(It.Is<BookingCompleted>(e => e.BookingId == bookingId), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task CompleteTripAsync_WithNegativeOverKmFee_ShouldFailWithoutSavingOrPublishing()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        var bookingId = created.Value.Id;
+
+        (await harness.Service.ApproveAsync(bookingId, harness.OwnerId)).IsSuccess.Should().BeTrue();
+        (await harness.Service.MarkPaidAsync(bookingId, Guid.NewGuid(), Now.AddMinutes(15))).IsSuccess.Should().BeTrue();
+        (await harness.Service.StartTripAsync(bookingId, Now.AddDays(2))).IsSuccess.Should().BeTrue();
+
+        var completeResult = await harness.Service.CompleteTripAsync(bookingId, -50_000m, Now.AddDays(4));
+
+        completeResult.IsFailure.Should().BeTrue();
+        completeResult.Error.Code.Should().Be("booking.invalid_fee");
+        harness.Bookings[bookingId].Status.Should().Be(BookingStatus.InProgress);
+        harness.OutboxMock.Verify(
+            x => x.PublishAsync(It.IsAny<BookingCompleted>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -476,7 +556,9 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == booking1.Id
                     && e.PenaltyAmount.Amount == 600_000
-                    && e.RefundableAmount.Amount == 6_400_000),
+                    && e.RefundableAmount.Amount == 6_400_000
+                    && e.CancelledBy == "Admin"
+                    && e.OwnerId == harness.OwnerId),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -494,7 +576,9 @@ public class BookingsApiServiceTests
                 It.Is<BookingCancelled>(e =>
                     e.BookingId == booking2.Id
                     && e.PenaltyAmount.Amount == 0
-                    && e.RefundableAmount.Amount == 7_000_000),
+                    && e.RefundableAmount.Amount == 7_000_000
+                    && e.CancelledBy == "Admin"
+                    && e.OwnerId == harness.OwnerId),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -549,6 +633,125 @@ public class BookingsApiServiceTests
         var badAdminCancel = adminCancelValidator.Validate(new AdminCancelBookingRequest("  ", "Owner"));
         badAdminCancel.IsValid.Should().BeFalse();
         badAdminCancel.Errors.Should().Contain(e => e.ErrorCode == "booking.reason_required");
+
+        var badPurpose = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Racing"));
+        badPurpose.IsValid.Should().BeFalse();
+        badPurpose.Errors.Should().Contain(e => e.ErrorCode == "booking.invalid_rental_purpose");
+
+        var otherWithoutNote = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "   "));
+        otherWithoutNote.IsValid.Should().BeFalse();
+        otherWithoutNote.Errors.Should().Contain(e => e.ErrorCode == "booking.purpose_note_required");
+
+        var tooLongNote = createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Business", PurposeNote: new string('x', Booking.MaxPurposeNoteLength + 1)));
+        tooLongNote.IsValid.Should().BeFalse();
+        tooLongNote.Errors.Should().Contain(e => e.ErrorCode == "booking.purpose_note_too_long");
+
+        createValidator.Validate(new CreateBookingRequest(
+            Guid.NewGuid(), Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "Company retreat"))
+            .IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithPurpose_ShouldPersistAndProjectAcrossDtos()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var invalidPurpose = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Unknown"));
+        invalidPurpose.IsFailure.Should().BeTrue();
+        invalidPurpose.Error.Code.Should().Be("booking.invalid_rental_purpose");
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null, Purpose: "Other", PurposeNote: "  Airport pickup for VIP  "));
+        created.IsSuccess.Should().BeTrue();
+        created.Value.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        created.Value.PurposeNote.Should().Be("Airport pickup for VIP");
+
+        var summaries = await harness.Service.GetMyBookingsAsync(customerId);
+        summaries.IsSuccess.Should().BeTrue();
+        summaries.Value.Items.Should().ContainSingle(s =>
+            s.Id == created.Value.Id
+            && s.Purpose == nameof(RentalPurpose.Other)
+            && s.PurposeNote == "Airport pickup for VIP");
+
+        var rentalDetails = await harness.Service.GetRentalDetailsAsync(created.Value.Id);
+        rentalDetails.IsSuccess.Should().BeTrue();
+        rentalDetails.Value.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        rentalDetails.Value.PurposeNote.Should().Be("Airport pickup for VIP");
+        rentalDetails.Value.VehicleType.Should().Be("Car");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ShouldEnforceDriverLicenseCompatibilityByVehicleType()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var carId = Guid.NewGuid();
+        var motorbikeId = Guid.NewGuid();
+
+        harness.FleetMock.Setup(x => x.GetVehicleSummaryAsync(carId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new VehicleSummaryDto(
+                carId, harness.OwnerId, "Published", Guid.NewGuid(), "Toyota", Guid.NewGuid(), "Camry",
+                "51A-12345", "Auto", 5, null, GeoPoint.Create(10.7769, 106.7009).Value, "HCMC", "Car")));
+
+        harness.FleetMock.Setup(x => x.GetVehicleSummaryAsync(motorbikeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new VehicleSummaryDto(
+                motorbikeId, harness.OwnerId, "Published", Guid.NewGuid(), "Honda", Guid.NewGuid(), "Vision",
+                "59P1-12345", "Auto", 2, null, GeoPoint.Create(10.7769, 106.7009).Value, "HCMC", "Motorbike")));
+
+        // A1-only customer: blocked from Car, allowed for Motorbike
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.A1])));
+
+        var carWithA1 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(carId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        carWithA1.IsFailure.Should().BeTrue();
+        carWithA1.Error.Code.Should().Be("booking.incompatible_driver_license");
+        carWithA1.Error.Type.Should().Be(ErrorType.Validation);
+
+        harness.AvailabilityMock.Verify(
+            x => x.PlaceHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeRange>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        var bikeWithA1 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        bikeWithA1.IsSuccess.Should().BeTrue();
+        bikeWithA1.Value.VehicleType.Should().Be("Motorbike");
+
+        var myBookings = await harness.Service.GetMyBookingsAsync(customerId);
+        myBookings.Value.Items.Should().ContainSingle(b => b.Id == bikeWithA1.Value.Id && b.VehicleType == "Motorbike");
+
+        var rentalDetails = await harness.Service.GetRentalDetailsAsync(bikeWithA1.Value.Id);
+        rentalDetails.Value.VehicleType.Should().Be("Motorbike");
+
+        // B2-only customer: blocked from Motorbike, allowed for Car
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.B2])));
+
+        var bikeWithB2 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(5), Now.AddDays(7), "HCMC", false, null));
+        bikeWithB2.IsFailure.Should().BeTrue();
+        bikeWithB2.Error.Code.Should().Be("booking.incompatible_driver_license");
+
+        var carWithB2 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(carId, Now.AddDays(5), Now.AddDays(7), "HCMC", false, null));
+        carWithB2.IsSuccess.Should().BeTrue();
+        carWithB2.Value.VehicleType.Should().Be("Car");
+
+        // IDP customer: allowed for both Car and Motorbike
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.IDP])));
+
+        var bikeWithIdp = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(8), Now.AddDays(10), "HCMC", false, null));
+        bikeWithIdp.IsSuccess.Should().BeTrue();
     }
 
     private static (

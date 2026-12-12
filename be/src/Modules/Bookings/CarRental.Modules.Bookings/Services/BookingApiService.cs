@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.BuildingBlocks.Results;
@@ -16,6 +15,7 @@ using CarRental.Modules.Fleet.Contracts.Dtos;
 using CarRental.Modules.Pricing.Contracts;
 using CarRental.Modules.Pricing.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts;
+using CarRental.Modules.Users.Contracts.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,8 +24,6 @@ namespace CarRental.Modules.Bookings.Services;
 
 internal sealed class BookingApiService : IBookingApi
 {
-    private static readonly TimeSpan PendingHoldDuration = TimeSpan.FromHours(12);
-
     private readonly BookingDbContext _dbContext;
     private readonly IBookingRepository _repository;
     private readonly IUsersApi _usersApi;
@@ -63,11 +61,15 @@ internal sealed class BookingApiService : IBookingApi
         CreateBookingRequest request,
         CancellationToken ct = default)
     {
-        if (customerId == Guid.Empty)
-            return BookingsErrors.InvalidCustomer;
-
-        if (request is null || request.VehicleId == Guid.Empty)
+        if (request is null)
             return BookingsErrors.InvalidVehicle;
+
+        var inputValidation = Booking.ValidateCreateInput(customerId, request.VehicleId);
+        if (inputValidation.IsFailure)
+            return inputValidation.Error;
+
+        if (!Booking.TryParseRentalPurpose(request.Purpose, out var purpose))
+            return BookingsErrors.InvalidRentalPurpose;
 
         var periodResult = DateTimeRange.Create(request.StartTime, request.EndTime);
         if (periodResult.IsFailure)
@@ -80,9 +82,11 @@ internal sealed class BookingApiService : IBookingApi
             return prereqResult.Error;
 
         var (vehicle, quote) = prereqResult.Value;
-        var bookingId = BookingId.New();
-        var lineItems = BuildLineItems(bookingId, quote);
-        var policySnapshot = BuildPolicySnapshot(bookingId, quote);
+        var cleaningFeeAmount = quote.Lines
+            .Where(l => string.Equals(l.Type, nameof(BookingLineItemType.CleaningFee), StringComparison.OrdinalIgnoreCase))
+            .Sum(l => l.Amount.Amount);
+        var cleaningFee = cleaningFeeAmount > 0 ? Money.Of(cleaningFeeAmount, quote.Total.Currency) : null;
+        var policyTiers = quote.Policy?.Tiers?.Select(t => new CancellationRefundTierInput(t.HoursBeforeStart, t.RefundPercent));
         var now = _clock.GetUtcNow();
 
         var bookingResult = Booking.Request(
@@ -91,10 +95,13 @@ internal sealed class BookingApiService : IBookingApi
             request.VehicleId,
             period,
             request.PickupLocation,
-            lineItems,
-            policySnapshot,
+            quote.Total,
+            cleaningFee,
+            quote.DepositAmount,
+            policyTiers,
             now,
-            bookingId);
+            purpose: purpose,
+            purposeNote: request.PurposeNote);
 
         if (bookingResult.IsFailure)
             return bookingResult.Error;
@@ -159,7 +166,7 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var authResult = EnsureParticipantOrAdmin(booking, actorId, isAdmin);
+        var authResult = booking.EnsureCanView(actorId, isAdmin);
         if (authResult.IsFailure)
             return authResult.Error;
 
@@ -185,10 +192,8 @@ internal sealed class BookingApiService : IBookingApi
         if (saveResult.IsFailure)
             return saveResult.Error;
 
-        var payableAmount = SumLineItems(
-            booking,
-            l => l.Type is BookingLineItemType.Rent or BookingLineItemType.CleaningFee or BookingLineItemType.Deposit);
-        var depositPortion = SumLineItems(booking, l => l.Type == BookingLineItemType.Deposit);
+        var payableAmount = booking.GetPayableAmount();
+        var depositPortion = booking.GetDepositAmount();
 
         await _eventOutbox.PublishAsync(
             new BookingConfirmed(
@@ -250,16 +255,9 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var totalPaid = booking.Status == BookingStatus.Paid
-            ? SumLineItemAmounts(
-                booking,
-                l => l.Type is BookingLineItemType.Rent or BookingLineItemType.CleaningFee or BookingLineItemType.Deposit)
-            : 0m;
-
         var now = _clock.GetUtcNow();
-        var trimmedReason = reason?.Trim() ?? string.Empty;
 
-        var cancelResult = booking.Cancel(customerId, trimmedReason, now);
+        var cancelResult = booking.Cancel(customerId, reason, now);
         if (cancelResult.IsFailure)
             return cancelResult.Error;
 
@@ -279,16 +277,66 @@ internal sealed class BookingApiService : IBookingApi
                 booking.CustomerId,
                 outcome.PenaltyAmount,
                 outcome.RefundableAmount,
-                trimmedReason),
+                outcome.EffectiveReason,
+                cancelledBy: "Customer",
+                ownerId: booking.OwnerId),
             ct);
 
         return new BookingCancellationResultDto(
             booking.Id.Value,
             booking.Status.ToString(),
-            totalPaid,
+            outcome.TotalPaid.Amount,
             outcome.PenaltyAmount.Amount,
             outcome.RefundableAmount.Amount,
-            trimmedReason,
+            outcome.EffectiveReason,
+            now);
+    }
+
+    public async Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(
+        Guid bookingId,
+        Guid ownerId,
+        string reason,
+        CancellationToken ct = default)
+    {
+        var bookingResult = await GetBookingOrFailAsync(bookingId, readOnly: false, ct);
+        if (bookingResult.IsFailure)
+            return bookingResult.Error;
+
+        var booking = bookingResult.Value;
+        var now = _clock.GetUtcNow();
+
+        var cancelResult = booking.OwnerCancel(ownerId, reason, now);
+        if (cancelResult.IsFailure)
+            return cancelResult.Error;
+
+        var outcome = cancelResult.Value;
+
+        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        if (saveResult.IsFailure)
+            return saveResult.Error;
+
+        await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
+
+        await _eventOutbox.PublishAsync(
+            new BookingCancelled(
+                Guid.CreateVersion7(),
+                now,
+                booking.Id.Value,
+                booking.CustomerId,
+                outcome.PenaltyAmount,
+                outcome.RefundableAmount,
+                outcome.EffectiveReason,
+                cancelledBy: "Owner",
+                ownerId: booking.OwnerId),
+            ct);
+
+        return new BookingCancellationResultDto(
+            booking.Id.Value,
+            booking.Status.ToString(),
+            outcome.TotalPaid.Amount,
+            outcome.PenaltyAmount.Amount,
+            outcome.RefundableAmount.Amount,
+            outcome.EffectiveReason,
             now);
     }
 
@@ -305,12 +353,8 @@ internal sealed class BookingApiService : IBookingApi
 
         var booking = bookingResult.Value;
         var now = _clock.GetUtcNow();
-        var trimmedReason = reason?.Trim() ?? string.Empty;
-        var effectiveReason = string.IsNullOrWhiteSpace(trimmedReason) || string.IsNullOrWhiteSpace(penaltyParty)
-            ? trimmedReason
-            : $"{trimmedReason} (PenaltyParty: {penaltyParty.Trim()})";
 
-        var cancelResult = booking.AdminCancel(adminId, effectiveReason, now, penaltyParty);
+        var cancelResult = booking.AdminCancel(adminId, reason, now, penaltyParty);
         if (cancelResult.IsFailure)
             return cancelResult.Error;
 
@@ -330,7 +374,9 @@ internal sealed class BookingApiService : IBookingApi
                 booking.CustomerId,
                 outcome.PenaltyAmount,
                 outcome.RefundableAmount,
-                effectiveReason),
+                outcome.EffectiveReason,
+                cancelledBy: "Admin",
+                ownerId: booking.OwnerId),
             ct);
 
         return await MapToDetailDtoAsync(booking, null, ct);
@@ -342,8 +388,7 @@ internal sealed class BookingApiService : IBookingApi
         CancellationToken ct = default)
     {
         var bookingResult = await GetBookingOrFailAsync(bookingId, readOnly: true, ct);
-        return bookingResult.IsSuccess
-            && (bookingResult.Value.CustomerId == userId || bookingResult.Value.OwnerId == userId);
+        return bookingResult.IsSuccess && bookingResult.Value.IsParticipant(userId);
     }
 
     public async Task<Result> MarkPaidAsync(
@@ -390,7 +435,10 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var (totalRentAmount, depositAmount) = CalculateRentalAndDepositAmounts(booking);
+        var totalRentAmount = booking.GetTotalRentAmount().Amount;
+        var depositAmount = booking.GetDepositAmount().Amount;
+        var vehicleResult = await _fleetApi.GetVehicleSummaryAsync(booking.VehicleId, ct);
+        var vehicleType = vehicleResult.IsSuccess ? vehicleResult.Value.VehicleType : "Car";
 
         return new BookingRentalDetailsDto(
             booking.Id.Value,
@@ -401,7 +449,10 @@ internal sealed class BookingApiService : IBookingApi
             booking.StartTime,
             booking.EndTime,
             totalRentAmount,
-            depositAmount);
+            depositAmount,
+            booking.Purpose.ToString(),
+            booking.PurposeNote,
+            vehicleType);
     }
 
     public async Task<Result> StartTripAsync(
@@ -431,16 +482,9 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var completeResult = booking.CompleteTrip(completedAt);
+        var completeResult = booking.CompleteTrip(completedAt, overKmFee);
         if (completeResult.IsFailure)
             return completeResult;
-
-        if (overKmFee.HasValue && overKmFee.Value > 0)
-        {
-            var feeResult = booking.AddOverKmFee(Money.Of((long)Math.Round(overKmFee.Value, MidpointRounding.AwayFromZero)));
-            if (feeResult.IsFailure)
-                return feeResult;
-        }
 
         var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
         if (saveResult.IsFailure)
@@ -480,57 +524,17 @@ internal sealed class BookingApiService : IBookingApi
         if (!string.Equals(vehicle.Status, "Published", StringComparison.OrdinalIgnoreCase))
             return BookingsErrors.VehicleNotPublished;
 
+        if (eligibilityResult.Value.VerifiedLicenseClasses is { } verifiedClasses &&
+            !IsLicenseCompatible(vehicle.VehicleType, verifiedClasses))
+        {
+            return BookingsErrors.IncompatibleDriverLicense(vehicle.VehicleType);
+        }
+
         var quoteResult = await _pricingApi.GetQuoteAsync(vehicleId, period, ct);
         if (quoteResult.IsFailure)
             return quoteResult.Error;
 
         return (vehicle, quoteResult.Value);
-    }
-
-    private static List<BookingLineItem> BuildLineItems(BookingId bookingId, QuoteDto quote)
-    {
-        var cleaningFeeAmount = quote.Lines
-            .Where(l => string.Equals(l.Type, nameof(BookingLineItemType.CleaningFee), StringComparison.OrdinalIgnoreCase))
-            .Sum(l => l.Amount.Amount);
-
-        var rentAmount = Math.Max(0L, quote.Total.Amount - cleaningFeeAmount);
-        var lineItems = new List<BookingLineItem>
-        {
-            new(Guid.CreateVersion7(), bookingId, BookingLineItemType.Rent, Money.Of(rentAmount, quote.Total.Currency))
-        };
-
-        if (cleaningFeeAmount > 0)
-        {
-            lineItems.Add(new BookingLineItem(
-                Guid.CreateVersion7(),
-                bookingId,
-                BookingLineItemType.CleaningFee,
-                Money.Of(cleaningFeeAmount, quote.Total.Currency)));
-        }
-
-        var depositMoney = quote.DepositAmount.Amount > 0
-            ? quote.DepositAmount
-            : Money.Zero(quote.DepositAmount.Currency);
-        lineItems.Add(new BookingLineItem(
-            Guid.CreateVersion7(),
-            bookingId,
-            BookingLineItemType.Deposit,
-            depositMoney));
-
-        return lineItems;
-    }
-
-    private static CancellationPolicySnapshot BuildPolicySnapshot(BookingId bookingId, QuoteDto quote)
-    {
-        var policyJson = quote.Policy?.Tiers is { Count: > 0 }
-            ? JsonSerializer.Serialize(quote.Policy.Tiers.Select(t => new
-            {
-                t.HoursBeforeStart,
-                PenaltyPercent = Math.Clamp(100m - t.RefundPercent, 0m, 100m)
-            }))
-            : "[]";
-
-        return new CancellationPolicySnapshot(bookingId, policyJson);
     }
 
     private async Task<Result> PlaceHoldAndSaveAsync(
@@ -542,7 +546,7 @@ internal sealed class BookingApiService : IBookingApi
             booking.VehicleId,
             booking.Id.Value,
             period,
-            PendingHoldDuration,
+            Booking.PendingHoldDuration,
             ct);
 
         if (holdResult.IsFailure)
@@ -627,11 +631,6 @@ internal sealed class BookingApiService : IBookingApi
         return booking is not null ? booking : BookingsErrors.NotFound;
     }
 
-    private static Result EnsureParticipantOrAdmin(Booking booking, Guid actorId, bool isAdmin) =>
-        isAdmin || booking.CustomerId == actorId || booking.OwnerId == actorId
-            ? Result.Success()
-            : BookingsErrors.NotParticipant;
-
     private async Task<IReadOnlyList<BookingSummaryDto>> MapToSummaryDtosAsync(
         IReadOnlyList<Booking> bookings,
         CancellationToken ct)
@@ -648,7 +647,7 @@ internal sealed class BookingApiService : IBookingApi
                 vehicleCache[booking.VehicleId] = vehicle;
             }
 
-            var (totalRentAmount, _) = CalculateRentalAndDepositAmounts(booking);
+            var totalRentAmount = booking.GetTotalRentAmount().Amount;
 
             summaries.Add(new BookingSummaryDto(
                 booking.Id.Value,
@@ -659,7 +658,10 @@ internal sealed class BookingApiService : IBookingApi
                 booking.EndTime,
                 booking.Status.ToString(),
                 totalRentAmount,
-                booking.CreatedAt));
+                booking.CreatedAt,
+                booking.Purpose.ToString(),
+                booking.PurposeNote,
+                vehicle?.VehicleType ?? "Car"));
         }
 
         return summaries;
@@ -682,14 +684,9 @@ internal sealed class BookingApiService : IBookingApi
         var customerName = contactResult.IsSuccess ? contactResult.Value.FullName : string.Empty;
         var customerPhone = contactResult.IsSuccess ? contactResult.Value.Phone : string.Empty;
 
-        var (totalRentAmount, securityDepositAmount) = CalculateRentalAndDepositAmounts(booking);
-
-        DateTimeOffset? holdExpiresAt = booking.Status switch
-        {
-            BookingStatus.Pending => booking.CreatedAt.Add(PendingHoldDuration),
-            BookingStatus.Confirmed => booking.PaymentDeadline,
-            _ => null
-        };
+        var totalRentAmount = booking.GetTotalRentAmount().Amount;
+        var securityDepositAmount = booking.GetDepositAmount().Amount;
+        var holdExpiresAt = booking.GetHoldExpiresAt();
 
         var lineItems = booking.LineItems
             .Select(l => new BookingLineItemDto(
@@ -725,7 +722,30 @@ internal sealed class BookingApiService : IBookingApi
             holdExpiresAt,
             booking.CreatedAt,
             lineItems,
-            histories);
+            histories,
+            booking.Purpose.ToString(),
+            booking.PurposeNote,
+            vehicle?.VehicleType ?? "Car");
+    }
+
+    private static bool IsLicenseCompatible(string? vehicleType, IReadOnlyCollection<LicenseClass> verifiedClasses)
+    {
+        if (string.Equals(vehicleType, "Motorbike", StringComparison.OrdinalIgnoreCase))
+        {
+            return verifiedClasses.Any(c => c is LicenseClass.A1 or LicenseClass.A2 or LicenseClass.A or LicenseClass.IDP);
+        }
+
+        return verifiedClasses.Any(c => c is
+            LicenseClass.B1 or
+            LicenseClass.B2 or
+            LicenseClass.B or
+            LicenseClass.C or
+            LicenseClass.D1 or
+            LicenseClass.D2 or
+            LicenseClass.D or
+            LicenseClass.E or
+            LicenseClass.FC or
+            LicenseClass.IDP);
     }
 
     private static string FormatVehicleModel(VehicleSummaryDto? vehicle) =>
@@ -741,22 +761,6 @@ internal sealed class BookingApiService : IBookingApi
         BookingLineItemType.OverKmFee => "Over-kilometre surcharge",
         _ => type.ToString()
     };
-
-    private static Money SumLineItems(Booking booking, Func<BookingLineItem, bool> predicate) =>
-        booking.LineItems
-            .Where(predicate)
-            .Aggregate(Money.Zero(), (acc, item) => acc.Add(item.Amount));
-
-    private static decimal SumLineItemAmounts(Booking booking, Func<BookingLineItem, bool> predicate) =>
-        booking.LineItems
-            .Where(predicate)
-            .Sum(l => l.Amount.Amount);
-
-    private static (decimal TotalRentAmount, decimal DepositAmount) CalculateRentalAndDepositAmounts(Booking booking) =>
-        (
-            SumLineItemAmounts(booking, l => l.Type != BookingLineItemType.Deposit),
-            SumLineItemAmounts(booking, l => l.Type == BookingLineItemType.Deposit)
-        );
 
     private static bool TryParseStatus(string? status, out BookingStatus? parsedStatus)
     {

@@ -69,6 +69,10 @@ export function BookingCard({ booking }: BookingCardProps) {
           <span className="inline-flex items-center gap-1"><MapPin size={13} /> Pick-up location:</span>
           <span className="max-w-[65%] truncate text-right font-semibold text-foreground">{booking.pickupLocation || 'To be confirmed'}</span>
         </div>
+        <div className="flex items-start justify-between gap-3 text-muted-foreground pt-1 border-t border-border/50">
+          <span>Purpose:</span>
+          <span className="text-right font-semibold text-foreground">{booking.purpose === 'FamilyTrip' ? 'Family trip' : booking.purpose === 'AirportTransfer' ? 'Airport transfer' : booking.purpose || 'Personal'}{booking.purpose === 'Other' && booking.purposeNote ? ` · ${booking.purposeNote}` : ''}</span>
+        </div>
       </div>
 
       {/* Actions */}

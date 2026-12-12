@@ -1,6 +1,7 @@
 import type { VehicleInterest } from './kyc.types'
 
 export type TransmissionType = 'AUTOMATIC' | 'MANUAL'
+export type VehicleType = 'Car' | 'Motorbike'
 export type FuelType = 'GASOLINE' | 'DIESEL' | 'ELECTRIC' | 'HYBRID'
 
 export interface VehicleProvider {
@@ -27,6 +28,7 @@ export interface VehicleReview {
 
 export interface Vehicle {
   id: string
+  vehicleType: VehicleType
   name: string
   brand: string
   modelYear?: number
@@ -40,6 +42,7 @@ export interface Vehicle {
   location: string
   latitude?: number
   longitude?: number
+  distanceKm?: number
   features: string[]
   isAvailable: boolean
   depositAmount: number
@@ -55,6 +58,7 @@ export interface Vehicle {
 
 export interface VehicleFilterParams {
   category?: VehicleInterest | 'ALL'
+  vehicleType?: VehicleType | 'ALL'
   search?: string
   minPrice?: number
   maxPrice?: number
@@ -64,6 +68,8 @@ export interface VehicleFilterParams {
   latitude?: number
   longitude?: number
   brand?: string
+  model?: string
+  radiusKm?: number
   pickupAt?: string
   returnAt?: string
 }

@@ -1,3 +1,4 @@
+using CarRental.Modules.Bookings.Contracts.Enums;
 using CarRental.Modules.Bookings.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -52,6 +53,17 @@ internal sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .IsRequired()
             .HasMaxLength(500)
             .HasColumnName("pickup_location");
+
+        builder.Property(b => b.Purpose)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(RentalPurpose.Personal)
+            .IsRequired()
+            .HasColumnName("purpose");
+
+        builder.Property(b => b.PurposeNote)
+            .HasMaxLength(Booking.MaxPurposeNoteLength)
+            .HasColumnName("purpose_note");
 
         builder.Property(b => b.PaymentDeadline)
             .HasColumnName("payment_deadline");

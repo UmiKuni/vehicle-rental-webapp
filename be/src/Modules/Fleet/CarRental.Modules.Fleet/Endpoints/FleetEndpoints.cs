@@ -3,6 +3,7 @@ using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Audit.Contracts;
 using CarRental.Modules.Fleet.Contracts;
 using CarRental.Modules.Fleet.Contracts.Dtos;
+using CarRental.Modules.Fleet.Contracts.Enums;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,8 +16,8 @@ public static class FleetEndpoints
     {
         var group = app.MapGroup("/api/fleet").WithTags("Fleet");
 
-        group.MapGet("/brands", async (IFleetApi api, CancellationToken ct) =>
-            (await api.GetBrandsAsync(ct)).ToHttpResult())
+        group.MapGet("/brands", async (VehicleType? vehicleType, IFleetApi api, CancellationToken ct) =>
+            (await api.GetBrandsAsync(vehicleType, ct)).ToHttpResult())
             .Produces<IReadOnlyList<BrandDto>>(StatusCodes.Status200OK);
 
         group.MapGet("/brands/{brandId:guid}", async (Guid brandId, IFleetApi api, CancellationToken ct) =>
@@ -80,8 +81,8 @@ public static class FleetEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/models", async (Guid? brandId, IFleetApi api, CancellationToken ct) =>
-            (await api.GetModelsAsync(brandId, ct)).ToHttpResult())
+        group.MapGet("/models", async (Guid? brandId, VehicleType? vehicleType, IFleetApi api, CancellationToken ct) =>
+            (await api.GetModelsAsync(brandId, vehicleType, ct)).ToHttpResult())
             .Produces<IReadOnlyList<ModelDto>>(StatusCodes.Status200OK);
 
         group.MapGet("/models/{modelId:guid}", async (Guid modelId, IFleetApi api, CancellationToken ct) =>
@@ -97,7 +98,7 @@ public static class FleetEndpoints
                 entityName: "VehicleModel",
                 getEntityId: m => m.ModelId.ToString(),
                 execute: () => api.CreateModelAsync(dto, ct),
-                captureAfterState: m => new { m.ModelId, m.BrandId, m.Name },
+                captureAfterState: m => new { m.ModelId, m.BrandId, m.Name, m.VehicleType },
                 actorId: adminId,
                 ct: ct);
             return result.ToCreatedHttpResult(m => $"/api/fleet/models/{m.ModelId}");
@@ -116,7 +117,7 @@ public static class FleetEndpoints
                 getEntityId: m => m.ModelId.ToString(),
                 execute: () => api.UpdateModelAsync(modelId, dto, ct),
                 captureBeforeState: async () => (await api.GetModelAsync(modelId, ct)).Value,
-                captureAfterState: m => new { m.ModelId, m.Name },
+                captureAfterState: m => new { m.ModelId, m.Name, m.VehicleType },
                 actorId: adminId,
                 ct: ct);
             return result.ToHttpResult();
@@ -145,8 +146,8 @@ public static class FleetEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/vehicles", async (IFleetApi api, CancellationToken ct) =>
-            (await api.GetPublishedVehiclesAsync(ct)).ToHttpResult())
+        group.MapGet("/vehicles", async (VehicleType? vehicleType, IFleetApi api, CancellationToken ct) =>
+            (await api.GetPublishedVehiclesAsync(vehicleType, ct)).ToHttpResult())
             .Produces<IReadOnlyList<VehicleSummaryDto>>(StatusCodes.Status200OK);
 
         group.MapGet("/vehicles/{vehicleId:guid}", async (Guid vehicleId, IFleetApi api, CancellationToken ct) =>
@@ -255,6 +256,12 @@ public static class FleetEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/vehicles/{vehicleId:guid}/images", async (Guid vehicleId, ClaimsPrincipal principal, IFleetApi api, CancellationToken ct) =>
+            (await api.GetVehicleImagesAsync(vehicleId, GetUserId(principal), ct)).ToHttpResult())
+            .RequireAuthorization("OwnerOnly")
+            .Produces<IReadOnlyList<VehicleImageDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/vehicles/{vehicleId:guid}/images", async (
             Guid vehicleId,
             IFormFile file,
@@ -278,6 +285,13 @@ public static class FleetEndpoints
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPut("/vehicles/{vehicleId:guid}/images/{imageId:guid}/primary", async (
+            Guid vehicleId, Guid imageId, ClaimsPrincipal principal, IFleetApi api, CancellationToken ct) =>
+            (await api.SetPrimaryImageAsync(vehicleId, GetUserId(principal), imageId, ct)).ToHttpResult())
+            .RequireAuthorization("OwnerOnly")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapDelete("/vehicles/{vehicleId:guid}/images/{imageId:guid}", async (
             Guid vehicleId,
             Guid imageId,
@@ -287,6 +301,7 @@ public static class FleetEndpoints
             (await api.RemoveImageAsync(vehicleId, GetUserId(principal), imageId, ct)).ToHttpResult())
             .RequireAuthorization("OwnerOnly")
             .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return app;

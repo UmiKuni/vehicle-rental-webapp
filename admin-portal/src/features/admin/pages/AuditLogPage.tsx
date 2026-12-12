@@ -4,9 +4,10 @@ import { ChevronLeft, ChevronRight, RefreshCw, Search, ShieldAlert } from 'lucid
 import { auditApi } from '@/features/admin/api/audit.api'
 import type { AuditEntry, AuditFilters } from '@/features/admin/api/audit.api'
 import { getErrorMessage } from '@/shared/lib/query-client'
+import { DateTimeInput } from '../../../ui'
 
 const emptyFilters: AuditFilters = { page: 1, pageSize: 20 }
-const inputClass = 'h-10 w-full rounded-lg border border-[#d8e2e1] bg-white px-3 text-sm text-[#243331] outline-none focus:border-[#168a8c] focus:ring-2 focus:ring-[#168a8c]/10'
+const inputClass = 'h-10 w-full rounded-lg border border-[#d8e2e1] bg-white px-3 text-sm text-[#243331] outline-none focus:border-[#bdc9c6] focus:ring-2 focus:ring-[#687a75]/10'
 
 function StateValue({ value }: { value: string | null }) {
   if (!value) return <span className="text-[#879492]">No snapshot</span>
@@ -81,8 +82,8 @@ export default function AuditLogPage() {
       <label className="text-[11px] font-bold text-[#687a76]">Entity<input className={`${inputClass} mt-1.5 font-normal`} value={draft.entityName} onChange={(event) => setDraft({ ...draft, entityName: event.target.value })} placeholder="Booking, User, Vehicle…" /></label>
       <label className="text-[11px] font-bold text-[#687a76]">Entity ID<input className={`${inputClass} mt-1.5 font-normal`} value={draft.entityId} onChange={(event) => setDraft({ ...draft, entityId: event.target.value })} /></label>
       <label className="text-[11px] font-bold text-[#687a76]">Action<input className={`${inputClass} mt-1.5 font-normal`} value={draft.action} onChange={(event) => setDraft({ ...draft, action: event.target.value })} placeholder="RefundPayment…" /></label>
-      <label className="text-[11px] font-bold text-[#687a76]">From<input type="datetime-local" className={`${inputClass} mt-1.5 font-normal`} value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
-      <label className="text-[11px] font-bold text-[#687a76]">To<input type="datetime-local" className={`${inputClass} mt-1.5 font-normal`} value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
+      <label className="text-[11px] font-bold text-[#687a76]">From<DateTimeInput label="From" value={draft.from} onChange={value => setDraft(current => ({ ...current, from: value }))} /></label>
+      <label className="text-[11px] font-bold text-[#687a76]">To<DateTimeInput label="To" value={draft.to} onChange={value => setDraft(current => ({ ...current, to: value }))} /></label>
       <div className="flex items-end sm:col-span-2 xl:col-span-2"><button type="submit" className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#167b7d] px-4 text-xs font-bold text-white hover:bg-[#126a6c]"><Search size={15} />Apply filters</button></div>
     </form>
 

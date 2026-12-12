@@ -1,8 +1,10 @@
 import apiClient from '@/shared/lib/axios'
 import type { Booking, BookingStatus, CreateBookingPayload } from '@/types/booking.types'
+import type { VehicleType } from '@/types/vehicle.types'
 
 interface BookingSummaryDto {
   id: string
+  vehicleType: VehicleType
   vehicleId: string
   vehicleModel: string
   vehiclePlate: string
@@ -11,6 +13,8 @@ interface BookingSummaryDto {
   status: string
   totalAmount?: number
   createdAt: string
+  purpose?: string
+  purposeNote?: string | null
 }
 
 interface BookingDetailDto extends BookingSummaryDto {
@@ -21,6 +25,8 @@ interface BookingDetailDto extends BookingSummaryDto {
   pickupLocation: string
   totalRentAmount: number
   securityDepositAmount: number
+  purpose?: string
+  purposeNote?: string | null
 }
 
 interface PagedBookings {
@@ -60,12 +66,14 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
   const detail = dto as BookingDetailDto
   const vehicle = {
     id: dto.vehicleId,
+    vehicleType: dto.vehicleType,
     name: dto.vehicleModel,
     pricePerDay: (detail.totalRentAmount ?? dto.totalAmount ?? 0) / totalDays,
   }
 
   return {
     id: dto.id,
+    vehicleType: dto.vehicleType,
     bookingCode: dto.id.slice(0, 8).toUpperCase(),
     vehicleId: dto.vehicleId,
     vehicle,
@@ -81,6 +89,8 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
     pickupLocation: detail.pickupLocation ?? '',
     status: mapStatus(dto.status),
     createdAt: dto.createdAt,
+    purpose: (dto.purpose ?? 'Personal') as Booking['purpose'],
+    purposeNote: dto.purposeNote ?? undefined,
   }
 }
 
@@ -102,6 +112,8 @@ export const bookingApi = {
       pickupLocation: payload.pickupLocation.trim(),
       includeInsurance: false,
       notes: payload.note ?? null,
+      purpose: payload.purpose,
+      purposeNote: payload.purpose === 'Other' ? payload.purposeNote?.trim() : null,
     })
     return mapBooking(data)
   },

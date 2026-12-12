@@ -67,7 +67,7 @@ public static class HandoverEndpoints
                 principal.IsInRole("Admin"),
                 ct)).ToHttpResult())
         .WithName("GetHandoverById")
-        .WithSummary("Xem chi tiết biên bản, ảnh 4 góc & Odo")
+        .WithSummary("Xem chi tiết biên bản, ảnh 5 góc xe & Odo")
         .WithDescription("Retrieves full details of a vehicle handover report, including odometer, fuel level, corner photos, and digital signatures.")
         .Produces<HandoverDetailDto>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status403Forbidden)

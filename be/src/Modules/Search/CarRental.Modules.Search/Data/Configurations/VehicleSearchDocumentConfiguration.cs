@@ -42,6 +42,14 @@ public sealed class VehicleSearchDocumentConfiguration : IEntityTypeConfiguratio
             .HasMaxLength(32)
             .HasColumnName("transmission");
 
+        builder.Property(d => d.VehicleType)
+            .IsRequired()
+            .HasMaxLength(32)
+            .HasDefaultValue("Car")
+            .HasColumnName("vehicle_type");
+
+        builder.HasIndex(d => d.VehicleType);
+
         builder.Property(d => d.Address)
             .IsRequired()
             .HasMaxLength(500)

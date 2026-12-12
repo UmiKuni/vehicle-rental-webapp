@@ -1,3 +1,5 @@
+using CarRental.Modules.Bookings.Contracts.Enums;
+
 namespace CarRental.Modules.Bookings.Contracts.Dtos;
 
 public sealed record CreateBookingRequest(
@@ -6,7 +8,9 @@ public sealed record CreateBookingRequest(
     DateTimeOffset EndTime,
     string PickupLocation,
     bool IncludeInsurance,
-    string? Notes);
+    string? Notes,
+    string? Purpose = null,
+    string? PurposeNote = null);
 
 public sealed record BookingLineItemDto(
     Guid Id,
@@ -37,7 +41,10 @@ public sealed record BookingDetailDto(
     DateTimeOffset? HoldExpiresAt,
     DateTimeOffset CreatedAt,
     IReadOnlyList<BookingLineItemDto> LineItems,
-    IReadOnlyList<BookingStatusHistoryDto> StatusHistories);
+    IReadOnlyList<BookingStatusHistoryDto> StatusHistories,
+    string Purpose = nameof(RentalPurpose.Personal),
+    string? PurposeNote = null,
+    string VehicleType = "Car");
 
 public sealed record BookingSummaryDto(
     Guid Id,
@@ -48,7 +55,10 @@ public sealed record BookingSummaryDto(
     DateTimeOffset EndTime,
     string Status,
     decimal TotalAmount,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string Purpose = nameof(RentalPurpose.Personal),
+    string? PurposeNote = null,
+    string VehicleType = "Car");
 
 public sealed record RejectBookingRequest(string Reason);
 

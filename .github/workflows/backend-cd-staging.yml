@@ -1,0 +1,117 @@
+# ==============================================================================
+# GitHub Actions: Backend Continuous Deployment (Staging)
+# ==============================================================================
+# Required GitHub Repository Secret:
+#   - AZURE_CREDENTIALS : JSON output of `az ad sp create-for-rbac --sdk-auth`
+#                         scoped to `rg-carrental-staging` with Contributor role.
+#
+# Notes for Azure for Students:
+#   - Builds on the GitHub runner (not `az acr build`, as ACR Tasks are disabled).
+#   - Uses `az containerapp revision copy` (avoids Express identity update error).
+# ==============================================================================
+
+name: "Backend CD (Staging)"
+
+on:
+  workflow_run:
+    workflows: ["Backend CI (Build & Test)"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-cd-staging
+  cancel-in-progress: false
+
+# These names must match the Terraform naming in infra/main.tf (with name_suffix = "").
+env:
+  AZURE_RESOURCE_GROUP: "rg-carrental-staging"
+  ACR_NAME: "carrentalstagingacr"
+  ACR_LOGIN_SERVER: "carrentalstagingacr.azurecr.io"
+  IMAGE_NAME: "carrental-api"
+  CONTAINER_APP_NAME: "carrental-staging-api"
+
+jobs:
+  build-and-deploy:
+    name: "Build, Push & Deploy to Staging"
+    runs-on: ubuntu-latest
+    environment: staging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    env:
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Login to Azure Container Registry
+        run: az acr login --name ${{ env.ACR_NAME }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./be
+          file: ./be/Dockerfile
+          push: true
+          tags: |
+            ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ env.DEPLOY_SHA }}
+            ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy new revision to Azure Container Apps
+        run: |
+          az containerapp revision copy \
+            --name "${{ env.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ env.DEPLOY_SHA }}"
+
+      - name: Verify Staging Deployment
+        run: |
+          FQDN=$(az containerapp show \
+            --name "${{ env.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --query "properties.configuration.ingress.fqdn" -o tsv)
+          if [ -z "$FQDN" ]; then
+            echo "::error::Failed to retrieve Container App FQDN."
+            exit 1
+          fi
+          echo "Deployed to: https://${FQDN}"
+
+          for i in $(seq 1 24); do
+            STATUS=$(curl -sS -o /tmp/health.out -w "%{http_code}" --max-time 15 "https://${FQDN}/health" || true)
+            if [ "$STATUS" = "200" ]; then
+              echo "Health check passed (HTTP 200) on attempt ${i}/24."
+              {
+                echo "### Staging Deployment"
+                echo "- **URL:** https://${FQDN}"
+                echo "- **Commit:** \`${DEPLOY_SHA}\`"
+                echo "- **Health:** HTTP 200 (\`/health\`)"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Attempt ${i}/24: GET /health returned HTTP ${STATUS}, retrying in 10s..."
+            sleep 10
+          done
+
+          echo "::error::Staging health check failed after 24 attempts (last HTTP ${STATUS})."
+          cat /tmp/health.out || true
+          exit 1

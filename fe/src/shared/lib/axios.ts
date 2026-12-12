@@ -6,7 +6,6 @@ import { TOKEN_KEY, REFRESH_TOKEN_KEY } from '@/shared/constants'
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
 
 function getLoginPath(pathname: string) {
-  if (pathname.startsWith('/admin')) return '/admin/login'
   if (pathname.startsWith('/owner')) return '/owner/login'
   return '/profile/auth'
 }
@@ -42,7 +41,7 @@ function processQueue(error: unknown, token: string | null = null) {
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem(TOKEN_KEY)
-    if (token && config.headers) {
+    if (token && config.headers && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`
     }
     if (typeof FormData !== 'undefined' && config.data instanceof FormData) {

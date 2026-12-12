@@ -45,6 +45,20 @@ public static class DevelopmentDataSeeder
     private const string SeedPassword = "Password123!";
     private static readonly Guid AdminId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static readonly Guid SeedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000301");
+    private static readonly (
+        string Email,
+        string Phone,
+        string Name,
+        string Address,
+        DocumentVerificationStatus? IdStatus,
+        DocumentVerificationStatus? DriverLicenseStatus)[] AdditionalCustomers =
+    [
+        ("customer.verified.seed@example.com", "0900000110", "Verified Seed Customer", "10 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Verified, DocumentVerificationStatus.Verified),
+        ("customer.id-verified.seed@example.com", "0900000111", "ID-Verified Seed Customer", "11 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Verified, null),
+        ("customer.license-verified.seed@example.com", "0900000112", "License-Verified Seed Customer", "12 Nguyen Hue, Ho Chi Minh City", null, DocumentVerificationStatus.Verified),
+        ("customer.documents-pending.seed@example.com", "0900000113", "Pending Seed Customer", "13 Nguyen Hue, Ho Chi Minh City", DocumentVerificationStatus.Pending, DocumentVerificationStatus.Pending),
+        ("customer.unverified.seed@example.com", "0900000114", "Unverified Seed Customer", "14 Nguyen Hue, Ho Chi Minh City", null, null)
+    ];
 
     private static readonly (Guid Id, string Name)[] Brands =
     [
@@ -55,26 +69,37 @@ public static class DevelopmentDataSeeder
         (Guid.Parse("00000000-0000-0000-0000-000000000105"), "Mazda"),
         (Guid.Parse("00000000-0000-0000-0000-000000000106"), "Kia"),
         (Guid.Parse("00000000-0000-0000-0000-000000000107"), "Mitsubishi"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000108"), "Ford")
+        (Guid.Parse("00000000-0000-0000-0000-000000000108"), "Ford"),
+        (Guid.Parse("00000000-0000-0000-0000-000000000109"), "Yamaha"),
+        (Guid.Parse("00000000-0000-0000-0000-000000000110"), "Piaggio"),
+        (Guid.Parse("00000000-0000-0000-0000-000000000111"), "Suzuki")
     ];
 
-    private static readonly (Guid Id, Guid BrandId, string Name)[] Models =
+    private static readonly (Guid Id, Guid BrandId, string Name, VehicleType VehicleType)[] Models =
     [
-        (Guid.Parse("00000000-0000-0000-0000-000000000201"), Brands[0].Id, "Vios"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000202"), Brands[0].Id, "Camry"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000203"), Brands[1].Id, "VF 8"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000204"), Brands[1].Id, "VF 5 Plus"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000205"), Brands[1].Id, "VF 9"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000206"), Brands[2].Id, "City"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000207"), Brands[2].Id, "CR-V"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000208"), Brands[3].Id, "Accent"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000209"), Brands[3].Id, "Santa Fe"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000210"), Brands[4].Id, "Mazda 3"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000211"), Brands[4].Id, "CX-5"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000212"), Brands[5].Id, "Carnival"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000213"), Brands[5].Id, "Seltos"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000214"), Brands[6].Id, "Xpander"),
-        (Guid.Parse("00000000-0000-0000-0000-000000000215"), Brands[7].Id, "Everest")
+        (Guid.Parse("00000000-0000-0000-0000-000000000201"), Brands[0].Id, "Vios", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000202"), Brands[0].Id, "Camry", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000203"), Brands[1].Id, "VF 8", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000204"), Brands[1].Id, "VF 5 Plus", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000205"), Brands[1].Id, "VF 9", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000206"), Brands[2].Id, "City", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000207"), Brands[2].Id, "CR-V", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000208"), Brands[3].Id, "Accent", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000209"), Brands[3].Id, "Santa Fe", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000210"), Brands[4].Id, "Mazda 3", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000211"), Brands[4].Id, "CX-5", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000212"), Brands[5].Id, "Carnival", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000213"), Brands[5].Id, "Seltos", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000214"), Brands[6].Id, "Xpander", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000215"), Brands[7].Id, "Everest", VehicleType.Car),
+        (Guid.Parse("00000000-0000-0000-0000-000000000216"), Brands[2].Id, "Vision", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000217"), Brands[2].Id, "Air Blade 160", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000218"), Brands[2].Id, "SH 160i", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000219"), Brands[1].Id, "Klara S", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000220"), Brands[8].Id, "Exciter 155", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000221"), Brands[8].Id, "NVX 155", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000222"), Brands[9].Id, "Vespa Sprint", VehicleType.Motorbike),
+        (Guid.Parse("00000000-0000-0000-0000-000000000223"), Brands[10].Id, "Raider R150", VehicleType.Motorbike)
     ];
 
     public static async Task SeedAsync(this IApplicationBuilder app)
@@ -104,6 +129,7 @@ public static class DevelopmentDataSeeder
             await SeedAdminAsync(users, passwordHasher);
             var owner = await SeedOwnerAsync(users, passwordHasher);
             var customer = await SeedCustomerAsync(users, passwordHasher);
+            await SeedAdditionalCustomersAsync(users, passwordHasher);
             await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock);
             await RebuildSearchProjectionAsync(fleet, pricing, search, clock);
             var vehicle = await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
@@ -183,7 +209,8 @@ public static class DevelopmentDataSeeder
                 throw new InvalidOperationException($"Could not approve seed owner: {approvalResult.Error.Message}");
 
             owner.VerifyDocumentByTypeMock(DocumentType.CCCD, "mock/cccd/seed-owner.jpg");
-            owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner.jpg");
+            owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner-b2.jpg", LicenseClass.B2);
+            owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner-a1.jpg", LicenseClass.A1);
 
             db.Users.Add(owner);
             await db.SaveChangesAsync();
@@ -193,7 +220,10 @@ public static class DevelopmentDataSeeder
             if (!owner.IsIdVerified)
                 owner.VerifyDocumentByTypeMock(DocumentType.CCCD, "mock/cccd/seed-owner.jpg");
             if (!owner.IsDriverLicenseVerified)
-                owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner.jpg");
+            {
+                owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner-b2.jpg", LicenseClass.B2);
+                owner.VerifyDocumentByTypeMock(DocumentType.GPLX, "mock/gplx/seed-owner-a1.jpg", LicenseClass.A1);
+            }
 
             await db.SaveChangesAsync();
         }
@@ -226,6 +256,74 @@ public static class DevelopmentDataSeeder
         return customer;
     }
 
+    private static async Task SeedAdditionalCustomersAsync(
+        UsersDbContext db,
+        PasswordHasher<object> passwordHasher)
+    {
+        foreach (var seed in AdditionalCustomers)
+        {
+            if (await db.Users.AnyAsync(user => user.Email == seed.Email))
+                continue;
+
+            var result = User.Register(
+                seed.Email,
+                seed.Phone,
+                passwordHasher.HashPassword(new object(), SeedPassword));
+            if (result.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer {seed.Email}: {result.Error.Message}");
+
+            var customer = result.Value;
+            var profileResult = customer.UpdateProfile(seed.Name, seed.Address);
+            if (profileResult.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer profile {seed.Email}: {profileResult.Error.Message}");
+
+            SeedCustomerDocument(customer, DocumentType.CCCD, seed.IdStatus);
+            SeedCustomerDocument(customer, DocumentType.GPLX, seed.DriverLicenseStatus);
+            db.Users.Add(customer);
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static void SeedCustomerDocument(
+        User customer,
+        DocumentType type,
+        DocumentVerificationStatus? status)
+    {
+        if (status is null)
+            return;
+
+        if (type == DocumentType.GPLX && status.Value == DocumentVerificationStatus.Verified)
+        {
+            var b2Result = customer.VerifyDocumentByTypeMock(
+                DocumentType.GPLX,
+                $"mock/gplx/seed/{customer.Id.Value:N}-b2.jpg",
+                LicenseClass.B2);
+            if (b2Result.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer GPLX B2 document: {b2Result.Error.Message}");
+
+            var a1Result = customer.VerifyDocumentByTypeMock(
+                DocumentType.GPLX,
+                $"mock/gplx/seed/{customer.Id.Value:N}-a1.jpg",
+                LicenseClass.A1);
+            if (a1Result.IsFailure)
+                throw new InvalidOperationException($"Could not create seed customer GPLX A1 document: {a1Result.Error.Message}");
+
+            return;
+        }
+
+        var storageKey = $"mock/{type.ToString().ToLowerInvariant()}/seed/{customer.Id.Value:N}.jpg";
+        var result = status.Value switch
+        {
+            DocumentVerificationStatus.Pending => customer.AddIdentityDocument(type, storageKey),
+            DocumentVerificationStatus.Verified => customer.VerifyDocumentByTypeMock(type, storageKey),
+            _ => throw new InvalidOperationException($"Unsupported seed document status: {status}")
+        };
+
+        if (result.IsFailure)
+            throw new InvalidOperationException($"Could not create seed customer {type} document: {result.Error.Message}");
+    }
+
     private static async Task<Booking> SeedBookingAsync(
         BookingDbContext db,
         Guid ownerId,
@@ -241,14 +339,12 @@ public static class DevelopmentDataSeeder
 
         var now = clock.GetUtcNow();
         var period = new DateTimeRange(now.AddDays(2), now.AddDays(5));
-        var policy = new CancellationPolicySnapshot(
-            BookingId.From(SeedBookingId),
-            """{"freeCancellationHours":48,"penaltyPercent":50}""");
-        var lineItems = new List<BookingLineItem>
-        {
-            new(Guid.CreateVersion7(), BookingId.From(SeedBookingId), BookingLineItemType.Rent, Money.Of(1_950_000)),
-            new(Guid.CreateVersion7(), BookingId.From(SeedBookingId), BookingLineItemType.Deposit, Money.Of(2_000_000))
-        };
+        CancellationRefundTierInput[] policyTiers =
+        [
+            new(48, 100m),
+            new(24, 70m),
+            new(0, 0m)
+        ];
 
         var result = Booking.Request(
             customerId,
@@ -256,10 +352,14 @@ public static class DevelopmentDataSeeder
             vehicleId,
             period,
             "Seed pickup - District 1",
-            lineItems,
-            policy,
+            Money.Of(1_950_000),
+            null,
+            Money.Of(2_000_000),
+            policyTiers,
             now,
-            BookingId.From(SeedBookingId));
+            BookingId.From(SeedBookingId),
+            purpose: RentalPurpose.FamilyTrip,
+            purposeNote: "Seed weekend family trip");
         if (result.IsFailure)
             throw new InvalidOperationException($"Could not create seed booking: {result.Error.Message}");
 
@@ -286,7 +386,10 @@ public static class DevelopmentDataSeeder
             return;
 
         var now = clock.GetUtcNow();
-        calendar = VehicleCalendar.Create(vehicleId, now);
+        var calendarResult = VehicleCalendar.Create(vehicleId, now);
+        if (calendarResult.IsFailure)
+            throw new InvalidOperationException($"Could not create seed availability calendar: {calendarResult.Error.Message}");
+        calendar = calendarResult.Value;
         var result = calendar.PlaceHold(
             booking.Id.Value,
             new DateTimeRange(booking.StartTime, booking.EndTime),
@@ -493,13 +596,23 @@ public static class DevelopmentDataSeeder
         foreach (var brand in Brands)
         {
             if (!await fleet.VehicleBrands.AnyAsync(item => item.Id == brand.Id))
-                fleet.VehicleBrands.Add(new VehicleBrand(brand.Id, brand.Name));
+            {
+                var result = VehicleBrand.Create(brand.Id, brand.Name);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleBrands.Add(result.Value);
+            }
         }
 
         foreach (var model in Models)
         {
             if (!await fleet.VehicleModels.AnyAsync(item => item.Id == model.Id))
-                fleet.VehicleModels.Add(new VehicleModel(model.Id, model.BrandId, model.Name));
+            {
+                var result = VehicleModel.Create(model.Id, model.BrandId, model.Name, model.VehicleType);
+                if (result.IsFailure)
+                    throw new InvalidOperationException(result.Error.Message);
+                fleet.VehicleModels.Add(result.Value);
+            }
         }
 
         await fleet.SaveChangesAsync();
@@ -683,6 +796,101 @@ public static class DevelopmentDataSeeder
             1_800_000,
             2_100_000,
             clock);
+
+        await SeedVehicleAsync(
+            fleet,
+            pricing,
+            ownerId,
+            "59P1-100.01",
+            Brands[2].Id,
+            Models[15].Id,
+            TransmissionType.Auto,
+            2,
+            new GeoPoint(10.7769, 106.7009),
+            "10 Dong Khoi, District 1, Ho Chi Minh City",
+            120_000,
+            150_000,
+            clock,
+            VehicleType.Motorbike,
+            depositAmount: 500_000,
+            kmLimit: 150,
+            hourlyRate: 25_000);
+
+        await SeedVehicleAsync(
+            fleet,
+            pricing,
+            ownerId,
+            "59P1-100.02",
+            Brands[2].Id,
+            Models[16].Id,
+            TransmissionType.Auto,
+            2,
+            new GeoPoint(10.7820, 106.6950),
+            "55 Pasteur, District 3, Ho Chi Minh City",
+            160_000,
+            200_000,
+            clock,
+            VehicleType.Motorbike,
+            depositAmount: 800_000,
+            kmLimit: 180,
+            hourlyRate: 30_000);
+
+        await SeedVehicleAsync(
+            fleet,
+            pricing,
+            ownerId,
+            "59P1-100.03",
+            Brands[8].Id,
+            Models[19].Id,
+            TransmissionType.Manual,
+            2,
+            new GeoPoint(10.8020, 106.6530),
+            "112 Hoang Van Thu, Phu Nhuan, Ho Chi Minh City",
+            180_000,
+            220_000,
+            clock,
+            VehicleType.Motorbike,
+            depositAmount: 1_000_000,
+            kmLimit: 200,
+            hourlyRate: 35_000);
+
+        await SeedVehicleAsync(
+            fleet,
+            pricing,
+            ownerId,
+            "59P1-100.04",
+            Brands[1].Id,
+            Models[18].Id,
+            TransmissionType.Auto,
+            2,
+            new GeoPoint(10.8041, 106.7368),
+            "48 Xuan Thuy, Thu Duc City, Ho Chi Minh City",
+            140_000,
+            170_000,
+            clock,
+            VehicleType.Motorbike,
+            depositAmount: 500_000,
+            kmLimit: 150,
+            hourlyRate: 25_000);
+
+        await SeedVehicleAsync(
+            fleet,
+            pricing,
+            ownerId,
+            "59P1-100.05",
+            Brands[9].Id,
+            Models[21].Id,
+            TransmissionType.Auto,
+            2,
+            new GeoPoint(10.7745, 106.6980),
+            "88 Le Loi, District 1, Ho Chi Minh City",
+            250_000,
+            300_000,
+            clock,
+            VehicleType.Motorbike,
+            depositAmount: 1_500_000,
+            kmLimit: 180,
+            hourlyRate: 45_000);
     }
 
     private static async Task RebuildSearchProjectionAsync(
@@ -726,7 +934,8 @@ public static class DevelopmentDataSeeder
                 vehicle.Transmission.ToString(),
                 vehicle.Location,
                 vehicle.Address,
-                now);
+                now,
+                vehicle.VehicleType.ToString());
             document.ApplyPrice(
                 Math.Min(plan.WeekdayRate.Amount, plan.WeekendRate.Amount),
                 now);
@@ -748,7 +957,11 @@ public static class DevelopmentDataSeeder
         string address,
         long weekdayRate,
         long weekendRate,
-        TimeProvider clock)
+        TimeProvider clock,
+        VehicleType vehicleType = VehicleType.Car,
+        long depositAmount = 2_000_000,
+        int kmLimit = 300,
+        long? hourlyRate = 80_000)
     {
         var vehicle = await fleet.Vehicles.FirstOrDefaultAsync(item => item.PlateNumber == plateNumber);
         if (vehicle is null)
@@ -761,7 +974,8 @@ public static class DevelopmentDataSeeder
                 transmission,
                 seats,
                 location,
-                address);
+                address,
+                vehicleType);
             if (result.IsFailure)
                 throw new InvalidOperationException($"Could not create seed vehicle {plateNumber}: {result.Error.Message}");
 
@@ -788,10 +1002,10 @@ public static class DevelopmentDataSeeder
                 vehicle.Id.Value,
                 Money.Of(weekdayRate),
                 Money.Of(weekendRate),
-                Money.Of(2_000_000),
-                300,
+                Money.Of(depositAmount),
+                kmLimit,
                 clock.GetUtcNow(),
-                Money.Of(80_000));
+                hourlyRate.HasValue ? Money.Of(hourlyRate.Value) : null);
             if (result.IsFailure)
                 throw new InvalidOperationException($"Could not create pricing for seed vehicle {plateNumber}: {result.Error.Message}");
 

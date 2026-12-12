@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CarRental.BuildingBlocks.Domain;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.Modules.Availability.Contracts.Enums;
@@ -31,6 +32,16 @@ internal class CalendarEntry : Entity<Guid>
         ExpiresAt = expiresAt;
         BookingId = bookingId;
         Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+    }
+
+    public static Expression<Func<CalendarEntry, bool>> IsActiveAtExpression(DateTimeOffset now) =>
+        e => e.Type != CalendarEntryType.Hold || (e.ExpiresAt.HasValue && e.ExpiresAt.Value > now);
+
+    public static Expression<Func<CalendarEntry, bool>> OverlapsExpression(DateTimeRange range)
+    {
+        var start = range.Start;
+        var end = range.End;
+        return e => e.TimeRange.Start < end && e.TimeRange.End > start;
     }
 
     public bool IsActive(DateTimeOffset now)

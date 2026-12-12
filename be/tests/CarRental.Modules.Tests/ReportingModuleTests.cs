@@ -118,4 +118,134 @@ public class ReportingModuleTests
         processed.EventId.Should().Be(eventId);
         processed.ProcessedAt.Should().Be(processedAt);
     }
+
+    [Fact]
+    public void BookingReportProjection_CalculateRevenueBreakdown_ShouldRoundCommissionAndClampRefund()
+    {
+        var projection = BookingReportProjection.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "51A-12345",
+            "Mazda CX-5",
+            TodayUtc,
+            TodayUtc.AddDays(2),
+            2_555m,
+            TodayUtc);
+
+        var (gross, commission, net) = projection.CalculateRevenueBreakdown();
+        gross.Should().Be(2_555m);
+        commission.Should().Be(256m);
+        net.Should().Be(2_299m);
+
+        projection.ApplyRefund(1_000m);
+        var afterPartial = projection.CalculateRevenueBreakdown();
+        afterPartial.GrossRent.Should().Be(1_555m);
+        afterPartial.PlatformCommission.Should().Be(156m);
+        afterPartial.NetIncome.Should().Be(1_399m);
+
+        projection.ApplyRefund(5_000m);
+        var afterOverRefund = projection.CalculateRevenueBreakdown();
+        afterOverRefund.GrossRent.Should().Be(0m);
+        afterOverRefund.PlatformCommission.Should().Be(0m);
+        afterOverRefund.NetIncome.Should().Be(0m);
+    }
+
+    [Fact]
+    public void BookingReportProjection_RevenueEligibility_ShouldMatchExpressionAcrossStatuses()
+    {
+        var predicate = BookingReportProjection.RevenueEligibleExpression.Compile();
+
+        BookingReportProjection BuildProjection(Action<BookingReportProjection>? mutate = null)
+        {
+            var p = BookingReportProjection.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "51A-99999",
+                "Honda Civic",
+                TodayUtc,
+                TodayUtc.AddDays(1),
+                1_000_000m,
+                TodayUtc);
+            mutate?.Invoke(p);
+            return p;
+        }
+
+        var pendingUnpaid = BuildProjection();
+        var pendingWithPayment = BuildProjection(p => p.RecordPayment(500_000m, TodayUtc));
+        pendingWithPayment.MarkPaid(TodayUtc);
+        var paid = BuildProjection(p => p.MarkPaid(TodayUtc));
+        var inProgress = BuildProjection(p => p.MarkInProgress());
+        var completed = BuildProjection(p => p.MarkCompleted(TodayUtc));
+        var cancelledAfterPaid = BuildProjection(p =>
+        {
+            p.RecordPayment(1_000_000m, TodayUtc);
+            p.MarkCancelled(TodayUtc);
+        });
+        var rejected = BuildProjection(p => p.MarkRejected());
+        var expired = BuildProjection(p => p.MarkExpired());
+
+        var cases = new (BookingReportProjection Projection, bool Expected)[]
+        {
+            (pendingUnpaid, false),
+            (paid, true),
+            (inProgress, true),
+            (completed, true),
+            (cancelledAfterPaid, false),
+            (rejected, false),
+            (expired, false)
+        };
+
+        foreach (var (projection, expected) in cases)
+        {
+            projection.IsRevenueEligible().Should().Be(expected);
+            predicate(projection).Should().Be(expected);
+        }
+    }
+
+    [Fact]
+    public void DailyBookingStats_KpiFormulas_ShouldComputeConsistentCommissionAndCancellationRate()
+    {
+        DailyBookingStats.CalculateMonthlyPlatformFee(2_555m).Should().Be(256m);
+        DailyBookingStats.CalculateMonthlyPlatformFee(-100m).Should().Be(0m);
+
+        DailyBookingStats.CalculateCancellationRatePercent(0, 0).Should().Be(0m);
+        DailyBookingStats.CalculateCancellationRatePercent(1, 3).Should().Be(33.33m);
+        DailyBookingStats.CalculateCancellationRatePercent(1, 4).Should().Be(25.00m);
+    }
+
+    [Fact]
+    public void ReportingDateRange_And_BillingPeriod_ShouldEnforceWindowAndTimezonePolicies()
+    {
+        // 2026-10-31 18:00:00 UTC -> 2026-11-01 01:00:00 UTC+7
+        var vnMonthRolloverUtc = new DateTimeOffset(2026, 10, 31, 18, 0, 0, TimeSpan.Zero);
+
+        var defaultRange = ReportingDateRange.Create(null, null, vnMonthRolloverUtc);
+        defaultRange.IsSuccess.Should().BeTrue();
+        defaultRange.Value.StartDate.Should().Be(new DateOnly(2026, 10, 26));
+        defaultRange.Value.EndDate.Should().Be(new DateOnly(2026, 11, 1));
+
+        ReportingDateRange.Create(new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 5), vnMonthRolloverUtc)
+            .Error.Code.Should().Be("reporting.invalid_date_range");
+
+        ReportingDateRange.Create(new DateOnly(2025, 1, 1), new DateOnly(2026, 1, 2), vnMonthRolloverUtc)
+            .Error.Code.Should().Be("reporting.range_too_large");
+
+        ReportingDateRange.Create(new DateOnly(2025, 1, 1), new DateOnly(2026, 1, 1), vnMonthRolloverUtc)
+            .IsSuccess.Should().BeTrue();
+
+        var currentPeriod = ReportingBillingPeriod.CurrentFor(vnMonthRolloverUtc);
+        currentPeriod.Year.Should().Be(2026);
+        currentPeriod.Month.Should().Be(11);
+
+        var (startUtc, endUtc, startDate, endDate) = currentPeriod.ToUtcRange();
+        startUtc.Should().Be(new DateTimeOffset(2026, 10, 31, 17, 0, 0, TimeSpan.Zero));
+        endUtc.Should().Be(new DateTimeOffset(2026, 11, 30, 17, 0, 0, TimeSpan.Zero));
+        startDate.Should().Be(new DateOnly(2026, 11, 1));
+        endDate.Should().Be(new DateOnly(2026, 11, 30));
+
+        ReportingBillingPeriod.Create(13, 2026, vnMonthRolloverUtc).Error.Code.Should().Be("reporting.invalid_period");
+        ReportingBillingPeriod.Create(1, 1999, vnMonthRolloverUtc).Error.Code.Should().Be("reporting.invalid_period");
+    }
 }

@@ -10,6 +10,7 @@ using CarRental.Modules.Fleet.Contracts.Enums;
 using CarRental.Modules.Fleet.Data;
 using CarRental.Modules.Fleet.Entities;
 using CarRental.Modules.Pricing.Contracts.Dtos;
+using CarRental.Modules.Users.Contracts.Enums;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -25,24 +26,26 @@ public class BookingsIntegrationTests : IntegrationTestBase
     private async Task<Guid> SeedPublishedVehicleWithPricingAsync(
         HttpClient ownerClient,
         Guid ownerId,
-        string plateNumber)
+        string plateNumber,
+        VehicleType vehicleType = VehicleType.Car)
     {
         Guid vehicleId;
         using (var scope = CreateScope())
         {
             var fleetDb = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-            var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-            var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Camry");
+            var brand = VehicleBrand.Create(Guid.NewGuid(), vehicleType == VehicleType.Motorbike ? $"Honda-{plateNumber}" : $"Toyota-{plateNumber}").Value;
+            var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, vehicleType == VehicleType.Motorbike ? "Vision" : "Camry", vehicleType).Value;
             var vehicle = Vehicle.Create(
                 ownerId,
                 plateNumber,
                 brand.Id,
                 model.Id,
                 TransmissionType.Auto,
-                5,
+                vehicleType == VehicleType.Motorbike ? 2 : 5,
                 new GeoPoint(10.7769, 106.7009),
-                "District 1, HCMC").Value;
+                "District 1, HCMC",
+                vehicleType).Value;
 
             vehicle.AddImage("vehicles/img1.jpg");
             vehicle.AddImage("vehicles/img2.jpg");
@@ -264,5 +267,143 @@ public class BookingsIntegrationTests : IntegrationTestBase
         var nonOverlapResponses = await Task.WhenAll(nonOverlapTasks);
         nonOverlapResponses.Select(r => r.StatusCode)
             .Should().AllBeEquivalentTo(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task OwnerCancelBooking_AsOwner_ShouldCancelConfirmedBookingAndReleaseAvailabilityHold()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_book_cancel@example.com",
+            "0901110077",
+            taxCode: "0102030577");
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_book_cancel@example.com",
+            "0901110078");
+
+        var vehicleId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "51A-700.77");
+        var start = DateTimeOffset.UtcNow.AddDays(6);
+        var end = DateTimeOffset.UtcNow.AddDays(8);
+
+        var createResponse = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null));
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await createResponse.Content.ReadFromJsonAsync<BookingDetailDto>())!;
+
+        var approveResponse = await ownerClient.PutAsync($"/api/bookings/{created.Id}/approve", null);
+        approveResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Customer cannot call owner-cancel -> 403
+        var customerAttempt = await customerClient.PutAsJsonAsync(
+            $"/api/bookings/{created.Id}/owner-cancel",
+            new CancelBookingRequest("Customer should be forbidden"));
+        customerAttempt.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Owner cancels confirmed booking -> 200 OK, zero penalty, hold released
+        var ownerCancelResponse = await ownerClient.PutAsJsonAsync(
+            $"/api/bookings/{created.Id}/owner-cancel",
+            new CancelBookingRequest("Vehicle unavailable due to accident"));
+        ownerCancelResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var cancelled = await ownerCancelResponse.Content.ReadFromJsonAsync<BookingCancellationResultDto>();
+        cancelled.Should().NotBeNull();
+        cancelled!.BookingId.Should().Be(created.Id);
+        cancelled.Status.Should().Be(nameof(BookingStatus.Cancelled));
+        cancelled.PenaltyAmount.Should().Be(0m);
+        cancelled.RefundAmount.Should().Be(0m);
+        cancelled.CancellationReason.Should().Be("Vehicle unavailable due to accident");
+
+        using var scope = CreateScope();
+        var availabilityApi = scope.ServiceProvider.GetRequiredService<IAvailabilityApi>();
+        var available = await availabilityApi.CheckAvailabilityAsync(vehicleId, new DateTimeRange(start, end));
+        available.IsSuccess.Should().BeTrue();
+        available.Value.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateBooking_WithRentalPurpose_ShouldValidateAndPersistInDatabase()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_book_purpose@example.com",
+            "0901110088",
+            taxCode: "0102030588");
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_book_purpose@example.com",
+            "0901110089");
+
+        var vehicleId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "51A-700.88");
+        var start = DateTimeOffset.UtcNow.AddDays(4);
+        var end = DateTimeOffset.UtcNow.AddDays(6);
+
+        // 1. Invalid purpose -> 400
+        var invalidResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "InvalidPurpose"));
+        invalidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 2. Other without PurposeNote -> 400
+        var missingNoteResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: " "));
+        missingNoteResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 3. Valid Other with PurposeNote -> 201 and persisted across GET detail and list
+        var createResp = await customerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: "Company team offsite"));
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await createResp.Content.ReadFromJsonAsync<BookingDetailDto>();
+        created.Should().NotBeNull();
+        created!.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        created.PurposeNote.Should().Be("Company team offsite");
+
+        var getByIdResp = await customerClient.GetAsync($"/api/bookings/{created.Id}");
+        getByIdResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fetched = await getByIdResp.Content.ReadFromJsonAsync<BookingDetailDto>();
+        fetched!.Purpose.Should().Be(nameof(RentalPurpose.Other));
+        fetched.PurposeNote.Should().Be("Company team offsite");
+
+        var myResp = await customerClient.GetAsync("/api/bookings/me?page=1&pageSize=10");
+        myResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var myBookings = await myResp.Content.ReadFromJsonAsync<PagedResult<BookingSummaryDto>>();
+        myBookings!.Items.Should().ContainSingle(b =>
+            b.Id == created.Id
+            && b.Purpose == nameof(RentalPurpose.Other)
+            && b.PurposeNote == "Company team offsite");
+    }
+
+    [Fact]
+    public async Task CreateBooking_WithA1LicenseOnly_ShouldAllowMotorbikeAndRejectCar()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_license_check@example.com",
+            "0901110098",
+            taxCode: "0102030598");
+        var (a1CustomerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_a1_only@example.com",
+            "0901110099",
+            licenseClasses: [LicenseClass.A1]);
+
+        var carId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "51A-700.98", VehicleType.Car);
+        var motorbikeId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "59P1-700.99", VehicleType.Motorbike);
+        var start = DateTimeOffset.UtcNow.AddDays(4);
+        var end = DateTimeOffset.UtcNow.AddDays(6);
+
+        var carAttempt = await a1CustomerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(carId, start, end, "District 1, HCMC", false, null));
+        carAttempt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var carErrorBody = await carAttempt.Content.ReadAsStringAsync();
+        carErrorBody.Should().Contain("booking.incompatible_driver_license");
+
+        var bikeAttempt = await a1CustomerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(motorbikeId, start, end, "District 1, HCMC", false, null));
+        bikeAttempt.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await bikeAttempt.Content.ReadFromJsonAsync<BookingDetailDto>();
+        created.Should().NotBeNull();
+        created!.VehicleType.Should().Be("Motorbike");
     }
 }

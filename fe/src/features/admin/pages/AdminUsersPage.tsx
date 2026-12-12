@@ -74,7 +74,7 @@ export default function AdminUsersPage() {
   const totalCount = users.data?.totalCount ?? 0
 
   return (
-    <div className="space-y-5">
+    <div className="admin-page space-y-5">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="mb-1.5 text-[10px] font-extrabold tracking-[.14em] text-[#178b8d]">
@@ -211,8 +211,7 @@ export default function AdminUsersPage() {
                         Account list is temporarily unavailable
                       </h3>
                       <p className="mb-4 mt-1 max-w-md text-xs leading-relaxed text-[#7c887f]">
-                        We couldn’t get account data from the users service. Check the API
-                        connection, then try again.
+                        We couldn’t load account data. Check your connection, then try again.
                       </p>
                       <Button
                         variant="outline"
@@ -374,7 +373,7 @@ export default function AdminUsersPage() {
             </code>
             {mutation.isError && (
               <p role="alert" className="mt-3 text-sm font-medium text-red-700">
-                The API could not complete this request.
+                Could not complete this request. Please try again.
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">

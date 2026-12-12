@@ -8,6 +8,7 @@ public interface IFleetApi
 {
     Task<Result<VehicleSummaryDto>> GetVehicleSummaryAsync(Guid vehicleId, CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(CancellationToken ct = default);
+    Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(VehicleType? vehicleType, CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetOwnerVehiclesAsync(Guid ownerId, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> CreateVehicleAsync(CreateVehicleDto dto, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> UpdateVehicleAsync(Guid vehicleId, Guid ownerId, UpdateVehicleDto dto, CancellationToken ct = default);
@@ -24,13 +25,17 @@ public interface IFleetApi
         string fileName,
         string contentType,
         CancellationToken ct = default);
+    Task<Result<IReadOnlyList<VehicleImageDto>>> GetVehicleImagesAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default);
+    Task<Result> SetPrimaryImageAsync(Guid vehicleId, Guid ownerId, Guid imageId, CancellationToken ct = default);
     Task<Result> RemoveImageAsync(Guid vehicleId, Guid ownerId, Guid imageId, CancellationToken ct = default);
     Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(CancellationToken ct = default);
+    Task<Result<IReadOnlyList<BrandDto>>> GetBrandsAsync(VehicleType? vehicleType, CancellationToken ct = default);
     Task<Result<BrandDto>> GetBrandAsync(Guid brandId, CancellationToken ct = default);
     Task<Result<BrandDto>> CreateBrandAsync(CreateBrandDto dto, CancellationToken ct = default);
     Task<Result<BrandDto>> UpdateBrandAsync(Guid brandId, UpdateBrandDto dto, CancellationToken ct = default);
     Task<Result> DeleteBrandAsync(Guid brandId, CancellationToken ct = default);
     Task<Result<IReadOnlyList<ModelDto>>> GetModelsAsync(Guid? brandId = null, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<ModelDto>>> GetModelsAsync(Guid? brandId, VehicleType? vehicleType, CancellationToken ct = default);
     Task<Result<ModelDto>> GetModelAsync(Guid modelId, CancellationToken ct = default);
     Task<Result<ModelDto>> CreateModelAsync(CreateModelDto dto, CancellationToken ct = default);
     Task<Result<ModelDto>> UpdateModelAsync(Guid modelId, UpdateModelDto dto, CancellationToken ct = default);

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck, Car, Sparkles, Plus } from 'lucide-react'
+import { Car, Sparkles, Plus } from 'lucide-react'
 import { useBookings } from '../hooks/useBookings'
 import { BookingCard } from '../components/BookingCard'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
@@ -23,13 +23,9 @@ export default function MyBookingsPage() {
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <CalendarCheck className="size-5 text-[#1a8a9d]" />
+          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
             My Trips
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Manage your vehicle reservations and travel history
-          </p>
         </div>
 
         <Link

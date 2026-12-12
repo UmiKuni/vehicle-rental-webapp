@@ -21,7 +21,7 @@ public static class UsersEndpoints
         group.MapPost("/register", async (RegisterUserDto dto, IUsersApi api, CancellationToken ct) =>
         {
             var result = await api.RegisterAsync(dto, ct);
-            return result.ToCreatedHttpResult(u => $"/api/users/{u.UserId}");
+            return result.ToCreatedHttpResult(u => $"/api/users/{u.UserId}/profile");
         })
         .WithName("RegisterUser")
         .WithSummary("Register a customer account.")
@@ -62,6 +62,58 @@ public static class UsersEndpoints
         .WithSummary("Revoke a refresh token.")
         .Produces(StatusCodes.Status204NoContent);
 
+        group.MapPost("/verify-email", async (VerifyEmailDto dto, IUsersApi api, CancellationToken ct) =>
+        {
+            var result = await api.VerifyEmailAsync(dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("VerifyEmail")
+        .WithSummary("Verify a user's email address using a verification token.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/resend-verification", async (ResendVerificationEmailDto dto, IUsersApi api, CancellationToken ct) =>
+        {
+            var result = await api.ResendVerificationEmailAsync(dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("ResendVerificationEmail")
+        .WithSummary("Request a new email verification link.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/forgot-password", async (ForgotPasswordDto dto, IUsersApi api, CancellationToken ct) =>
+        {
+            var result = await api.ForgotPasswordAsync(dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("ForgotPassword")
+        .WithSummary("Request a password reset email.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/reset-password", async (ResetPasswordDto dto, IUsersApi api, CancellationToken ct) =>
+        {
+            var result = await api.ResetPasswordAsync(dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("ResetPassword")
+        .WithSummary("Reset a user's password using a reset token.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        group.MapPost("/oauth/{provider}", async (string provider, OAuthLoginDto dto, IUsersApi api, CancellationToken ct) =>
+        {
+            var result = await api.LoginWithOAuthAsync(provider, dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("OAuthLogin")
+        .WithSummary("Authenticate or register using an external OAuth provider.")
+        .Produces<AuthResultDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
         var unverifiedAllowed = group.MapGroup(string.Empty)
             .RequireAuthorization("UnverifiedUserAllowed");
 
@@ -78,6 +130,39 @@ public static class UsersEndpoints
         .Produces<CurrentUserDto>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status404NotFound);
+
+        unverifiedAllowed.MapPost("/me/oauth/{provider}", async (
+            string provider,
+            OAuthLoginDto dto,
+            ClaimsPrincipal principal,
+            IUsersApi api,
+            CancellationToken ct) =>
+        {
+            var result = await api.LinkOAuthProviderAsync(GetUserId(principal), provider, dto, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("LinkMyOAuthProvider")
+        .WithSummary("Link an external OAuth provider to the current user account.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        unverifiedAllowed.MapDelete("/me/oauth/{provider}", async (
+            string provider,
+            ClaimsPrincipal principal,
+            IUsersApi api,
+            CancellationToken ct) =>
+        {
+            var result = await api.UnlinkOAuthProviderAsync(GetUserId(principal), provider, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("UnlinkMyOAuthProvider")
+        .WithSummary("Unlink an external OAuth provider from the current user account.")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
 
         unverifiedAllowed.MapGet("/me/verification-status", async (
             ClaimsPrincipal principal,
@@ -200,6 +285,7 @@ public static class UsersEndpoints
 
         unverifiedAllowed.MapPost("/me/documents/{type}", async (
         DocumentType type,
+        LicenseClass? licenseClass,
         IFormFile file,
         ClaimsPrincipal principal,
         IUsersApi api,
@@ -218,9 +304,10 @@ public static class UsersEndpoints
                     stream,
                     file.FileName,
                     file.ContentType,
+                    licenseClass,
                     ct),
                 captureBeforeState: async () => (await api.GetVerificationStatusAsync(actorId, ct)).Value,
-                captureAfterState: _ => new { DocumentType = type.ToString(), FileName = file.FileName },
+                captureAfterState: _ => new { DocumentType = type.ToString(), LicenseClass = licenseClass?.ToString(), FileName = file.FileName },
                 actorId: actorId,
                 ct: ct);
             return result.ToHttpResult();
@@ -264,28 +351,44 @@ public static class UsersEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
-        var authenticated = group.MapGroup(string.Empty)
-            .RequireAuthorization("AuthenticatedUser");
-
-        authenticated.MapPut("/{userId:guid}/profile", async (
+        unverifiedAllowed.MapPut("/{userId:guid}/profile", async (
             Guid userId,
             UpdateProfileDto dto,
             ClaimsPrincipal principal,
             IUsersApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
         {
-            if (userId != GetUserId(principal))
+            var actorId = GetUserId(principal);
+            if (userId != actorId && !principal.IsInRole(UserRole.Admin.ToString()))
                 return Results.Forbid();
 
-            var result = await api.UpdateProfileAsync(userId, dto, ct);
+            if (userId == actorId)
+            {
+                var selfUpdate = await api.UpdateProfileAsync(userId, dto, ct);
+                return selfUpdate.ToHttpResult();
+            }
+
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "AdminUpdateUserProfile",
+                entityName: "User",
+                entityId: userId.ToString(),
+                execute: () => api.UpdateProfileAsync(userId, dto, ct),
+                captureBeforeState: async () => (await api.GetProfileAsync(userId, ct)).Value,
+                captureAfterState: () => new { dto.FullName, dto.Address },
+                actorId: actorId,
+                ct: ct);
             return result.ToHttpResult();
         })
         .WithName("UpdateUserProfile")
+        .WithSummary("Update the current user's profile, or another user's profile as an administrator.")
         .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status400BadRequest);
 
-        authenticated.MapGet("/{userId:guid}/profile", async (
+        unverifiedAllowed.MapGet("/{userId:guid}/profile", async (
             Guid userId,
             ClaimsPrincipal principal,
             IUsersApi api,
@@ -299,7 +402,26 @@ public static class UsersEndpoints
         })
         .WithName("GetUserProfile")
         .Produces<UserProfileDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
+
+        unverifiedAllowed.MapGet("/{userId:guid}/public-profile", async (
+            Guid userId,
+            IUsersApi api,
+            CancellationToken ct) =>
+        {
+            var result = await api.GetPublicProfileAsync(userId, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("GetPublicUserProfile")
+        .WithSummary("Get another user's public profile.")
+        .Produces<PublicUserProfileDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        var authenticated = group.MapGroup(string.Empty)
+            .RequireAuthorization("AuthenticatedUser");
 
         authenticated.MapGet("/eligibility/{userId:guid}", async (
             Guid userId,

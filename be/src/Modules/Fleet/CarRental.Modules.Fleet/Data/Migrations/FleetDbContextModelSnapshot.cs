@@ -73,6 +73,14 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("transmission");
 
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Car")
+                        .HasColumnName("vehicle_type");
+
                     b.Property<uint>("Version")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
@@ -84,6 +92,8 @@ namespace CarRental.Modules.Fleet.Data.Migrations
 
                     b.HasIndex("PlateNumber")
                         .IsUnique();
+
+                    b.HasIndex("VehicleType");
 
                     b.ToTable("vehicles", "fleet");
                 });
@@ -189,9 +199,19 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Car")
+                        .HasColumnName("vehicle_type");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BrandId");
+
+                    b.HasIndex("BrandId", "VehicleType");
 
                     b.ToTable("vehicle_models", "fleet");
                 });

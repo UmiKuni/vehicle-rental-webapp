@@ -62,6 +62,12 @@ export interface KycSubmitPayload {
   licenseNumber?: string
   licenseFrontImage?: File | null
   licenseBackImage?: File | null
+  licenses?: Array<{
+    licenseClass: LicenseClass
+    licenseNumber: string
+    frontImage: File
+    backImage?: File | null
+  }>
   step2: {
     docType: IdentityDocType
     idNumber: string
@@ -107,6 +113,7 @@ export interface KycProfile {
     type: string
     storageKey: string
     verificationStatus: string
+    licenseClass?: string | null
     rejectReason?: string | null
     accessUrl?: string | null
   }>

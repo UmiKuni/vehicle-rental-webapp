@@ -30,8 +30,8 @@ public class AvailabilityIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Honda");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Civic");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Honda").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Civic").Value;
         var vehicle = Vehicle.Create(
             ownerId,
             plateNumber,
@@ -253,7 +253,7 @@ public class AvailabilityIntegrationTests : IntegrationTestBase
         using (var scope = CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AvailabilityDbContext>();
-            var calendar = VehicleCalendar.Create(vehicleId, DateTimeOffset.UtcNow.AddHours(-2));
+            var calendar = VehicleCalendar.Create(vehicleId, DateTimeOffset.UtcNow.AddHours(-2)).Value;
             db.VehicleCalendars.Add(calendar);
             db.CalendarEntries.Add(new CalendarEntry(
                 Guid.CreateVersion7(),
@@ -281,6 +281,55 @@ public class AvailabilityIntegrationTests : IntegrationTestBase
                 .ToListAsync();
 
             entries.Should().ContainSingle(e => e.BookingId == freshBookingId);
+        }
+    }
+
+    [Fact]
+    public async Task Block_WhenExpiredHoldOverlapsInDatabase_ShouldPurgeAndSucceedWithoutExclusionViolation()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_avail_block_expired@example.com",
+            "0908889922",
+            taxCode: "0102030415");
+        var vehicleId = await SeedVehicleAsync(ownerId, "51F-666.06");
+
+        var start = DateTimeOffset.UtcNow.AddDays(15);
+        var end = DateTimeOffset.UtcNow.AddDays(17);
+        var range = DateTimeRange.Create(start, end).Value;
+        var expiredBookingId = Guid.NewGuid();
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AvailabilityDbContext>();
+            var calendar = VehicleCalendar.Create(vehicleId, DateTimeOffset.UtcNow.AddHours(-2)).Value;
+            db.VehicleCalendars.Add(calendar);
+            db.CalendarEntries.Add(new CalendarEntry(
+                Guid.CreateVersion7(),
+                vehicleId,
+                CalendarEntryType.Hold,
+                range,
+                DateTimeOffset.UtcNow.AddMinutes(-10),
+                expiredBookingId));
+            await db.SaveChangesAsync();
+        }
+
+        var blockResponse = await ownerClient.PostAsJsonAsync(
+            $"/api/availability/vehicles/{vehicleId}/blocks",
+            new BlockScheduleRequest(start, end, "Maintenance over expired hold", CalendarEntryType.Maintenance));
+
+        blockResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AvailabilityDbContext>();
+            var entries = await db.CalendarEntries
+                .AsNoTracking()
+                .Where(e => e.VehicleId == vehicleId)
+                .ToListAsync();
+
+            entries.Should().ContainSingle(e =>
+                e.Type == CalendarEntryType.Maintenance
+                && e.Reason == "Maintenance over expired hold");
         }
     }
 }

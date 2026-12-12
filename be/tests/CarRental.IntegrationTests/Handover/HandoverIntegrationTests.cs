@@ -64,8 +64,8 @@ public class HandoverIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Vios");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Toyota").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Vios").Value;
         var vehicle = Vehicle.Create(
             ownerId,
             plateNumber,
@@ -119,7 +119,7 @@ public class HandoverIntegrationTests : IntegrationTestBase
         pricingResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var bookingId = Guid.NewGuid();
-        var startTime = new DateTimeOffset(2026, 11, 20, 8, 0, 0, TimeSpan.Zero);
+        var startTime = DateTimeOffset.UtcNow;
         var endTime = startTime.AddDays(2); // 2 days => 400 km allowed
 
         _bookingState.Bookings[bookingId] = new FakeBookingRecord(
@@ -370,6 +370,38 @@ public class HandoverIntegrationTests : IntegrationTestBase
             && p.ViewUrl.Contains("exp="));
     }
 
+    [Fact]
+    public async Task CreatePickupHandover_WhenBookingStartsNextWeek_ShouldReturnConflictPickupTooEarly()
+    {
+        var (ownerAuthClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_early_ho@example.com",
+            "0908881122",
+            taxCode: "0102030423");
+        var (_, customerId) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_early_ho@example.com",
+            "0909992233");
+
+        var futureBookingId = Guid.NewGuid();
+        var nextMonday = DateTimeOffset.UtcNow.AddDays(7);
+        _bookingState.Bookings[futureBookingId] = new FakeBookingRecord(
+            futureBookingId,
+            customerId,
+            ownerId,
+            Guid.NewGuid(),
+            "Paid",
+            nextMonday,
+            nextMonday.AddDays(7),
+            3_000_000m,
+            5_000_000m);
+
+        using var ownerClient = CreateClientWithTokenFrom(ownerAuthClient, () => _handoverFactory!.CreateClient());
+        var createResp = await ownerClient.PostAsJsonAsync(
+            "/api/handovers/",
+            new CreateHandoverRequest(futureBookingId, "Pickup"));
+
+        createResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     private sealed class FakeBookingRecord
     {
         public Guid BookingId { get; }
@@ -475,6 +507,9 @@ public class HandoverIntegrationTests : IntegrationTestBase
             throw new NotImplementedException();
 
         public Task<Result<BookingCancellationResultDto>> CancelAsync(Guid bookingId, Guid customerId, string reason, CancellationToken ct = default) =>
+            throw new NotImplementedException();
+
+        public Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(Guid bookingId, Guid ownerId, string reason, CancellationToken ct = default) =>
             throw new NotImplementedException();
 
         public Task<Result<BookingDetailDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>

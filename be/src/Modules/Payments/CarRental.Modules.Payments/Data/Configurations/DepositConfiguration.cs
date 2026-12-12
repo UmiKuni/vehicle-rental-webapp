@@ -67,5 +67,7 @@ internal sealed class DepositConfiguration : IEntityTypeConfiguration<Deposit>
         builder.Property(d => d.Version)
             .IsRowVersion()
             .HasColumnName("xmin");
+
+        builder.Ignore(d => d.CanBeReleased);
     }
 }

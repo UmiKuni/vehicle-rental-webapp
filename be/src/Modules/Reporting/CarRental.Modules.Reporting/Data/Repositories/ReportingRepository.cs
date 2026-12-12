@@ -71,14 +71,8 @@ internal sealed class ReportingRepository(ReportingDbContext db) : IReportingRep
             .AsNoTracking()
             .Where(p => p.OwnerId == ownerId
                         && p.StartTime >= startUtc
-                        && p.StartTime < endUtc
-                        && p.Status != BookingProjectionStatus.Cancelled
-                        && p.Status != BookingProjectionStatus.Rejected
-                        && p.Status != BookingProjectionStatus.Expired
-                        && (p.Status == BookingProjectionStatus.Paid
-                            || p.Status == BookingProjectionStatus.InProgress
-                            || p.Status == BookingProjectionStatus.Completed
-                            || p.PaidAmount > 0m))
+                        && p.StartTime < endUtc)
+            .Where(BookingReportProjection.RevenueEligibleExpression)
             .OrderBy(p => p.StartTime)
             .ToListAsync(ct);
 }
