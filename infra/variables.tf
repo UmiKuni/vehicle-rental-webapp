@@ -168,9 +168,9 @@ variable "cloudinary_api_secret" {
 }
 
 variable "cors_allowed_origins" {
-  description = "Frontend origins allowed by CORS policy (e.g., https://carrental.vercel.app)"
+  description = "Additional frontend origins allowed by CORS policy (the provisioned customer frontend and admin portal Static Web App URLs are appended automatically)"
   type        = list(string)
-  default     = ["http://localhost:3000"]
+  default     = ["http://localhost:3000", "http://localhost:3001"]
 }
 
 # --- Container App Sizing & Probes ---
@@ -256,7 +256,7 @@ variable "oauth_google_allowed_redirect_uris" {
 
 # --- Notifications (Frontend URL, SMTP Email, Twilio SMS) ---
 variable "notifications_frontend_base_url" {
-  description = "Frontend base URL used in email verification and password reset links (defaults to http://localhost:3000 in app if unset)"
+  description = "Frontend base URL used in email verification and password reset links (defaults to the provisioned customer frontend Static Web App URL if left empty)"
   type        = string
   default     = ""
 }
@@ -493,4 +493,27 @@ variable "transfer_webhook_secret" {
   type        = string
   sensitive   = true
   default     = ""
+}
+
+# --- Azure Static Web Apps (Frontends) ---
+variable "static_web_app_location" {
+  description = "Azure region for Azure Static Web Apps (southeastasia is not supported by Static Web Apps; use eastasia, westeurope, eastus2, centralus, or westus2)"
+  type        = string
+  default     = "eastasia"
+
+  validation {
+    condition     = contains(["eastasia", "westeurope", "eastus2", "centralus", "westus2"], var.static_web_app_location)
+    error_message = "static_web_app_location must be one of: eastasia, westeurope, eastus2, centralus, westus2."
+  }
+}
+
+variable "static_web_app_sku_tier" {
+  description = "SKU tier and size for Azure Static Web Apps ('Free' or 'Standard')"
+  type        = string
+  default     = "Free"
+
+  validation {
+    condition     = contains(["Free", "Standard"], var.static_web_app_sku_tier)
+    error_message = "static_web_app_sku_tier must be 'Free' or 'Standard'."
+  }
 }

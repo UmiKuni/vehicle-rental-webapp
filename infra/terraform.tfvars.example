@@ -27,10 +27,17 @@ cloudinary_cloud_name = ""
 cloudinary_api_key    = ""
 cloudinary_api_secret = ""
 
-# Allowed frontend origins for CORS
+# Additional allowed frontend origins for CORS
+# (provisioned customer frontend and admin portal Static Web App URLs are added automatically)
 cors_allowed_origins = [
-  "http://localhost:3000"
+  "http://localhost:3000",
+  "http://localhost:3001"
 ]
+
+# Azure Static Web Apps (Frontends)
+# Note: southeastasia is not supported by Static Web Apps; use eastasia, westeurope, eastus2, centralus, or westus2.
+static_web_app_location = "eastasia"
+static_web_app_sku_tier = "Free"
 
 # Enable /health HTTP probes once CarRental.Api exposes GET /health
 enable_health_probes = false
@@ -48,7 +55,8 @@ oauth_google_allowed_redirect_uris = []
 # Notifications: Frontend URL, SMTP Email & Twilio SMS
 # ------------------------------------------------------------------------------
 # Used to build email verification and password reset links
-notifications_frontend_base_url = "https://your-frontend.example.com"
+# Leave empty to automatically use the provisioned customer frontend Static Web App URL
+notifications_frontend_base_url = ""
 
 # SMTP Email sender (set host and from_address together; username required if password is set)
 notifications_smtp_host            = ""

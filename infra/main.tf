@@ -26,6 +26,22 @@ locals {
 
   notifications_frontend_base_url_set = trimspace(var.notifications_frontend_base_url) != ""
 
+  frontend_url     = "https://${azurerm_static_web_app.frontend.default_host_name}"
+  admin_portal_url = "https://${azurerm_static_web_app.admin_portal.default_host_name}"
+
+  # Apply distinct/compact only to the plan-time-known input variable so concat()
+  # preserves a known length and avoids for_each unknown-key errors on first apply.
+  cors_allowed_origins_list = concat(
+    distinct(compact(var.cors_allowed_origins)),
+    [local.frontend_url, local.admin_portal_url]
+  )
+
+  effective_notifications_frontend_base_url = (
+    local.notifications_frontend_base_url_set
+    ? trimspace(var.notifications_frontend_base_url)
+    : local.frontend_url
+  )
+
   smtp_host_set         = trimspace(var.notifications_smtp_host) != ""
   smtp_from_address_set = trimspace(var.notifications_smtp_from_address) != ""
   smtp_username_set     = trimspace(var.notifications_smtp_username) != ""
@@ -356,7 +372,7 @@ resource "azurerm_container_app" "api" {
       }
 
       dynamic "env" {
-        for_each = { for idx, origin in var.cors_allowed_origins : idx => origin }
+        for_each = { for idx, origin in local.cors_allowed_origins_list : idx => origin }
         content {
           name  = "Cors__AllowedOrigins__${env.key}"
           value = env.value
@@ -389,12 +405,9 @@ resource "azurerm_container_app" "api" {
       }
 
       # --- Notifications (Frontend URL, SMTP Email, Twilio SMS) ---
-      dynamic "env" {
-        for_each = local.notifications_frontend_base_url_set ? [1] : []
-        content {
-          name  = "Notifications__FrontendBaseUrl"
-          value = var.notifications_frontend_base_url
-        }
+      env {
+        name  = "Notifications__FrontendBaseUrl"
+        value = local.effective_notifications_frontend_base_url
       }
 
       dynamic "env" {
@@ -779,4 +792,23 @@ resource "azurerm_role_assignment" "key_vault_deployer_secrets_officer" {
   scope                = azurerm_key_vault.vault.id
   role_definition_name = "Key Vault Secrets Officer"
   principal_id         = data.azurerm_client_config.current.object_id
+}
+
+# 8. Azure Static Web Apps (Customer Frontend & Admin Portal)
+resource "azurerm_static_web_app" "frontend" {
+  name                = "${local.resource_prefix}-fe"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = var.static_web_app_location
+  sku_tier            = var.static_web_app_sku_tier
+  sku_size            = var.static_web_app_sku_tier
+  tags                = local.common_tags
+}
+
+resource "azurerm_static_web_app" "admin_portal" {
+  name                = "${local.resource_prefix}-admin"
+  resource_group_name = azurerm_resource_group.main.name
+  location            = var.static_web_app_location
+  sku_tier            = var.static_web_app_sku_tier
+  sku_size            = var.static_web_app_sku_tier
+  tags                = local.common_tags
 }
