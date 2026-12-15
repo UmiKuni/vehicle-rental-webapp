@@ -10,6 +10,7 @@ Declarative Azure infrastructure for the `.NET 9` CarRental API (`be/src/Host/Ca
 - `infra/main.tf` — Resource Group, ACR, PostgreSQL Flexible Server 17 (`POSTGIS`, `BTREE_GIST`, `UUID-OSSP`), Log Analytics, Container Apps Environment & App, Key Vault, and two Azure Static Web Apps (`carrental-<env>-fe` and `carrental-<env>-admin`)
 - `infra/outputs.tf` — Exported endpoints, Static Web App URLs/tokens, and resource identifiers
 - `infra/terraform.tfvars.example` — Safe template for local secret/override configuration
+- `infra/SECRETS_SETUP.md` — Detailed setup guide for obtaining and configuring all secrets, webhooks, OAuth, and GitHub Actions variables
 - `infra/environments/staging.tfvars` — Non-secret staging overrides (Free Static Web Apps, scale-to-zero API, `B_Standard_B1ms`, `Basic` ACR)
 - `infra/environments/production.tfvars` — Non-secret production overrides (Standard Static Web Apps, always-on `min_replicas = 1`, `GP_Standard_D2ds_v5`, geo-redundant backups, Key Vault purge protection)
 
@@ -45,7 +46,7 @@ If `carrentaltfstate` is already taken globally, pick a unique name and pass `-b
 
 ## 2. Configure Variables
 
-Copy `infra/terraform.tfvars.example` to `infra/terraform.tfvars` (gitignored) and fill in your secrets:
+Copy `infra/terraform.tfvars.example` to `infra/terraform.tfvars` (gitignored) and fill in your secrets (see [SECRETS_SETUP.md](./SECRETS_SETUP.md) for where to obtain every value, webhook URLs, and two-pass setup instructions):
 
 - `azure_subscription_id`
 - `postgres_admin_password` (>= 12 characters)

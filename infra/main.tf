@@ -168,6 +168,11 @@ resource "azurerm_container_app_environment" "env" {
   location                   = azurerm_resource_group.main.location
   log_analytics_workspace_id = azurerm_log_analytics_workspace.logs.id
   tags                       = local.common_tags
+
+  # Azure auto-attaches a default Consumption workload profile that cannot be removed.
+  lifecycle {
+    ignore_changes = [workload_profile]
+  }
 }
 
 # 6. Container App (CarRental.Api)
@@ -730,7 +735,8 @@ resource "azurerm_container_app" "api" {
 
   lifecycle {
     ignore_changes = [
-      template[0].container[0].image
+      template[0].container[0].image,
+      workload_profile_name
     ]
 
     precondition {
