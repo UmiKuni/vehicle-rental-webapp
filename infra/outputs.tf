@@ -53,3 +53,35 @@ output "key_vault_uri" {
   description = "Azure Key Vault URI"
   value       = azurerm_key_vault.vault.vault_uri
 }
+
+output "frontend_static_web_app_name" {
+  description = "Azure Static Web App name for customer frontend (fe/)"
+  value       = azurerm_static_web_app.frontend.name
+}
+
+output "frontend_url" {
+  description = "Public HTTPS URL of customer frontend (fe/)"
+  value       = local.frontend_url
+}
+
+output "frontend_deployment_token" {
+  description = "Azure Static Web App deployment token for customer frontend (fe/)"
+  value       = azurerm_static_web_app.frontend.api_key
+  sensitive   = true
+}
+
+output "admin_portal_static_web_app_name" {
+  description = "Azure Static Web App name for admin portal (admin-portal/)"
+  value       = azurerm_static_web_app.admin_portal.name
+}
+
+output "admin_portal_url" {
+  description = "Public HTTPS URL of admin portal (admin-portal/)"
+  value       = local.admin_portal_url
+}
+
+output "admin_portal_deployment_token" {
+  description = "Azure Static Web App deployment token for admin portal (admin-portal/)"
+  value       = azurerm_static_web_app.admin_portal.api_key
+  sensitive   = true
+}
