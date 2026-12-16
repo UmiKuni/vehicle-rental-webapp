@@ -81,7 +81,7 @@ export default function AdminCatalogPage() {
     )
 
   return (
-    <div className="space-y-4">
+    <div className="admin-page space-y-4">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <p className="mb-1.5 text-[10px] font-extrabold tracking-[.14em] text-[#178b8d]">
@@ -253,7 +253,6 @@ export default function AdminCatalogPage() {
                 <label className="block text-xs font-semibold">
                   Name
                   <input
-                    autoFocus
                     value={editor.name}
                     onChange={(event) => setEditor({ ...editor, name: event.target.value })}
                     maxLength={100}
@@ -282,7 +281,7 @@ export default function AdminCatalogPage() {
             )}
             {mutation.isError && (
               <p role="alert" className="mt-3 text-xs text-red-700">
-                The API could not complete this change. Check whether the item is still in use.
+                Could not complete this change. Check whether the item is still in use, then try again.
               </p>
             )}
             <div className="mt-6 flex justify-end gap-2">

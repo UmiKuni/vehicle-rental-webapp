@@ -64,8 +64,8 @@ public class HandoverIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Vios");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Toyota").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Vios").Value;
         var vehicle = Vehicle.Create(
             ownerId,
             plateNumber,

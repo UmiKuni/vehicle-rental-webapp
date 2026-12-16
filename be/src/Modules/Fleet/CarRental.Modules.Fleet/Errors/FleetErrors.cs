@@ -8,11 +8,25 @@ internal static class FleetErrors
 
     public static Error InvalidPlate => Error.Validation("fleet.invalid_plate", "Plate number cannot be empty.");
 
-    public static Error InvalidSeats => Error.Validation("fleet.invalid_seats", "Seats must be greater than zero.");
+    public static Error InvalidSeats => Error.Validation("fleet.invalid_seats", "Seats count is invalid for the selected vehicle type.");
+
+    public static Error InvalidTransmission => Error.Validation("fleet.invalid_transmission", "A valid vehicle transmission is required.");
+
+    public static Error InvalidVehicleType => Error.Validation("fleet.invalid_vehicle_type", "A valid vehicle type is required.");
 
     public static Error InvalidLocation => Error.Validation("fleet.invalid_location", "Valid vehicle location is required.");
 
     public static Error InvalidAddress => Error.Validation("fleet.invalid_address", "Address is required.");
+
+    public static Error InvalidReferenceId => Error.Validation("fleet.invalid_reference", "A valid reference ID is required.");
+
+    public static Error InvalidBrandName => Error.Validation("fleet.invalid_name", "Brand name is required.");
+
+    public static Error InvalidModelName => Error.Validation("fleet.invalid_name", "Model name is required.");
+
+    public static Error ModelBrandMismatch => Error.Validation("fleet.model_brand_mismatch", "Vehicle model does not belong to the selected brand.");
+
+    public static Error ModelVehicleTypeMismatch => Error.Validation("fleet.model_vehicle_type_mismatch", "Vehicle model does not match the selected vehicle type.");
 
     public static Error InvalidImage => Error.Validation("fleet.invalid_image", "Storage key cannot be empty.");
 

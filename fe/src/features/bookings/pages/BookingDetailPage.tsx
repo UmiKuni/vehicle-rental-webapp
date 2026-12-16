@@ -26,6 +26,7 @@ export default function BookingDetailPage() {
       setReviewSubmitted(true)
       setReview('')
       void queryClient.invalidateQueries({ queryKey: ['vehicle-reviews', booking?.vehicleId] })
+      void queryClient.invalidateQueries({ queryKey: ['vehicle-rating-summary', booking?.vehicleId] })
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })

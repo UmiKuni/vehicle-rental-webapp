@@ -19,7 +19,7 @@ export default function OwnerDashboardPage() {
   const hasError = bookings.isError || pendingBookings.isError || vehicles.isError || revenue.isError
 
   return <div className="space-y-6">
-    <div><p className="mb-1 text-xs font-bold uppercase tracking-[.16em] text-[#218276]">OWNER OPERATIONS</p><h2 className="m-0 text-2xl font-extrabold tracking-tight">Welcome, {user?.fullName ?? 'Owner'}</h2><p className="mb-0 mt-1 text-sm text-[#6b7e77]">A dedicated workspace for your vehicles, renter requests, and earnings.</p></div>
+    <div><p className="mb-1 text-xs font-bold uppercase tracking-[.16em] text-[#218276]">OWNER OPERATIONS</p><h2 className="m-0 text-2xl font-extrabold tracking-tight">Welcome, {user?.fullName ?? 'Owner'}</h2></div>
     {hasError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">Some owner data could not be loaded. Use the section links to retry each area.</div>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Metric icon={CalendarClock} label="Pending requests" value={pendingBookings.isPending ? '…' : String(pendingCount)} href={ROUTES.OWNER_BOOKINGS} />
@@ -29,7 +29,7 @@ export default function OwnerDashboardPage() {
     </div>
 
     <section className="overflow-hidden rounded-2xl border border-[#e0e9e4] bg-white">
-      <div className="flex items-center justify-between gap-3 border-b border-[#e8efeb] px-4 py-4 sm:px-5"><div><h3 className="m-0 text-sm font-extrabold">Latest booking requests</h3><p className="mb-0 mt-1 text-xs text-[#76877f]">Requests for vehicles linked to your owner account.</p></div><Link to={ROUTES.OWNER_BOOKINGS} className="inline-flex items-center gap-1 text-xs font-bold text-[#21776e]">View all <ArrowRight size={14} /></Link></div>
+      <div className="flex items-center justify-between gap-3 border-b border-[#e8efeb] px-4 py-4 sm:px-5"><div><h3 className="m-0 text-sm font-extrabold">Latest booking requests</h3></div><Link to={ROUTES.OWNER_BOOKINGS} className="inline-flex items-center gap-1 text-xs font-bold text-[#21776e]">View all <ArrowRight size={14} /></Link></div>
       {bookings.isPending ? <div className="p-5 text-sm text-[#74847d]">Loading requests…</div> : bookings.isError ? <button type="button" onClick={() => void bookings.refetch()} className="p-5 text-sm font-semibold text-red-700">Could not load requests. Retry</button> : bookings.data.items.length === 0 ? <p className="p-5 text-sm text-[#74847d]">No booking requests yet.</p> : <div className="divide-y divide-[#edf1ee]">{bookings.data.items.map((booking) => <Link key={booking.id} to={ROUTES.OWNER_BOOKINGS} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 hover:bg-[#f8faf9] sm:px-5"><div className="min-w-0"><p className="m-0 truncate text-sm font-bold">{booking.vehicleModel || booking.vehiclePlate || 'Vehicle booking'}</p><p className="mb-0 mt-1 text-xs text-[#77877f]">{new Date(booking.startTime).toLocaleDateString()} – {new Date(booking.endTime).toLocaleDateString()} · {booking.vehiclePlate}</p></div><div className="flex items-center gap-3"><span className="text-xs font-bold">{money(booking.totalAmount)}</span><Status status={booking.status} /></div></Link>)}</div>}
     </section>
 

@@ -23,9 +23,9 @@ export default function HomePage() {
       <section className="home-hero">
         <div className="home-hero-copy">
           <span className="home-eyebrow">A simpler way to rent</span>
-          <h1>Find the right car for your trip.</h1>
+          <h1 className="display-title">Find the right car for your trip.</h1>
           <p>Browse local cars, request your dates, and confirm with the owner.</p>
-          <Link to={ROUTES.SEARCH} className="home-cta">Find a car <ArrowRight size={17} /></Link>
+          <Link to={ROUTES.SEARCH} className="home-cta">Find now<ArrowRight size={17} /></Link>
         </div>
         <div className="home-hero-art" role="img" aria-label="A car ready for your next trip">
           <img src="https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1100&q=85" alt="Car ready for your next trip" />
@@ -35,7 +35,7 @@ export default function HomePage() {
       <section className="home-how">
         <div className="home-section-heading">
           <span className="home-eyebrow">5 simple steps</span>
-          <h2>Rent a car your way</h2>
+          <h2 className="display-title">Rent a car your way</h2>
         </div>
         <div className="home-steps">
           {steps.map(({ title, description }, index) => (

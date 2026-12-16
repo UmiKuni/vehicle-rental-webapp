@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Fuel, Gauge, MapPin, ShieldCheck, Star, Users } from 'lucide-react'
+import { ArrowLeft, CarFront, Fuel, Gauge, MapPin, Motorbike, ShieldCheck, Star, Users } from 'lucide-react'
 import { useVehicleDetail } from '../hooks/useVehicles'
 import { BookingModal } from '../components/BookingModal'
 import { VehicleGallery } from '../components/VehicleGallery'
@@ -71,6 +71,7 @@ export default function VehicleDetailPage() {
   const averageRating = ratingSummary.data?.averageRating ?? vehicle.rating
   const reviewCount = ratingSummary.data?.totalReviews ?? vehicle.reviewCount ?? vehicle.reviews?.length ?? 0
   const provider = vehicle.provider
+  const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
 
   const goBack = () => {
     if (location.key !== 'default') navigate(-1)
@@ -88,7 +89,7 @@ export default function VehicleDetailPage() {
 
       <main className="detail-main">
         <section className="vehicle-overview">
-          <div className="detail-eyebrow">{vehicle.brand}{vehicle.modelYear ? ` · ${vehicle.modelYear}` : ''}</div>
+          <div className="detail-eyebrow inline-flex items-center gap-1.5"><TypeIcon size={14} aria-hidden="true" />{vehicle.vehicleType} · {vehicle.brand}{vehicle.modelYear ? ` · ${vehicle.modelYear}` : ''}</div>
           <div className="detail-title-row">
             <h2>{vehicle.name}</h2>
             <button type="button" className="detail-rating" onClick={() => reviewsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} aria-label={`View ${reviewCount} reviews`}>

@@ -1,6 +1,6 @@
 ## Frontend deployment
 
-Deploy the single React app in [`fe/`](fe/). It contains both the customer portal and the Admin workspace, so CI/CD only needs one frontend build. Admin routes live under `/admin`; signed-in Admins can switch to the customer portal without changing sessions.
+Deploy the customer React app in [`fe/`](fe/) and the administrator app in [`admin-portal/`](admin-portal/) as separate frontends. Run `fe/` on port 3000 and `admin-portal/` on port 3001 for local development; set `VITE_ADMIN_PORTAL_URL` in `fe/.env` to the admin portal origin. Legacy admin URLs in FE redirect to the standalone portal.
 
 ## Development database seed
 

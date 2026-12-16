@@ -30,8 +30,8 @@ public class AvailabilityIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Honda");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Civic");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Honda").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Civic").Value;
         var vehicle = Vehicle.Create(
             ownerId,
             plateNumber,

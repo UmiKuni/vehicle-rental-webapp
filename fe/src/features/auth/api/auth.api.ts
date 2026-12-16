@@ -1,5 +1,4 @@
 import apiClient from '@/shared/lib/axios'
-import { REFRESH_TOKEN_KEY, TOKEN_KEY } from '@/shared/constants'
 import { normalizeUserRole } from '@/types/auth.types'
 import type {
   LoginRequest,
@@ -24,30 +23,25 @@ function getRole(role: string) {
 }
 
 async function loadSession(auth: BackendAuthResult, fullName?: string) {
-  localStorage.setItem(TOKEN_KEY, auth.accessToken)
-  localStorage.setItem(REFRESH_TOKEN_KEY, auth.refreshToken)
-
-  try {
-    const { data: me } = await apiClient.get<CurrentUserResponse>('/users/me')
-    const user: AuthUser = {
-      id: me.userId,
-      username: me.email,
-      email: me.email,
-      fullName: fullName || me.fullName || me.email,
-      role: getRole(me.role),
-    }
-    const token: TokenResponse = {
-      accessToken: auth.accessToken,
-      refreshToken: auth.refreshToken,
-      tokenType: 'Bearer',
-      expiresIn: Math.max(0, Math.floor((Date.parse(auth.accessTokenExpiresAt) - Date.now()) / 1000)),
-    }
-    return { token, user }
-  } catch (error) {
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(REFRESH_TOKEN_KEY)
-    throw error
+  const { data: me } = await apiClient.get<CurrentUserResponse>('/users/me', {
+    headers: { Authorization: `Bearer ${auth.accessToken}` },
+  })
+  const user: AuthUser = {
+    id: me.userId,
+    username: me.email,
+    email: me.email,
+    fullName: fullName || me.fullName || me.email,
+    role: getRole(me.role),
+    emailVerified: me.emailVerified,
+    hasPassword: me.hasPassword,
   }
+  const token: TokenResponse = {
+    accessToken: auth.accessToken,
+    refreshToken: auth.refreshToken,
+    tokenType: 'Bearer',
+    expiresIn: Math.max(0, Math.floor((Date.parse(auth.accessTokenExpiresAt) - Date.now()) / 1000)),
+  }
+  return { token, user }
 }
 
 export const authApi = {
@@ -83,6 +77,19 @@ export const authApi = {
       email: me.email,
       fullName: me.fullName || me.email,
       role: getRole(me.role),
+      emailVerified: me.emailVerified,
+      hasPassword: me.hasPassword,
     }
   },
+
+  verifyEmail: async (token: string) => apiClient.post('/users/verify-email', { token }),
+  resendVerification: async (email: string) => apiClient.post('/users/resend-verification', { email }),
+  forgotPassword: async (email: string) => apiClient.post('/users/forgot-password', { email }),
+  resetPassword: async (token: string, newPassword: string) => apiClient.post('/users/reset-password', { token, newPassword }),
+
+  loginWithGoogle: async (idToken: string) => {
+    const { data: auth } = await apiClient.post<BackendAuthResult>('/users/oauth/google', { idToken })
+    return loadSession(auth)
+  },
+
 }

@@ -29,7 +29,7 @@ export const session = {
   clear() { sessionStorage.removeItem(tokenKey) },
 }
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
+const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
 const transport = axios.create({ baseURL, timeout: 15000 })
 export const api = axios.create({ baseURL, timeout: 15000 })
 let refreshRequest: Promise<Tokens> | null = null
@@ -74,7 +74,7 @@ export async function signIn(identifier: string, password: string) {
     const { data: user } = await transport.get<Identity>('/users/me', {
       headers: { Authorization: `Bearer ${tokens.accessToken}` },
     })
-    if (user.role !== 'Admin') throw new Error('This account does not have admin access.')
+    if (user.role?.toUpperCase() !== 'ADMIN') throw new Error('This account does not have admin access.')
     session.save(tokens)
     return user
   } catch (error) {

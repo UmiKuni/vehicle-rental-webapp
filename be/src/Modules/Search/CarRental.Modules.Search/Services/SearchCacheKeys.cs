@@ -14,7 +14,7 @@ internal static class SearchCacheKeys
     {
         var canonical = string.Create(
             CultureInfo.InvariantCulture,
-            $"{request.Brand?.Trim().ToLowerInvariant()}|{request.Model?.Trim().ToLowerInvariant()}|{request.Seats}|{request.Transmission?.Trim()}|{request.MinPrice}|{request.MaxPrice}|{request.Latitude}|{request.Longitude}|{request.RadiusKm}|{request.Page}|{request.PageSize}");
+            $"{request.Brand?.Trim().ToLowerInvariant()}|{request.Model?.Trim().ToLowerInvariant()}|{request.Seats}|{request.Transmission?.Trim()}|{request.VehicleType?.Trim().ToLowerInvariant()}|{request.MinPrice}|{request.MaxPrice}|{request.Latitude}|{request.Longitude}|{request.RadiusKm}|{request.Page}|{request.PageSize}");
 
         var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         var queryHash = Convert.ToHexStringLower(hashBytes);

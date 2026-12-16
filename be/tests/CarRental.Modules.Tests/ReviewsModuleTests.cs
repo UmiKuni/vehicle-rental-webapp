@@ -149,6 +149,27 @@ public class ReviewsModuleTests
         result.Error.Code.Should().Be("review.invalid_admin");
     }
 
+    [Fact]
+    public void HideAndRestore_RepeatedTransitions_ShouldFailWithoutChangingState()
+    {
+        var booking = CreateTestReviewableBooking();
+        var review = Review.Create(booking, CustomerId, 4, "Normal", Now).Value;
+        var adminId = Guid.NewGuid();
+
+        review.Hide(adminId, "Reason").IsSuccess.Should().BeTrue();
+        var duplicateHide = review.Hide(adminId, "Another reason");
+        duplicateHide.IsSuccess.Should().BeFalse();
+        duplicateHide.Error.Code.Should().Be("review.invalid_state");
+        review.Status.Should().Be(ReviewStatus.Hidden);
+        review.ModerationReason.Should().Be("Reason");
+
+        review.Restore(adminId).IsSuccess.Should().BeTrue();
+        var duplicateRestore = review.Restore(adminId);
+        duplicateRestore.IsSuccess.Should().BeFalse();
+        duplicateRestore.Error.Code.Should().Be("review.invalid_state");
+        review.Status.Should().Be(ReviewStatus.Published);
+    }
+
     // =========================================================================
     // RatingSummary Aggregate Tests
     // =========================================================================

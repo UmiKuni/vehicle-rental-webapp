@@ -1,3 +1,4 @@
+using CarRental.Modules.Fleet.Contracts.Enums;
 using CarRental.Modules.Fleet.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -42,6 +43,15 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
             .HasMaxLength(32)
             .IsRequired()
             .HasColumnName("transmission");
+
+        builder.Property(v => v.VehicleType)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .IsRequired()
+            .HasDefaultValue(VehicleType.Car)
+            .HasColumnName("vehicle_type");
+
+        builder.HasIndex(v => v.VehicleType);
 
         builder.Property(v => v.Seats)
             .IsRequired()

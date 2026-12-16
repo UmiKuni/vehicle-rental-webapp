@@ -1,4 +1,6 @@
 using CarRental.BuildingBlocks.Domain;
+using CarRental.BuildingBlocks.Results;
+using CarRental.Modules.Users.Errors;
 
 namespace CarRental.Modules.Users.Entities;
 
@@ -34,9 +36,13 @@ public class RefreshToken : Entity<Guid>
         ReplacedByTokenId = null;
     }
 
-    public void Revoke(Guid? replacedByTokenId, DateTimeOffset revokedAt)
+    public Result Revoke(Guid? replacedByTokenId, DateTimeOffset revokedAt)
     {
+        if (!IsActiveAt(revokedAt))
+            return Result.Failure(UsersErrors.RefreshTokenNotActive);
+
         RevokedAt = revokedAt;
         ReplacedByTokenId = replacedByTokenId;
+        return Result.Success();
     }
 }

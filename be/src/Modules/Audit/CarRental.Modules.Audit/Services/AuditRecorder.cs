@@ -92,9 +92,9 @@ public sealed class AuditRecorder : IAuditRecorder
             timestamp,
             resolvedActorId,
             resolvedIpAddress,
-            action.Trim(),
-            entityName.Trim(),
-            entityId.Trim(),
+            action,
+            entityName,
+            entityId,
             beforeStateJson,
             afterStateJson);
 
@@ -136,7 +136,7 @@ public sealed class AuditRecorder : IAuditRecorder
     {
         if (!string.IsNullOrWhiteSpace(ipAddress))
         {
-            return ipAddress.Trim();
+            return ipAddress;
         }
 
         var httpContext = _httpContextAccessor?.HttpContext;
@@ -159,7 +159,7 @@ public sealed class AuditRecorder : IAuditRecorder
             }
         }
 
-        return "0.0.0.0";
+        return string.Empty;
     }
 
     private static string? SerializeState(object? state)

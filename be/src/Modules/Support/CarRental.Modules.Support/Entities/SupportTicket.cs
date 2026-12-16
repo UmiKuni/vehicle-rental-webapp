@@ -83,12 +83,24 @@ public class SupportTicket : AggregateRoot<TicketId>
     }
 
     public Result AddMessage(Guid senderId, string content, string? attachmentKey, DateTimeOffset now)
+        => AddMessage(senderId, content, attachmentKey, now, false, false);
+
+    public Result AddMessage(
+        Guid senderId,
+        string content,
+        string? attachmentKey,
+        DateTimeOffset now,
+        bool isAdmin,
+        bool isBookingParticipant)
     {
         if (Status == TicketStatus.Resolved)
             return Result.Failure(SupportErrors.TicketResolved);
 
         if (senderId == Guid.Empty)
             return Result.Failure(SupportErrors.InvalidSender);
+
+        if (!CanBeAccessedBy(senderId, isAdmin, isBookingParticipant))
+            return Result.Failure(SupportErrors.Forbidden);
 
         if (string.IsNullOrWhiteSpace(content))
             return Result.Failure(SupportErrors.EmptyMessage);
@@ -104,6 +116,10 @@ public class SupportTicket : AggregateRoot<TicketId>
         UpdatedAt = now;
         return Result.Success();
     }
+
+    public bool CanBeAccessedBy(Guid actorId, bool isAdmin, bool isBookingParticipant) =>
+        actorId != Guid.Empty &&
+        (isAdmin || ReporterId == actorId || isBookingParticipant);
 
     public Result StartReview(Guid adminId, DateTimeOffset now)
     {

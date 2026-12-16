@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CarRental.BuildingBlocks.Domain;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 
@@ -5,12 +6,19 @@ namespace CarRental.Modules.Search.Entities;
 
 public class VehicleSearchDocument : AggregateRoot<Guid>
 {
+    public static Expression<Func<VehicleSearchDocument, bool>> VisibleExpression { get; } =
+        document => document.IsPublished && document.PriceFrom.HasValue;
+
+    private static readonly Func<VehicleSearchDocument, bool> IsVisiblePredicate =
+        VisibleExpression.Compile();
+
     public Guid VehicleId => Id;
     public GeoPoint? Location { get; private set; }
     public string Brand { get; private set; } = string.Empty;
     public string Model { get; private set; } = string.Empty;
     public int Seats { get; private set; }
     public string Transmission { get; private set; } = string.Empty;
+    public string VehicleType { get; private set; } = "Car";
     public string Address { get; private set; } = string.Empty;
     public decimal? PriceFrom { get; private set; }
     public decimal? AverageRating { get; private set; }
@@ -20,7 +28,7 @@ public class VehicleSearchDocument : AggregateRoot<Guid>
     public DateTimeOffset? LastPricingEventAt { get; private set; }
     public DateTimeOffset? LastRatingEventAt { get; private set; }
 
-    public bool IsVisible => IsPublished && PriceFrom.HasValue;
+    public bool IsVisible => IsVisiblePredicate(this);
 
     private VehicleSearchDocument() { }
 
@@ -43,7 +51,8 @@ public class VehicleSearchDocument : AggregateRoot<Guid>
         string transmission,
         GeoPoint location,
         string address,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        string vehicleType = "Car")
     {
         if (LastFleetEventAt.HasValue && occurredAt < LastFleetEventAt.Value)
             return false;
@@ -52,6 +61,7 @@ public class VehicleSearchDocument : AggregateRoot<Guid>
         Model = model;
         Seats = seats;
         Transmission = transmission;
+        VehicleType = string.IsNullOrWhiteSpace(vehicleType) ? "Car" : vehicleType.Trim();
         Location = location;
         Address = address;
         IsPublished = true;

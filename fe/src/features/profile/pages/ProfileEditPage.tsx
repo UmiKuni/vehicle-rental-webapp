@@ -35,9 +35,7 @@ function ProfileEditForm({ profile }: { profile: NonNullable<ReturnType<typeof u
     <main className="space-y-5 px-4 pt-5 pb-28">
       <Link to={ROUTES.PROFILE} className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground"><ArrowLeft size={15} /> My profile</Link>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#1a8a9d]">Account</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">Edit profile</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Update your contact details to make future bookings easier.</p>
       </div>
       <form onSubmit={handleSubmit} className="space-y-4">
           <label className="block space-y-1.5">

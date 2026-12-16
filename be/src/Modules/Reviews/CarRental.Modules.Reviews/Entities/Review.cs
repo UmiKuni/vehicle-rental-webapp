@@ -79,6 +79,9 @@ public class Review : AggregateRoot<ReviewId>
         if (string.IsNullOrWhiteSpace(reason))
             return Result.Failure(ReviewsErrors.MissingReason);
 
+        if (Status != ReviewStatus.Published)
+            return Result.Failure(ReviewsErrors.InvalidState);
+
         Status = ReviewStatus.Hidden;
         ModeratedBy = adminId;
         ModerationReason = reason.Trim();
@@ -90,6 +93,9 @@ public class Review : AggregateRoot<ReviewId>
     {
         if (adminId == Guid.Empty)
             return Result.Failure(ReviewsErrors.InvalidAdmin);
+
+        if (Status != ReviewStatus.Hidden)
+            return Result.Failure(ReviewsErrors.InvalidState);
 
         Status = ReviewStatus.Published;
         ModeratedBy = adminId;

@@ -48,13 +48,19 @@ public sealed class NotificationDeliveryService(
                 throw new NotificationDeliveryException(contactResult.Error.Message);
 
             await provider.DeliverAsync(existing, contactResult.Value, ct);
-            existing.MarkSent(clock.GetUtcNow());
+            var sentResult = existing.MarkSent(clock.GetUtcNow());
+            if (sentResult.IsFailure)
+                return Result.Failure<Notification>(sentResult.Error);
+
             await dbContext.SaveChangesAsync(ct);
             return Result.Success(existing);
         }
         catch (NotificationDeliveryException)
         {
-            existing.MarkFailed("Notification delivery failed.");
+            var failedResult = existing.MarkFailed("Notification delivery failed.");
+            if (failedResult.IsFailure)
+                return Result.Failure<Notification>(failedResult.Error);
+
             await dbContext.SaveChangesAsync(ct);
             throw;
         }

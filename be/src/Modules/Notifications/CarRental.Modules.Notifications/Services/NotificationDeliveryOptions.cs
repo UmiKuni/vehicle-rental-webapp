@@ -4,6 +4,7 @@ public sealed class NotificationDeliveryOptions
 {
     public const string SectionName = "Notifications";
 
+    public string FrontendBaseUrl { get; set; } = "http://localhost:3000";
     public SmtpDeliveryOptions Smtp { get; set; } = new();
     public TwilioDeliveryOptions Twilio { get; set; } = new();
 }

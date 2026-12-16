@@ -10,7 +10,7 @@ export const ROUTES = {
   OWNER_DASHBOARD: '/owner/dashboard',
   OWNER_BOOKINGS: '/owner/bookings',
   OWNER_VEHICLES: '/owner/vehicles',
-  ADMIN_LOGIN: '/admin/login',
+  // Legacy admin workspace paths redirect to the separate admin portal.
   DASHBOARD: '/admin/dashboard',
   ADMIN_VEHICLES: '/admin/vehicles',
   ADMIN_CATALOG: '/admin/catalog',

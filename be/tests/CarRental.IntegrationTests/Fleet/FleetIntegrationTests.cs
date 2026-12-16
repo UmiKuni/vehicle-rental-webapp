@@ -23,8 +23,8 @@ public class FleetIntegrationTests : IntegrationTestBase
         using var scope = CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        var model = new VehicleModel(Guid.NewGuid(), brand.Id, "Camry");
+        var brand = VehicleBrand.Create(Guid.NewGuid(), "Toyota").Value;
+        var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Camry").Value;
 
         db.VehicleBrands.Add(brand);
         db.VehicleModels.Add(model);
@@ -167,5 +167,84 @@ public class FleetIntegrationTests : IntegrationTestBase
             vehicle.Approvals.Should().HaveCount(1);
             vehicle.Approvals.First().Decision.Should().Be(ApprovalDecision.Approved);
         }
+    }
+
+    [Fact]
+    public async Task CreateAndApproveMotorbike_ShouldPersistAndFilterByVehicleType()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync("owner_motorbike@example.com", "0906667777");
+        var (adminClient, _) = await CreateAuthenticatedAdminClientAsync("admin_motorbike@example.com", "0901118888");
+        var (carBrandId, carModelId) = await SeedBrandAndModelAsync();
+
+        Guid bikeBrandId;
+        Guid bikeModelId;
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+            var bikeBrand = VehicleBrand.Create(Guid.NewGuid(), "Honda").Value;
+            var bikeModel = VehicleModel.Create(Guid.NewGuid(), bikeBrand.Id, "Vision", VehicleType.Motorbike).Value;
+            db.VehicleBrands.Add(bikeBrand);
+            db.VehicleModels.Add(bikeModel);
+            await db.SaveChangesAsync();
+            bikeBrandId = bikeBrand.Id;
+            bikeModelId = bikeModel.Id;
+        }
+
+        // Model/vehicle type mismatch should return 400 BadRequest
+        var mismatchResponse = await ownerClient.PostAsJsonAsync("/api/fleet/vehicles", new CreateVehicleDto(
+            ownerId,
+            "59P1-111.11",
+            carBrandId,
+            carModelId,
+            TransmissionType.Auto,
+            2,
+            10.7769,
+            106.7009,
+            "District 1, HCMC",
+            VehicleType.Motorbike));
+        mismatchResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Valid Motorbike creation
+        var createResponse = await ownerClient.PostAsJsonAsync("/api/fleet/vehicles", new CreateVehicleDto(
+            ownerId,
+            "59P1-888.77",
+            bikeBrandId,
+            bikeModelId,
+            TransmissionType.Auto,
+            2,
+            10.7769,
+            106.7009,
+            "District 1, HCMC",
+            VehicleType.Motorbike));
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var summary = await createResponse.Content.ReadFromJsonAsync<VehicleSummaryDto>();
+        summary.Should().NotBeNull();
+        summary!.VehicleType.Should().Be("Motorbike");
+        summary.Seats.Should().Be(2);
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+            var vehicle = await db.Vehicles.FirstAsync(v => v.Id == VehicleId.From(summary.VehicleId));
+            vehicle.VehicleType.Should().Be(VehicleType.Motorbike);
+            vehicle.AddImage("vehicles/bike1.jpg");
+            vehicle.AddImage("vehicles/bike2.jpg");
+            vehicle.AddImage("vehicles/bike3.jpg");
+            vehicle.SubmitForApproval().IsSuccess.Should().BeTrue();
+            await db.SaveChangesAsync();
+        }
+
+        var approveResponse = await adminClient.PostAsync($"/api/fleet/vehicles/{summary.VehicleId}/approve", null);
+        approveResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var filteredResp = await Client.GetAsync("/api/fleet/vehicles?vehicleType=Motorbike");
+        filteredResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bikes = await filteredResp.Content.ReadFromJsonAsync<IReadOnlyList<VehicleSummaryDto>>();
+        bikes.Should().ContainSingle(v => v.VehicleId == summary.VehicleId && v.VehicleType == "Motorbike");
+
+        var carFilteredResp = await Client.GetAsync("/api/fleet/vehicles?vehicleType=Car");
+        carFilteredResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cars = await carFilteredResp.Content.ReadFromJsonAsync<IReadOnlyList<VehicleSummaryDto>>();
+        cars.Should().NotContain(v => v.VehicleId == summary.VehicleId);
     }
 }

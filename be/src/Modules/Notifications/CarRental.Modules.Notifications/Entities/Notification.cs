@@ -62,15 +62,22 @@ public class Notification : AggregateRoot<NotificationId>
             now));
     }
 
-    public void MarkSent(DateTimeOffset now)
+    public Result MarkSent(DateTimeOffset now)
     {
+        if (Status != NotificationStatus.Pending)
+            return Result.Failure(NotificationsErrors.InvalidState);
+
         Status = NotificationStatus.Sent;
         SentAt = now;
         LastError = null;
+        return Result.Success();
     }
 
-    public void MarkFailed(string error)
+    public Result MarkFailed(string error)
     {
+        if (Status != NotificationStatus.Pending)
+            return Result.Failure(NotificationsErrors.InvalidState);
+
         Attempts++;
         LastError = string.IsNullOrWhiteSpace(error) ? "Notification delivery failed" : error.Trim();
 
@@ -78,5 +85,7 @@ public class Notification : AggregateRoot<NotificationId>
         {
             Status = NotificationStatus.Failed;
         }
+
+        return Result.Success();
     }
 }

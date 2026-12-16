@@ -37,6 +37,12 @@ public static class UsersModule
         services.AddScoped<IUsersApi, UsersApiService>();
         services.AddScoped<PasswordHasher<object>>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddHttpClient("Users.OAuth", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.Configure<OAuthOptions>(configuration.GetSection(OAuthOptions.SectionName));
+        services.AddScoped<IOAuthTokenValidator, GoogleOAuthTokenValidator>();
         services.AddOptions<JwtOptions>()
             .BindConfiguration(JwtOptions.SectionName)
             .Validate(options =>
@@ -141,7 +147,8 @@ public static class UsersModule
                                     u.Status,
                                     u.Role,
                                     u.IsIdVerified,
-                                    u.IsDriverLicenseVerified))
+                                    u.IsDriverLicenseVerified,
+                                    u.EmailVerified))
                                 .FirstOrDefaultAsync(ct);
 
                             if (snapshot is null)
@@ -168,6 +175,7 @@ public static class UsersModule
                             ReplaceClaim(identity, "id_verified", snapshot.IsIdVerified ? "true" : "false");
                             ReplaceClaim(identity, "driver_license_verified", snapshot.IsDriverLicenseVerified ? "true" : "false");
                             ReplaceClaim(identity, "verified_user", snapshot.IsVerified ? "true" : "false");
+                            ReplaceClaim(identity, "email_verified", snapshot.EmailVerified ? "true" : "false");
                         }
                     },
                     OnForbidden = async context =>

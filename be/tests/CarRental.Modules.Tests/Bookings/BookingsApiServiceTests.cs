@@ -17,6 +17,7 @@ using CarRental.Modules.Pricing.Contracts;
 using CarRental.Modules.Pricing.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts;
 using CarRental.Modules.Users.Contracts.Dtos;
+using CarRental.Modules.Users.Contracts.Enums;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -684,6 +685,73 @@ public class BookingsApiServiceTests
         rentalDetails.IsSuccess.Should().BeTrue();
         rentalDetails.Value.Purpose.Should().Be(nameof(RentalPurpose.Other));
         rentalDetails.Value.PurposeNote.Should().Be("Airport pickup for VIP");
+        rentalDetails.Value.VehicleType.Should().Be("Car");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ShouldEnforceDriverLicenseCompatibilityByVehicleType()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var carId = Guid.NewGuid();
+        var motorbikeId = Guid.NewGuid();
+
+        harness.FleetMock.Setup(x => x.GetVehicleSummaryAsync(carId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new VehicleSummaryDto(
+                carId, harness.OwnerId, "Published", Guid.NewGuid(), "Toyota", Guid.NewGuid(), "Camry",
+                "51A-12345", "Auto", 5, null, GeoPoint.Create(10.7769, 106.7009).Value, "HCMC", "Car")));
+
+        harness.FleetMock.Setup(x => x.GetVehicleSummaryAsync(motorbikeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new VehicleSummaryDto(
+                motorbikeId, harness.OwnerId, "Published", Guid.NewGuid(), "Honda", Guid.NewGuid(), "Vision",
+                "59P1-12345", "Auto", 2, null, GeoPoint.Create(10.7769, 106.7009).Value, "HCMC", "Motorbike")));
+
+        // A1-only customer: blocked from Car, allowed for Motorbike
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.A1])));
+
+        var carWithA1 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(carId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        carWithA1.IsFailure.Should().BeTrue();
+        carWithA1.Error.Code.Should().Be("booking.incompatible_driver_license");
+        carWithA1.Error.Type.Should().Be(ErrorType.Validation);
+
+        harness.AvailabilityMock.Verify(
+            x => x.PlaceHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeRange>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        var bikeWithA1 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        bikeWithA1.IsSuccess.Should().BeTrue();
+        bikeWithA1.Value.VehicleType.Should().Be("Motorbike");
+
+        var myBookings = await harness.Service.GetMyBookingsAsync(customerId);
+        myBookings.Value.Items.Should().ContainSingle(b => b.Id == bikeWithA1.Value.Id && b.VehicleType == "Motorbike");
+
+        var rentalDetails = await harness.Service.GetRentalDetailsAsync(bikeWithA1.Value.Id);
+        rentalDetails.Value.VehicleType.Should().Be("Motorbike");
+
+        // B2-only customer: blocked from Motorbike, allowed for Car
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.B2])));
+
+        var bikeWithB2 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(5), Now.AddDays(7), "HCMC", false, null));
+        bikeWithB2.IsFailure.Should().BeTrue();
+        bikeWithB2.Error.Code.Should().Be("booking.incompatible_driver_license");
+
+        var carWithB2 = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(carId, Now.AddDays(5), Now.AddDays(7), "HCMC", false, null));
+        carWithB2.IsSuccess.Should().BeTrue();
+        carWithB2.Value.VehicleType.Should().Be("Car");
+
+        // IDP customer: allowed for both Car and Motorbike
+        harness.UsersMock.Setup(x => x.GetBookingEligibilityAsync(customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingEligibilityDto(true, null, [LicenseClass.IDP])));
+
+        var bikeWithIdp = await harness.Service.CreateAsync(
+            customerId, new CreateBookingRequest(motorbikeId, Now.AddDays(8), Now.AddDays(10), "HCMC", false, null));
+        bikeWithIdp.IsSuccess.Should().BeTrue();
     }
 
     private static (

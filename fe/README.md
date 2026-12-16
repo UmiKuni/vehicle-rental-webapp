@@ -1,6 +1,6 @@
 # 🚗 Vehicle Rental — Frontend
 
-Single frontend app for the vehicle rental customer experience and the Admin workspace. Both use the same router, API client, and signed-in session, so deployment and switching between modes stay in one FE build.
+This app contains the customer PWA and owner workspace. Administrator screens live in the standalone [`admin-portal/`](../admin-portal/) app and are no longer rendered by this FE build. Legacy `/admin/*` and `/dashboard/*` URLs redirect to the portal configured by `VITE_ADMIN_PORTAL_URL` (default `http://localhost:3001`).
 
 ---
 
@@ -29,7 +29,6 @@ fe/
 ├── src/
 │   ├── app/
 │   │   ├── layouts/
-│   │   │   ├── DashboardLayout.tsx   # Sidebar + Topbar layout (Desktop)
 │   │   │   └── MobileLayout.tsx      # Bottom Navigation layout (Mobile/PWA)
 │   │   ├── providers/
 │   │   │   └── AppProviders.tsx      # QueryClient + Theme + Auth
@@ -46,7 +45,6 @@ fe/
 │   │   │   ├── pages/LoginPage.tsx
 │   │   │   └── schemas/login.schema.ts
 │   │   ├── dashboard/
-│   │   │   └── pages/DashboardPage.tsx
 │   │   ├── users/
 │   │   │   ├── api/
 │   │   │   │   ├── user.api.ts        # CRUD API functions
@@ -132,22 +130,14 @@ npm run dev
 # → http://localhost:3000
 ```
 
-The API must be running, and an Admin account must exist in the backend. Customer and owner seed accounts do not have admin permissions; `admin / admin123` is not a real API account.
+The API must be running for sign-in and data requests.
 
-### 3. Customer and Admin workspaces
+### 3. Customer and Owner workspaces
 
 - Customer portal: `/` and `/search`
-- Admin entry: `/admin` (opens the workspace or the admin sign-in page)
-- Admin sign-in: `/admin/login`
-- Admin overview: `/admin/dashboard`
-- Admin fleet review: `/admin/vehicles`
-- Admin brand/model catalog: `/admin/catalog`
-- Admin user access: `/admin/users`
+- Owner workspace: `/owner`
 
-The admin workspace and customer PWA share this FE deployment and authentication API, but use separate routes and layouts. Existing `/dashboard` links redirect to the matching `/admin` route.
-- Admin user access: `/users`
-
-Sign in once. Admin accounts can move between the Admin workspace and customer portal using the links in each workspace. The backend still checks authorization for every protected change.
+Run the admin portal separately from the repository root with `cd admin-portal`, then `npm run dev`. FE links to the admin portal use `VITE_ADMIN_PORTAL_URL` (default `http://localhost:3001`). Legacy admin URLs redirect there.
 
 The `.env.example` defaults to the real API (`VITE_USE_MOCK_API=false`). Set `VITE_API_BASE_URL` to the deployed API URL when building for another environment.
 
@@ -264,7 +254,7 @@ http://localhost:8080/api
 2. Add types in `src/types/` if needed
 3. Create `api/`, `schemas/`, `hooks/`, `components/`, `pages/`
 4. Register routes in `src/app/router/index.tsx`
-5. Add navigation items in `src/app/layouts/DashboardLayout.tsx` or `MobileLayout.tsx`
+5. Add navigation items in `src/app/layouts/MobileLayout.tsx` or the owner layout as appropriate.
 
 ---
 

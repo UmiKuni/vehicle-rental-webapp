@@ -72,6 +72,22 @@ public sealed record GeoPoint : ValueObject
     /// </summary>
     public double DistanceToInMeters(GeoPoint other) => DistanceToInKilometers(other) * 1000.0;
 
+    public (double MinLatitude, double MaxLatitude, double MinLongitude, double MaxLongitude) GetBoundingBox(double radiusKm)
+    {
+        if (radiusKm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(radiusKm), "Radius must be greater than zero.");
+
+        var latitudeDelta = radiusKm / 111.045;
+        var longitudeDelta = radiusKm /
+            (111.045 * Math.Max(Math.Cos(ToRadians(Latitude)), 0.01));
+
+        return (
+            Latitude - latitudeDelta,
+            Latitude + latitudeDelta,
+            Longitude - longitudeDelta,
+            Longitude + longitudeDelta);
+    }
+
     private static double ToRadians(double degrees) => degrees * Math.PI / 180.0;
 
     public override string ToString() => $"({Latitude:F6}, {Longitude:F6})";

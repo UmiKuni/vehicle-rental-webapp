@@ -105,8 +105,21 @@ services:
       Cloudinary__CloudName: ${CLOUDINARY_CLOUD_NAME:-}
       Cloudinary__ApiKey: ${CLOUDINARY_API_KEY:-}
       Cloudinary__ApiSecret: ${CLOUDINARY_API_SECRET:-}
+      OAuth__Google__ClientId: ${OAUTH_GOOGLE_CLIENT_ID:-}
+      OAuth__Google__ClientSecret: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
+      OAuth__Google__AllowedRedirectUris__0: ${OAUTH_GOOGLE_REDIRECT_URI:-http://localhost:3000/auth/google/callback}
     ports:
       - "${APP_PORT:-8080}:8080"
+    networks:
+      - carrental-network
+
+  # Local SMTP sink and web inbox for development emails
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     networks:
       - carrental-network
 

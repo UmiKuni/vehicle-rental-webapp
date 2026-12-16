@@ -15,6 +15,7 @@ public sealed record VehiclePublished : IIntegrationEvent
     public string Transmission { get; }
     public GeoPoint Location { get; }
     public string Address { get; }
+    public string VehicleType { get; }
 
     public VehiclePublished(
         Guid eventId,
@@ -26,7 +27,8 @@ public sealed record VehiclePublished : IIntegrationEvent
         int seats,
         string transmission,
         GeoPoint location,
-        string address)
+        string address,
+        string vehicleType = "Car")
     {
         EventId = eventId;
         OccurredAt = occurredAt;
@@ -38,5 +40,6 @@ public sealed record VehiclePublished : IIntegrationEvent
         Transmission = transmission;
         Location = location;
         Address = address;
+        VehicleType = string.IsNullOrWhiteSpace(vehicleType) ? "Car" : vehicleType.Trim();
     }
 }

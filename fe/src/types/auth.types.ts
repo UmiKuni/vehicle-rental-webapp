@@ -29,6 +29,8 @@ export interface CurrentUserResponse {
   isIdVerified: boolean
   isDriverLicenseVerified: boolean
   isVerified: boolean
+  emailVerified: boolean
+  hasPassword: boolean
 }
 
 export interface AuthUser {
@@ -38,6 +40,8 @@ export interface AuthUser {
   fullName: string
   role: UserRole
   avatar?: string
+  emailVerified?: boolean
+  hasPassword?: boolean
 }
 
 export type UserRole = 'ADMIN' | 'MANAGER' | 'STAFF' | 'OWNER' | 'CUSTOMER' | 'GUEST'

@@ -1,0 +1,161 @@
+@baseUrl = http://localhost:8080
+@userEmail = customer.seed@example.com
+@oldPassword = Password123!
+@newPassword = NewPassword123!
+
+# Paste tokens received via email (or test outbox) below before running verify/reset requests
+@emailVerificationToken = PASTE_EMAIL_VERIFICATION_TOKEN_HERE
+@passwordResetToken = PASTE_PASSWORD_RESET_TOKEN_HERE
+
+# Paste Google OAuth credentials below before running OAuth requests
+# TEST XONG NHỚ XÓA.
+@googleIdToken = {{$dotenv DEV_GOOGLE_ID_TOKEN}}
+@googleAuthCode = PASTE_GOOGLE_AUTH_CODE_HERE
+@oauthRedirectUri = http://localhost:3000/auth/google/callback
+
+# =========================================================================
+# 1. Email Verification
+# =========================================================================
+
+### Resend email verification link
+# @name resendVerification
+POST {{baseUrl}}/api/users/resend-verification
+Content-Type: application/json
+
+{
+    "email": "{{userEmail}}"
+}
+
+###
+
+### Verify email address using token
+# @name verifyEmail
+POST {{baseUrl}}/api/users/verify-email
+Content-Type: application/json
+
+{
+    "token": "{{emailVerificationToken}}"
+}
+
+###
+
+# =========================================================================
+# 2. Forgot & Reset Password
+# =========================================================================
+
+### Request a password reset email
+# @name forgotPassword
+POST {{baseUrl}}/api/users/forgot-password
+Content-Type: application/json
+
+{
+    "email": "{{userEmail}}"
+}
+
+###
+
+### Reset password using the reset token
+# @name resetPassword
+POST {{baseUrl}}/api/users/reset-password
+Content-Type: application/json
+
+{
+    "token": "{{passwordResetToken}}",
+    "newPassword": "{{newPassword}}"
+}
+
+###
+
+### Login with the new password
+# @name loginAfterReset
+POST {{baseUrl}}/api/users/login
+Content-Type: application/json
+
+{
+    "identifier": "{{userEmail}}",
+    "password": "{{newPassword}}"
+}
+
+###
+
+# =========================================================================
+# 3. OAuth Sign-In / Sign-Up (Google)
+# =========================================================================
+
+### Sign in or sign up with Google ID token
+# @name oauthLoginWithIdToken
+POST {{baseUrl}}/api/users/oauth/google
+Content-Type: application/json
+
+{
+    "idToken": "{{googleIdToken}}"
+}
+
+###
+
+@oauthAccessToken = {{oauthLoginWithIdToken.response.body.$.accessToken}}
+@oauthRefreshToken = {{oauthLoginWithIdToken.response.body.$.refreshToken}}
+
+### Sign in or sign up with Google Authorization Code (PKCE)
+# @name oauthLoginWithCode
+# POST {{baseUrl}}/api/users/oauth/google
+# Content-Type: application/json
+#
+# {
+#     "code": "{{googleAuthCode}}",
+#     "redirectUri": "{{oauthRedirectUri}}",
+#     "codeVerifier": "OPTIONAL_PKCE_CODE_VERIFIER"
+# }
+
+###
+
+### Get current user profile using the OAuth access token
+GET {{baseUrl}}/api/users/me
+Accept: application/json
+Authorization: Bearer {{oauthAccessToken}}
+
+###
+
+### Refresh tokens obtained from OAuth sign-in
+# @name refreshOAuthToken
+POST {{baseUrl}}/api/users/refresh
+Content-Type: application/json
+
+{
+    "refreshToken": "{{oauthRefreshToken}}"
+}
+
+###
+
+# =========================================================================
+# 4. Link / Unlink OAuth Provider on an Existing Account
+# =========================================================================
+
+### Login with local credentials first
+# @name loginLocal
+POST {{baseUrl}}/api/users/login
+Content-Type: application/json
+
+{
+    "identifier": "{{userEmail}}",
+    "password": "{{oldPassword}}"
+}
+
+###
+
+@localAccessToken = {{loginLocal.response.body.$.accessToken}}
+
+### Link Google account to the authenticated user
+POST {{baseUrl}}/api/users/me/oauth/google
+Content-Type: application/json
+Authorization: Bearer {{localAccessToken}}
+
+{
+    "idToken": "{{googleIdToken}}"
+}
+
+###
+
+### Unlink Google account from the authenticated user
+DELETE {{baseUrl}}/api/users/me/oauth/google
+Authorization: Bearer {{localAccessToken}}

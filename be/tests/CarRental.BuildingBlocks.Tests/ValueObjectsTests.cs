@@ -19,6 +19,31 @@ public class ValueObjectsTests
         distanceKm.Should().BeInRange(1100, 1200);
     }
 
+    [Fact]
+    public void GeoPoint_GetBoundingBox_ShouldContainCenterAndExpandByRadius()
+    {
+        var point = new GeoPoint(21, 105);
+
+        var bounds = point.GetBoundingBox(10);
+
+        bounds.MinLatitude.Should().BeLessThan(point.Latitude);
+        bounds.MaxLatitude.Should().BeGreaterThan(point.Latitude);
+        bounds.MinLongitude.Should().BeLessThan(point.Longitude);
+        bounds.MaxLongitude.Should().BeGreaterThan(point.Longitude);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void GeoPoint_GetBoundingBox_WithNonPositiveRadius_ShouldThrow(double radiusKm)
+    {
+        var point = new GeoPoint(21, 105);
+
+        var act = () => point.GetBoundingBox(radiusKm);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
     [Theory]
     [InlineData(-91, 100)]
     [InlineData(91, 100)]

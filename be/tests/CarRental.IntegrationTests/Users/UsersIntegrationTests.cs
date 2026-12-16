@@ -37,7 +37,8 @@ public class UsersIntegrationTests : IntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var authResult = await response.Content.ReadFromJsonAsync<AuthResultDto>();
         authResult.Should().NotBeNull();
-        authResult!.AccessToken.Should().NotBeNullOrWhiteSpace();
+        response.Headers.Location!.ToString().Should().Be($"/api/users/{authResult!.UserId}/profile");
+        authResult.AccessToken.Should().NotBeNullOrWhiteSpace();
         authResult.RefreshToken.Should().NotBeNullOrWhiteSpace();
 
         // Verify persisted in PostgreSQL
@@ -127,6 +128,99 @@ public class UsersIntegrationTests : IntegrationTestBase
         user.CustomerProfile.Should().NotBeNull();
         user.CustomerProfile!.FullName.Should().Be("Nguyen Van Test");
         user.CustomerProfile.Address.Should().Be("789 Le Duan, District 1, HCMC");
+    }
+
+    [Fact]
+    public async Task UpdateProfile_UnverifiedCustomer_CanUpdateOwnProfile()
+    {
+        var (authClient, userId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_unverified@example.com",
+            "0905556680",
+            verified: false);
+
+        var response = await authClient.PutAsJsonAsync(
+            $"/api/users/{userId}/profile",
+            new UpdateProfileDto("Unverified Customer", "123 Test Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var profileResponse = await authClient.GetAsync($"/api/users/{userId}/profile");
+        profileResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var profile = await profileResponse.Content.ReadFromJsonAsync<UserProfileDto>();
+        profile!.FullName.Should().Be("Unverified Customer");
+        profile.Address.Should().Be("123 Test Street");
+    }
+
+    [Fact]
+    public async Task UpdateProfile_CustomerCannotUpdateAnotherCustomer()
+    {
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_editor@example.com",
+            "0905556681",
+            verified: false);
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_target@example.com",
+            "0905556682",
+            verified: false);
+
+        var response = await customerClient.PutAsJsonAsync(
+            $"/api/users/{targetUserId}/profile",
+            new UpdateProfileDto("Changed by another user", "999 Test Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task UpdateProfile_AdminCanUpdateAnotherCustomer()
+    {
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "profile_admin_target@example.com",
+            "0905556683",
+            verified: false);
+        var (adminClient, _) = await CreateAuthenticatedAdminClientAsync(
+            "profile_admin@example.com",
+            "0905556684");
+
+        var response = await adminClient.PutAsJsonAsync(
+            $"/api/users/{targetUserId}/profile",
+            new UpdateProfileDto("Updated by Admin", "456 Admin Street"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var scope = CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+        var user = await db.Users.Include(u => u.CustomerProfile)
+            .FirstAsync(u => u.Id == UserId.From(targetUserId));
+        user.CustomerProfile!.FullName.Should().Be("Updated by Admin");
+        user.CustomerProfile.Address.Should().Be("456 Admin Street");
+    }
+
+    [Fact]
+    public async Task GetPublicProfile_AuthenticatedUserGetsOnlyPublicFields()
+    {
+        var (_, targetUserId) = await CreateAuthenticatedCustomerClientAsync(
+            "public_profile_target@example.com",
+            "0905556685",
+            verified: false);
+        var (viewerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "public_profile_viewer@example.com",
+            "0905556686",
+            verified: false);
+
+        var anonymousResponse = await Client.GetAsync($"/api/users/{targetUserId}/public-profile");
+        anonymousResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var response = await viewerClient.GetAsync($"/api/users/{targetUserId}/public-profile");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.EnumerateObject().Select(property => property.Name)
+            .Should().BeEquivalentTo("userId", "fullName");
+
+        var profile = await response.Content.ReadFromJsonAsync<PublicUserProfileDto>();
+        profile!.UserId.Should().Be(targetUserId);
+        profile.FullName.Should().Be("Test Customer");
     }
 
     [Fact]
@@ -294,5 +388,59 @@ public class UsersIntegrationTests : IntegrationTestBase
 
         storage.Contains(firstDoc.StorageKey).Should().BeFalse("re-uploading a KYC document should clean up the previous storage asset");
         storage.Contains(secondDoc.StorageKey).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task UploadAndSubmitMultipleGplxClasses_ShouldPersistBothA1AndB2InPostgres()
+    {
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "multi_gplx_int@example.com",
+            "0909112244",
+            verified: false);
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        var jpegHeader = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46 };
+
+        using (var formA1 = new MultipartFormDataContent())
+        {
+            var img = new ByteArrayContent(jpegHeader);
+            img.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            formA1.Add(img, "file", "gplx-a1.jpg");
+
+            var respA1 = await customerClient.PostAsync("/api/users/me/documents/GPLX?licenseClass=A1", formA1);
+            respA1.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var formB2 = new MultipartFormDataContent())
+        {
+            var img = new ByteArrayContent(jpegHeader);
+            img.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            formB2.Add(img, "file", "gplx-b2.jpg");
+
+            var respB2 = await customerClient.PostAsync("/api/users/me/documents/GPLX?licenseClass=B2", formB2);
+            respB2.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var submitA1 = await customerClient.PostAsJsonAsync(
+            "/api/users/me/verify-driver-license",
+            new VerifyDriverLicenseDto("123456789012", LicenseClass.A1));
+        submitA1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var submitB2 = await customerClient.PostAsJsonAsync(
+            "/api/users/me/verify-driver-license",
+            new VerifyDriverLicenseDto("123456789012", LicenseClass.B2));
+        submitB2.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var statusResp = await customerClient.GetAsync("/api/users/me/verification-status");
+        statusResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = await statusResp.Content.ReadFromJsonAsync<UserVerificationStatusDto>(jsonOptions);
+        status.Should().NotBeNull();
+        status!.Documents.Where(d => d.Type == DocumentType.GPLX)
+            .Select(d => d.LicenseClass)
+            .Should().BeEquivalentTo(new LicenseClass?[] { LicenseClass.A1, LicenseClass.B2 });
     }
 }

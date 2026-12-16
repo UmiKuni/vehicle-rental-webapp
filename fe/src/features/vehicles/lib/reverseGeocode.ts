@@ -45,7 +45,7 @@ function readableArea(result: GoongGeocodeResult | undefined) {
 
 export async function reverseGeocode(latitude: number, longitude: number): Promise<string> {
   const key = import.meta.env.VITE_GOONG_API_KEY
-  if (!key) throw new Error('Goong API key is not configured.')
+  if (!key) throw new Error('We could not look up this location. Please try again later.')
 
   const query = new URLSearchParams({
     latlng: `${latitude},${longitude}`,
@@ -57,11 +57,11 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
 
   try {
     const response = await fetch(`${GOONG_GEOCODE_URL}?${query}`, { signal: controller.signal })
-    if (!response.ok) throw new Error(`Goong request failed with status ${response.status}.`)
+    if (!response.ok) throw new Error('We could not look up this location. Please try again later.')
 
     const data = await response.json() as GoongGeocodeResponse
     if (data.status && data.status !== 'OK') {
-      throw new Error(data.error_message || `Goong returned ${data.status}.`)
+      throw new Error('We could not look up this location. Please try again later.')
     }
 
     const address = readableArea(data.results?.[0])
@@ -69,7 +69,7 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
     return address
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('Goong location lookup timed out.', { cause: error })
+      throw new Error('We could not look up this location. Please try again later.', { cause: error })
     }
     throw error
   } finally {

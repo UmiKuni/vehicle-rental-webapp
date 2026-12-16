@@ -152,6 +152,7 @@ public class FleetModuleTests
         var result = vehicle.RemoveImage(firstImageId);
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be("vehicles/img1.jpg");
         vehicle.Images.Should().HaveCount(1);
         vehicle.Images.First().IsPrimary.Should().BeTrue();
     }
@@ -166,6 +167,22 @@ public class FleetModuleTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("fleet.image_not_found");
+    }
+
+    [Fact]
+    public void RemoveImage_SubmittedVehicle_ShouldKeepAtLeastThreePhotos()
+    {
+        var vehicle = CreateTestVehicle();
+        vehicle.AddImage("vehicles/img1.jpg");
+        vehicle.AddImage("vehicles/img2.jpg");
+        vehicle.AddImage("vehicles/img3.jpg");
+        vehicle.SubmitForApproval();
+
+        var result = vehicle.RemoveImage(vehicle.Images.First().Id);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("fleet.insufficient_images");
+        vehicle.Images.Should().HaveCount(3);
     }
 
     [Fact]
@@ -351,24 +368,112 @@ public class FleetModuleTests
     // =========================================================================
 
     [Fact]
-    public void VehicleBrand_UpdateName_ShouldTrim()
+    public void VehicleBrand_CreateAndUpdateName_ShouldTrimAndRejectEmptyNames()
     {
-        var brand = new VehicleBrand(Guid.NewGuid(), "Toyota");
-        brand.UpdateName("  Honda Motors  ");
+        var brandResult = VehicleBrand.Create(Guid.NewGuid(), "  Toyota  ");
+        brandResult.IsSuccess.Should().BeTrue();
+        var brand = brandResult.Value;
+        brand.Name.Should().Be("Toyota");
 
+        var updateResult = brand.UpdateName("  Honda Motors  ");
+        updateResult.IsSuccess.Should().BeTrue();
+        brand.Name.Should().Be("Honda Motors");
+
+        var invalidUpdate = brand.UpdateName("   ");
+        invalidUpdate.IsSuccess.Should().BeFalse();
         brand.Name.Should().Be("Honda Motors");
     }
 
     [Fact]
-    public void VehicleModel_Update_ShouldUpdateBrandAndTrimName()
+    public void VehicleModel_CreateAndUpdate_ShouldValidateAndTrimValues()
     {
         var initialBrandId = Guid.NewGuid();
-        var model = new VehicleModel(Guid.NewGuid(), initialBrandId, "Civic");
+        var modelResult = VehicleModel.Create(Guid.NewGuid(), initialBrandId, "Civic");
+        modelResult.IsSuccess.Should().BeTrue();
+        var model = modelResult.Value;
 
         var newBrandId = Guid.NewGuid();
-        model.Update(newBrandId, "  Accord Sedan  ");
+        var updateResult = model.Update(newBrandId, "  Accord Sedan  ");
+        updateResult.IsSuccess.Should().BeTrue();
 
         model.BrandId.Should().Be(newBrandId);
         model.Name.Should().Be("Accord Sedan");
+
+        model.EnsureBelongsToBrand(Guid.NewGuid()).Error.Code
+            .Should().Be("fleet.model_brand_mismatch");
+        model.EnsureBelongsToBrand(newBrandId).IsSuccess.Should().BeTrue();
+
+        var invalid = VehicleModel.Create(Guid.NewGuid(), Guid.Empty, "Model");
+        invalid.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public void EnsureOwnedBy_ShouldRejectNonOwners()
+    {
+        var vehicle = CreateTestVehicle();
+
+        var result = vehicle.EnsureOwnedBy(Guid.NewGuid());
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("fleet.owner_required");
+        vehicle.EnsureOwnedBy(vehicle.OwnerId).IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Create_And_UpdateDetails_ShouldEnforceVehicleTypeAndSeatsBounds()
+    {
+        var motorbike = Vehicle.Create(
+            Guid.NewGuid(),
+            "59P1-123.45",
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            TransmissionType.Auto,
+            2,
+            TestLocation,
+            TestAddress,
+            VehicleType.Motorbike);
+        motorbike.IsSuccess.Should().BeTrue();
+        motorbike.Value.VehicleType.Should().Be(VehicleType.Motorbike);
+        motorbike.Value.Seats.Should().Be(2);
+
+        Vehicle.Create(Guid.NewGuid(), "59P1-123.46", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 1, TestLocation, TestAddress, VehicleType.Motorbike)
+            .IsSuccess.Should().BeTrue();
+
+        var motorbikeTooManySeats = Vehicle.Create(
+            Guid.NewGuid(), "59P1-123.47", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 3, TestLocation, TestAddress, VehicleType.Motorbike);
+        motorbikeTooManySeats.IsFailure.Should().BeTrue();
+        motorbikeTooManySeats.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var carOneSeat = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.48", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 1, TestLocation, TestAddress, VehicleType.Car);
+        carOneSeat.IsFailure.Should().BeTrue();
+        carOneSeat.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var carTooManySeats = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.49", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 17, TestLocation, TestAddress, VehicleType.Car);
+        carTooManySeats.IsFailure.Should().BeTrue();
+        carTooManySeats.Error.Code.Should().Be("fleet.invalid_seats");
+
+        var invalidType = Vehicle.Create(
+            Guid.NewGuid(), "51A-123.50", Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Auto, 4, TestLocation, TestAddress, (VehicleType)99);
+        invalidType.IsFailure.Should().BeTrue();
+        invalidType.Error.Code.Should().Be("fleet.invalid_vehicle_type");
+
+        var updateToInvalidSeats = motorbike.Value.UpdateDetails(
+            Guid.NewGuid(), Guid.NewGuid(), TransmissionType.Manual, 4, TestLocation, TestAddress, VehicleType.Motorbike);
+        updateToInvalidSeats.IsFailure.Should().BeTrue();
+        updateToInvalidSeats.Error.Code.Should().Be("fleet.invalid_seats");
+    }
+
+    [Fact]
+    public void VehicleModel_EnsureMatchesVehicleType_ShouldValidateTypeCompatibility()
+    {
+        var model = VehicleModel.Create(Guid.NewGuid(), Guid.NewGuid(), "Vision", VehicleType.Motorbike).Value;
+        model.VehicleType.Should().Be(VehicleType.Motorbike);
+        model.EnsureMatchesVehicleType(VehicleType.Motorbike).IsSuccess.Should().BeTrue();
+
+        var mismatch = model.EnsureMatchesVehicleType(VehicleType.Car);
+        mismatch.IsFailure.Should().BeTrue();
+        mismatch.Error.Code.Should().Be("fleet.model_vehicle_type_mismatch");
     }
 }

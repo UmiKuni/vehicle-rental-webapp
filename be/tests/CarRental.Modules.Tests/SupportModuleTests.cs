@@ -84,6 +84,47 @@ public class SupportModuleTests
     }
 
     [Fact]
+    public void AddMessage_FromNonParticipant_ShouldFail()
+    {
+        var ticket = SupportTicket.Open(BookingId, ReporterId, "Initial problem", null, Now).Value;
+
+        var result = ticket.AddMessage(
+            Guid.NewGuid(),
+            "Unauthorized message",
+            null,
+            Now.AddMinutes(1));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("support.forbidden");
+        ticket.Messages.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void AddMessage_FromBookingParticipantOrAdmin_ShouldSucceed()
+    {
+        var ticket = SupportTicket.Open(BookingId, ReporterId, "Initial problem", null, Now).Value;
+
+        var participantResult = ticket.AddMessage(
+            Guid.NewGuid(),
+            "Participant reply",
+            null,
+            Now.AddMinutes(1),
+            false,
+            true);
+        var adminResult = ticket.AddMessage(
+            AdminId,
+            "Admin reply",
+            null,
+            Now.AddMinutes(2),
+            true,
+            false);
+
+        participantResult.IsSuccess.Should().BeTrue();
+        adminResult.IsSuccess.Should().BeTrue();
+        ticket.Messages.Should().HaveCount(3);
+    }
+
+    [Fact]
     public void StartReview_ByAdmin_ShouldTransitionToInProgress()
     {
         var ticket = SupportTicket.Open(BookingId, ReporterId, "Need assistance", null, Now).Value;

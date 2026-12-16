@@ -46,12 +46,59 @@ namespace CarRental.Modules.Users.Data.Migrations
                     b.ToTable("customer_profiles", "users");
                 });
 
-            modelBuilder.Entity("CarRental.Modules.Users.Entities.IdentityDocument", b =>
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.ExternalLogin", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderUserId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("provider_user_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "ProviderUserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("user_external_logins", "users");
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.IdentityDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("LicenseClass")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("license_class");
 
                     b.Property<string>("RejectReason")
                         .HasMaxLength(500)
@@ -82,8 +129,17 @@ namespace CarRental.Modules.Users.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Type")
-                        .IsUnique();
+                    b.HasIndex(new[] { "UserId", "Type", "LicenseClass" }, "IX_identity_documents_user_id_gplx_class")
+                        .IsUnique()
+                        .HasFilter("type = 'GPLX' AND license_class IS NOT NULL");
+
+                    b.HasIndex(new[] { "UserId", "Type" }, "IX_identity_documents_user_id_gplx_unclassified")
+                        .IsUnique()
+                        .HasFilter("type = 'GPLX' AND license_class IS NULL");
+
+                    b.HasIndex(new[] { "UserId", "Type" }, "IX_identity_documents_user_id_type_non_gplx")
+                        .IsUnique()
+                        .HasFilter("type <> 'GPLX'");
 
                     b.ToTable("identity_documents", "users");
                 });
@@ -174,13 +230,21 @@ namespace CarRental.Modules.Users.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
 
+                    b.Property<bool>("EmailVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("email_verified");
+
+                    b.Property<DateTimeOffset?>("EmailVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("email_verified_at");
+
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
                     b.Property<string>("Phone")
-                        .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("phone");
@@ -209,9 +273,55 @@ namespace CarRental.Modules.Users.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("Phone")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("phone IS NOT NULL");
 
                     b.ToTable("users", "users");
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.UserActionToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Type");
+
+                    b.ToTable("user_action_tokens", "users");
                 });
 
             modelBuilder.Entity("CarRental.Modules.Users.Entities.CustomerProfile", b =>
@@ -219,6 +329,15 @@ namespace CarRental.Modules.Users.Data.Migrations
                     b.HasOne("CarRental.Modules.Users.Entities.User", null)
                         .WithOne("CustomerProfile")
                         .HasForeignKey("CarRental.Modules.Users.Entities.CustomerProfile", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.ExternalLogin", b =>
+                {
+                    b.HasOne("CarRental.Modules.Users.Entities.User", null)
+                        .WithMany("ExternalLogins")
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -244,6 +363,8 @@ namespace CarRental.Modules.Users.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Users.Entities.User", b =>
                 {
                     b.Navigation("CustomerProfile");
+
+                    b.Navigation("ExternalLogins");
 
                     b.Navigation("IdentityDocuments");
 

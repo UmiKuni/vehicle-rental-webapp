@@ -98,7 +98,7 @@ internal sealed class SupportApiService : ISupportApi
         if (ticket is null)
             return Result.Failure<SupportTicketDto>(SupportErrors.NotFound);
 
-        if (!isAdmin && !await CanAccessAsync(ticket, actorId, ct))
+        if (!await CanAccessAsync(ticket, actorId, isAdmin, ct))
             return Result.Failure<SupportTicketDto>(SupportErrors.Forbidden);
 
         return Result.Success(ToDto(ticket));
@@ -115,14 +115,19 @@ internal sealed class SupportApiService : ISupportApi
         if (ticket is null)
             return Result.Failure<SupportTicketDto>(SupportErrors.NotFound);
 
-        if (!isAdmin && !await CanAccessAsync(ticket, senderId, ct))
+        var isBookingParticipant = !isAdmin &&
+            ticket.ReporterId != senderId &&
+            await _bookingApi.IsParticipantAsync(ticket.BookingId, senderId, ct);
+        if (!ticket.CanBeAccessedBy(senderId, isAdmin, isBookingParticipant))
             return Result.Failure<SupportTicketDto>(SupportErrors.Forbidden);
 
         var result = ticket.AddMessage(
             senderId,
             request.Content,
             request.AttachmentKey,
-            _clock.GetUtcNow());
+            _clock.GetUtcNow(),
+            isAdmin,
+            isBookingParticipant);
         if (result.IsFailure)
             return Result.Failure<SupportTicketDto>(result.Error);
 
@@ -184,9 +189,14 @@ internal sealed class SupportApiService : ISupportApi
     private async Task<bool> CanAccessAsync(
         SupportTicket ticket,
         Guid actorId,
-        CancellationToken ct) =>
-        ticket.ReporterId == actorId ||
-        await _bookingApi.IsParticipantAsync(ticket.BookingId, actorId, ct);
+        bool isAdmin,
+        CancellationToken ct)
+    {
+        var isBookingParticipant = !isAdmin &&
+            ticket.ReporterId != actorId &&
+            await _bookingApi.IsParticipantAsync(ticket.BookingId, actorId, ct);
+        return ticket.CanBeAccessedBy(actorId, isAdmin, isBookingParticipant);
+    }
 
     private async Task PublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
     {

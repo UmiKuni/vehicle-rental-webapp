@@ -32,7 +32,8 @@ public sealed class SearchEventHandlers
                     message.Transmission,
                     message.Location,
                     message.Address,
-                    message.OccurredAt))
+                    message.OccurredAt,
+                    message.VehicleType))
             {
                 await dbContext.SaveChangesAsync(ct);
                 await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
