@@ -54,6 +54,11 @@ internal class CalendarEntry : Entity<Guid>
         return true;
     }
 
+    internal void ExtendExpiry(DateTimeOffset newExpiresAt)
+    {
+        ExpiresAt = newExpiresAt;
+    }
+
     internal void Confirm()
     {
         Type = CalendarEntryType.Booked;
