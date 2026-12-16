@@ -9,3 +9,4 @@ container_app_memory                  = "1Gi"
 container_app_min_replicas            = 1
 container_app_max_replicas            = 10
 key_vault_purge_protection_enabled    = true
+static_web_app_sku_tier               = "Standard"
