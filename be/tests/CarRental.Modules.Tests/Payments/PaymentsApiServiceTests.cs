@@ -570,11 +570,237 @@ public class PaymentsApiServiceTests
         badDeduct.Errors.Should().Contain(e => e.ErrorCode == "deposit.invalid_deduct_amount");
     }
 
+    [Fact]
+    public async Task InitiateCheckoutAsync_ShouldEnforce5MinuteCutoffBufferAndPassMaxExpiresAt()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var bookingClosingId = Guid.NewGuid();
+        var harness = CreateHarness(customerId, ownerId, bookingClosingId, "Confirmed", 2_000_000m, 3_000_000m);
+
+        // 1. Inside 5-minute buffer before PaymentDeadline (e.g. 4 minutes left) -> 409 PaymentWindowClosingSoon
+        harness.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingClosingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingClosingId,
+                customerId,
+                ownerId,
+                Guid.NewGuid(),
+                "Confirmed",
+                Now.AddDays(1),
+                Now.AddDays(3),
+                2_000_000m,
+                3_000_000m,
+                PaymentDeadline: Now.AddMinutes(4))));
+
+        var rejected = await harness.Service.InitiateCheckoutAsync(
+            customerId,
+            new InitiatePaymentRequest(bookingClosingId, "VNPay", "https://app.test/return"));
+        rejected.IsFailure.Should().BeTrue();
+        rejected.Error.Code.Should().Be("payment.window_closing_soon");
+        harness.GatewayMock.Verify(
+            g => g.CreateCheckoutSessionAsync(It.IsAny<GatewayCheckoutRequest>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        // 2. 12 minutes left -> allowed, MaxExpiresAt capped at PaymentDeadline - 5m (Now + 7m)
+        var bookingCappedId = Guid.NewGuid();
+        var deadline = Now.AddMinutes(12);
+        var expectedCutoff = deadline.AddMinutes(-5);
+        harness.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingCappedId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingCappedId,
+                customerId,
+                ownerId,
+                Guid.NewGuid(),
+                "Confirmed",
+                Now.AddDays(1),
+                Now.AddDays(3),
+                2_000_000m,
+                3_000_000m,
+                PaymentDeadline: deadline)));
+
+        GatewayCheckoutRequest? capturedRequest = null;
+        harness.GatewayMock.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<GatewayCheckoutRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<GatewayCheckoutRequest, CancellationToken>((req, _) => capturedRequest = req)
+            .ReturnsAsync((GatewayCheckoutRequest req, CancellationToken _) =>
+                Result.Success(new GatewayCheckoutResult(
+                    "https://sandbox.gateway/pay",
+                    string.Empty,
+                    req.MaxExpiresAt ?? req.Now.AddMinutes(15),
+                    req.PaymentId.ToString("N"))));
+
+        var allowed = await harness.Service.InitiateCheckoutAsync(
+            customerId,
+            new InitiatePaymentRequest(bookingCappedId, "VNPay", "https://app.test/return"));
+        allowed.IsSuccess.Should().BeTrue();
+        capturedRequest.Should().NotBeNull();
+        capturedRequest!.MaxExpiresAt.Should().Be(expectedCutoff);
+        allowed.Value.ExpiresAt.Should().Be(expectedCutoff);
+
+        // 3. Option B: Stripe is also allowed up to PaymentDeadline - 5m (even when < 35m remain)
+        var stripeAllowed = await harness.Service.InitiateCheckoutAsync(
+            customerId,
+            new InitiatePaymentRequest(bookingCappedId, "Stripe", "https://app.test/return"));
+        stripeAllowed.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PayPalPreCaptureGuard_WhenBookingAlreadyExpired_ShouldSkipGatewayCapture()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var harness = CreateHarness(customerId, ownerId, bookingId, "Confirmed", 2_000_000m, 3_000_000m);
+
+        harness.GatewayMock.Setup(g => g.CreateCheckoutSessionAsync(It.IsAny<GatewayCheckoutRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((GatewayCheckoutRequest req, CancellationToken _) =>
+                Result.Success(new GatewayCheckoutResult(
+                    "https://sandbox.paypal.com/checkoutnow?token=PP-EXP-ORDER-1",
+                    string.Empty,
+                    req.Now.AddMinutes(15),
+                    "PP-EXP-ORDER-1")));
+
+        var checkout = await harness.Service.CreateCheckoutAsync(
+            bookingId,
+            5_000_000m,
+            3_000_000m,
+            PaymentMethod.Paypal,
+            "https://app.test/return");
+        checkout.IsSuccess.Should().BeTrue();
+
+        // Booking expires before PayPal approval/capture callback arrives
+        harness.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingId,
+                customerId,
+                ownerId,
+                Guid.NewGuid(),
+                "Expired",
+                Now.AddDays(1),
+                Now.AddDays(3),
+                2_000_000m,
+                3_000_000m)));
+
+        // Direct CapturePayPalOrderAsync call rejects without hitting PayPal capture API
+        var directCapture = await harness.Service.CapturePayPalOrderAsync("PP-EXP-ORDER-1", customerId);
+        directCapture.IsFailure.Should().BeTrue();
+        directCapture.Error.Code.Should().Be("payment.booking_not_payable");
+
+        // CHECKOUT.ORDER.APPROVED webhook skips capture and acknowledges 200 OK
+        harness.GatewayMock.Setup(g => g.ParseAndVerifyWebhookAsync(It.IsAny<GatewayRawWebhook>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new GatewayWebhookNotification(
+                PaymentMethod.Paypal,
+                "PP-EXP-ORDER-1",
+                checkout.Value.PaymentId.ToString(),
+                0m,
+                string.Empty,
+                false,
+                "CHECKOUT.ORDER.APPROVED",
+                "approved-expired",
+                OrderIdToCapture: "PP-EXP-ORDER-1")));
+
+        var webhookResult = await harness.Service.HandleGatewayWebhookAsync(
+            new GatewayWebhookRequest(
+                PaymentMethod.Paypal,
+                "approved-expired",
+                new Dictionary<string, string>(),
+                new Dictionary<string, string>()));
+        webhookResult.IsSuccess.Should().BeTrue();
+
+        harness.GatewayMock.Verify(
+            g => g.CapturePayPalOrderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleWebhookAsync_WhenBookingExpiredInScenarioBOrScenarioC_ShouldRecordLatePaymentForRefundIdempotently()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+
+        // Scenario B: Booking = Expired, Payment = Pending
+        var bookingScenarioB = Guid.NewGuid();
+        var harnessB = CreateHarness(customerId, ownerId, bookingScenarioB, "Confirmed", 2_000_000m, 3_000_000m);
+        var checkoutB = await harnessB.Service.CreateCheckoutAsync(
+            bookingScenarioB, 5_000_000m, 3_000_000m, PaymentMethod.VNPay, "https://app.test/return");
+
+        harnessB.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingScenarioB, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingScenarioB, customerId, ownerId, Guid.NewGuid(), "Expired",
+                Now.AddDays(1), Now.AddDays(3), 2_000_000m, 3_000_000m)));
+
+        var lateRefundsB = new List<LatePaymentRefund>();
+        harnessB.RepoMock.Setup(r => r.AddLatePaymentRefund(It.IsAny<LatePaymentRefund>()))
+            .Callback<LatePaymentRefund>(r => lateRefundsB.Add(r));
+        harnessB.RepoMock.Setup(r => r.GetLatePaymentRefundByTransactionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string txn, CancellationToken _) => lateRefundsB.SingleOrDefault(x => x.GatewayTransactionId == txn));
+
+        var resB = await harnessB.Service.HandleWebhookAsync(
+            new PaymentWebhookRequest("VNP-LATE-B", checkoutB.Value.PaymentId.ToString(), 5_000_000m, "00", "VALID-SIG"));
+        resB.IsSuccess.Should().BeTrue();
+        lateRefundsB.Should().ContainSingle(r =>
+            r.BookingId == bookingScenarioB
+            && r.PaymentId == checkoutB.Value.PaymentId
+            && r.CustomerId == customerId
+            && r.GatewayTransactionId == "VNP-LATE-B"
+            && r.Status == LatePaymentRefundStatus.Pending);
+        harnessB.Deposits.Should().BeEmpty();
+        harnessB.Payments.Single().Status.Should().Be(PaymentStatus.Pending);
+        harnessB.WebhookInboxes.Should().ContainSingle(i => i.Id == "VNP-LATE-B");
+        harnessB.OutboxMock.Verify(
+            o => o.PublishAsync(It.IsAny<LatePaymentReceivedForExpiredBooking>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        harnessB.OutboxMock.Verify(
+            o => o.PublishAsync(It.IsAny<PaymentSucceeded>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        // Retry with same TransactionId is idempotent
+        var retryB = await harnessB.Service.HandleWebhookAsync(
+            new PaymentWebhookRequest("VNP-LATE-B", checkoutB.Value.PaymentId.ToString(), 5_000_000m, "00", "VALID-SIG"));
+        retryB.IsSuccess.Should().BeTrue();
+        retryB.Value.Message.Should().Be("Webhook already processed.");
+        lateRefundsB.Should().HaveCount(1);
+
+        // Scenario C: Booking = Expired AND BookingExpired consumer already marked Payment = Failed
+        var bookingScenarioC = Guid.NewGuid();
+        var harnessC = CreateHarness(customerId, ownerId, bookingScenarioC, "Confirmed", 2_000_000m, 3_000_000m);
+        var checkoutC = await harnessC.Service.CreateCheckoutAsync(
+            bookingScenarioC, 5_000_000m, 3_000_000m, PaymentMethod.Stripe, "https://app.test/return");
+        harnessC.Payments.Single().Cancel("Payment deadline expired", Now).IsSuccess.Should().BeTrue();
+        harnessC.Payments.Single().Status.Should().Be(PaymentStatus.Failed);
+
+        harnessC.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingScenarioC, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingScenarioC, customerId, ownerId, Guid.NewGuid(), "Expired",
+                Now.AddDays(1), Now.AddDays(3), 2_000_000m, 3_000_000m)));
+
+        var lateRefundsC = new List<LatePaymentRefund>();
+        harnessC.RepoMock.Setup(r => r.AddLatePaymentRefund(It.IsAny<LatePaymentRefund>()))
+            .Callback<LatePaymentRefund>(r => lateRefundsC.Add(r));
+        harnessC.RepoMock.Setup(r => r.GetLatePaymentRefundByTransactionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string txn, CancellationToken _) => lateRefundsC.SingleOrDefault(x => x.GatewayTransactionId == txn));
+
+        // Even when OrderId is BookingId (not PaymentId), Scenario C resolves the Failed payment and records late refund
+        var resC = await harnessC.Service.HandleWebhookAsync(
+            new PaymentWebhookRequest("pi_late_scenario_c", bookingScenarioC.ToString(), 5_000_000m, "00", "VALID-SIG"));
+        resC.IsSuccess.Should().BeTrue();
+        lateRefundsC.Should().ContainSingle(r =>
+            r.BookingId == bookingScenarioC
+            && r.GatewayTransactionId == "pi_late_scenario_c"
+            && r.Method == PaymentMethod.Stripe
+            && r.Status == LatePaymentRefundStatus.Pending);
+        harnessC.Deposits.Should().BeEmpty();
+        harnessC.Payments.Single().Status.Should().Be(PaymentStatus.Failed);
+        harnessC.OutboxMock.Verify(
+            o => o.PublishAsync(It.IsAny<LatePaymentReceivedForExpiredBooking>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     private static (
         PaymentsApiService Service,
         List<Payment> Payments,
         List<Deposit> Deposits,
         List<WebhookInbox> WebhookInboxes,
+        Mock<IPaymentsRepository> RepoMock,
         Mock<IBookingApi> BookingApiMock,
         Mock<IEventOutbox> OutboxMock,
         Mock<IPaymentGateway> GatewayMock) CreateHarness(
@@ -602,6 +828,8 @@ public class PaymentsApiServiceTests
             .ReturnsAsync((Guid bId, CancellationToken _) => payments.Where(p => p.BookingId == bId).OrderByDescending(p => p.CreatedAt).FirstOrDefault());
         repoMock.Setup(r => r.GetPendingPaymentByBookingIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid bId, CancellationToken _) => payments.Where(p => p.BookingId == bId && p.Status == PaymentStatus.Pending).OrderByDescending(p => p.CreatedAt).FirstOrDefault());
+        repoMock.Setup(r => r.GetPaymentByGatewayReferenceIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string refId, CancellationToken _) => payments.Where(p => p.GatewayReferenceId == refId).OrderByDescending(p => p.CreatedAt).FirstOrDefault());
         repoMock.Setup(r => r.GetDepositByIdAsync(It.IsAny<DepositId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DepositId id, CancellationToken _) => deposits.SingleOrDefault(d => d.Id == id));
         repoMock.Setup(r => r.GetDepositByBookingIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -662,6 +890,8 @@ public class PaymentsApiServiceTests
             .Returns(Task.CompletedTask);
         outboxMock.Setup(o => o.PublishAsync(It.IsAny<PaymentRefunded>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        outboxMock.Setup(o => o.PublishAsync(It.IsAny<LatePaymentReceivedForExpiredBooking>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
 
         var service = new PaymentsApiService(
             dbContextMock.Object,
@@ -671,6 +901,6 @@ public class PaymentsApiServiceTests
             outboxMock.Object,
             clockMock.Object);
 
-        return (service, payments, deposits, inboxes, bookingApiMock, outboxMock, gatewayMock);
+        return (service, payments, deposits, inboxes, repoMock, bookingApiMock, outboxMock, gatewayMock);
     }
 }

@@ -442,6 +442,159 @@ public class BookingsApiServiceTests
     }
 
     [Fact]
+    public async Task ApproveAsync_AtTPlus11h_ShouldExtendHoldToTPlus13hAndAllowMarkPaidAtTPlus12h30m()
+    {
+        var currentTime = Now;
+        var harness = CreateHarness();
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(() => currentTime);
+
+        var repoMock = new Mock<IBookingRepository>();
+        repoMock.Setup(x => x.Add(It.IsAny<Booking>())).Callback((Booking b) => harness.Bookings[b.Id.Value] = b);
+        repoMock.Setup(x => x.GetByIdAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BookingId id, CancellationToken _) => harness.Bookings.GetValueOrDefault(id.Value));
+        repoMock.Setup(x => x.GetByIdReadOnlyAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BookingId id, CancellationToken _) => harness.Bookings.GetValueOrDefault(id.Value));
+
+        var service = new BookingApiService(
+            harness.DbContextMock.Object,
+            repoMock.Object,
+            harness.UsersMock.Object,
+            harness.FleetMock.Object,
+            harness.PricingMock.Object,
+            harness.AvailabilityMock.Object,
+            harness.OutboxMock.Object,
+            clockMock.Object);
+
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+        var created = await service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        created.IsSuccess.Should().BeTrue();
+        var bookingId = created.Value.Id;
+
+        // Owner approves at T+11h -> PaymentDeadline = T+13h
+        currentTime = Now.AddHours(11);
+        var approved = await service.ApproveAsync(bookingId, harness.OwnerId);
+        approved.IsSuccess.Should().BeTrue();
+        approved.Value.HoldExpiresAt.Should().Be(Now.AddHours(13));
+
+        harness.AvailabilityMock.Verify(
+            x => x.ExtendHoldAsync(vehicleId, bookingId, Now.AddHours(13), It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        var rentalDetails = await service.GetRentalDetailsAsync(bookingId);
+        rentalDetails.IsSuccess.Should().BeTrue();
+        rentalDetails.Value.PaymentDeadline.Should().Be(Now.AddHours(13));
+
+        // Customer pays at T+12h30m -> MarkPaidAsync succeeds and confirms hold
+        currentTime = Now.AddHours(12).AddMinutes(30);
+        var markPaid = await service.MarkPaidAsync(bookingId, Guid.NewGuid(), currentTime);
+        markPaid.IsSuccess.Should().BeTrue();
+        harness.Bookings[bookingId].Status.Should().Be(BookingStatus.Paid);
+        harness.AvailabilityMock.Verify(
+            x => x.ConfirmHoldAsync(vehicleId, bookingId, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ApproveAsync_After12hPendingHoldExpired_ShouldRejectWithHoldExpired()
+    {
+        var currentTime = Now;
+        var harness = CreateHarness();
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(() => currentTime);
+
+        var repoMock = new Mock<IBookingRepository>();
+        repoMock.Setup(x => x.Add(It.IsAny<Booking>())).Callback((Booking b) => harness.Bookings[b.Id.Value] = b);
+        repoMock.Setup(x => x.GetByIdAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BookingId id, CancellationToken _) => harness.Bookings.GetValueOrDefault(id.Value));
+        repoMock.Setup(x => x.GetByIdReadOnlyAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BookingId id, CancellationToken _) => harness.Bookings.GetValueOrDefault(id.Value));
+
+        var service = new BookingApiService(
+            harness.DbContextMock.Object,
+            repoMock.Object,
+            harness.UsersMock.Object,
+            harness.FleetMock.Object,
+            harness.PricingMock.Object,
+            harness.AvailabilityMock.Object,
+            harness.OutboxMock.Object,
+            clockMock.Object);
+
+        var created = await service.CreateAsync(
+            Guid.NewGuid(),
+            new CreateBookingRequest(Guid.NewGuid(), Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        var bookingId = created.Value.Id;
+
+        // T+12h01m before expiration job runs
+        currentTime = Now.AddHours(12).AddMinutes(1);
+        var approveResult = await service.ApproveAsync(bookingId, harness.OwnerId);
+
+        approveResult.IsFailure.Should().BeTrue();
+        approveResult.Error.Code.Should().Be("booking.hold_expired");
+        harness.Bookings[bookingId].Status.Should().Be(BookingStatus.Pending);
+        harness.AvailabilityMock.Verify(
+            x => x.ExtendHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ApproveAsync_WhenExtendHoldFails_ShouldAbortAndKeepBookingPending()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        var bookingId = created.Value.Id;
+
+        harness.DbContextMock.Invocations.Clear();
+        harness.OutboxMock.Invocations.Clear();
+        harness.AvailabilityMock
+            .Setup(x => x.ExtendHoldAsync(vehicleId, bookingId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(Error.NotFound("availability.hold_not_found_or_expired", "Hold expired.")));
+
+        var approveResult = await harness.Service.ApproveAsync(bookingId, harness.OwnerId);
+
+        approveResult.IsFailure.Should().BeTrue();
+        approveResult.Error.Code.Should().Be("availability.hold_not_found_or_expired");
+        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        harness.OutboxMock.Verify(x => x.PublishAsync(It.IsAny<BookingConfirmed>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MarkPaidAsync_WhenConfirmHoldFails_ShouldReturnFailureWithoutSavingPaidStatus()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        var bookingId = created.Value.Id;
+
+        (await harness.Service.ApproveAsync(bookingId, harness.OwnerId)).IsSuccess.Should().BeTrue();
+
+        harness.DbContextMock.Invocations.Clear();
+        harness.OutboxMock.Invocations.Clear();
+        harness.AvailabilityMock
+            .Setup(x => x.ConfirmHoldAsync(vehicleId, bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(Error.NotFound("availability.hold_not_found_or_expired", "Hold expired.")));
+
+        var markPaidResult = await harness.Service.MarkPaidAsync(bookingId, Guid.NewGuid(), Now.AddMinutes(10));
+
+        markPaidResult.IsFailure.Should().BeTrue();
+        markPaidResult.Error.Code.Should().Be("availability.hold_not_found_or_expired");
+        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        harness.OutboxMock.Verify(x => x.PublishAsync(It.IsAny<BookingPaid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task GetMyBookings_And_GetById_ShouldValidateFilterAndParticipantAccess()
     {
         var harness = CreateHarness();
@@ -851,6 +1004,9 @@ public class BookingsApiServiceTests
         var availabilityMock = new Mock<IAvailabilityApi>();
         availabilityMock.Setup(x => x.PlaceHoldAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeRange>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+        availabilityMock.Setup(x => x.ExtendHoldAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success());
         availabilityMock.Setup(x => x.ConfirmHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success());
