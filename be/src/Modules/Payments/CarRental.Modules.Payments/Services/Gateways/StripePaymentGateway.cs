@@ -40,8 +40,12 @@ internal sealed class StripePaymentGateway(
             .Trim()
             .ToLowerInvariant();
         var unitAmount = ToStripeMinorUnits(request.Amount, currency);
+        var minExpiresAt = request.Now.AddMinutes(30);
         var ttlMinutes = Math.Max(30, opts.CheckoutTtlMinutes);
-        var expiresAt = request.Now.AddMinutes(ttlMinutes);
+        var defaultExpiresAt = request.Now.AddMinutes(ttlMinutes);
+        var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
+            ? (request.MaxExpiresAt.Value > minExpiresAt ? request.MaxExpiresAt.Value : minExpiresAt)
+            : defaultExpiresAt;
 
         var separator = request.ReturnUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
         var successUrl = $"{request.ReturnUrl}{separator}session_id={{CHECKOUT_SESSION_ID}}";

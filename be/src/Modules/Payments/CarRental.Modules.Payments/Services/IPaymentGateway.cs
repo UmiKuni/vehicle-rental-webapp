@@ -12,7 +12,8 @@ internal sealed record GatewayCheckoutRequest(
     PaymentMethod Method,
     string ReturnUrl,
     DateTimeOffset Now,
-    string? ClientIpAddress = null);
+    string? ClientIpAddress = null,
+    DateTimeOffset? MaxExpiresAt = null);
 
 internal sealed record GatewayCheckoutResult(
     string PaymentUrl,
