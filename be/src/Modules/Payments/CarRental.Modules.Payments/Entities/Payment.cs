@@ -11,6 +11,7 @@ internal class Payment : AggregateRoot<PaymentId>
     public Guid BookingId { get; private set; }
     public Money Amount { get; private set; } = null!;
     public PaymentStatus Status { get; private set; }
+    public string? GatewayReferenceId { get; private set; }
     public string? GatewayTransactionId { get; private set; }
     public PaymentMethod Method { get; private set; }
     public string? FailureReason { get; private set; }
@@ -97,6 +98,11 @@ internal class Payment : AggregateRoot<PaymentId>
 
         Method = method;
         return Result.Success();
+    }
+
+    public void SetGatewayReferenceId(string? referenceId)
+    {
+        GatewayReferenceId = string.IsNullOrWhiteSpace(referenceId) ? null : referenceId.Trim();
     }
 
     public Result MarkSuccess(string gatewayTransactionId, DateTimeOffset now)

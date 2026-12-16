@@ -79,6 +79,24 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         return Result.Success();
     }
 
+    public Result ExtendHold(Guid bookingId, DateTimeOffset newExpiresAt, DateTimeOffset now)
+    {
+        if (bookingId == Guid.Empty)
+            return AvailabilityErrors.InvalidBooking;
+
+        if (newExpiresAt <= now)
+            return AvailabilityErrors.InvalidRange;
+
+        var holdEntry = _entries.FirstOrDefault(e => e.BookingId == bookingId && e.Type == CalendarEntryType.Hold);
+        if (holdEntry is null || !holdEntry.IsActive(now))
+            return AvailabilityErrors.HoldNotFoundOrExpired;
+
+        holdEntry.ExtendExpiry(newExpiresAt);
+        Touch(now);
+
+        return Result.Success();
+    }
+
     public Result ConfirmHold(Guid bookingId, DateTimeOffset now)
     {
         if (bookingId == Guid.Empty)

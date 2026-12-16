@@ -14,5 +14,6 @@ public sealed record BookingRentalDetailsDto(
     decimal SecurityDepositAmount,
     string Purpose = nameof(RentalPurpose.Personal),
     string? PurposeNote = null,
-    string VehicleType = "Car");
+    string VehicleType = "Car",
+    DateTimeOffset? PaymentDeadline = null);
 

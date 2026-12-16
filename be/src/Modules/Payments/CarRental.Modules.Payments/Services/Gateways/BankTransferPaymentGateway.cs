@@ -40,7 +40,10 @@ internal sealed partial class BankTransferPaymentGateway(
         }
 
         var ttlMinutes = opts.CheckoutTtlMinutes > 0 ? opts.CheckoutTtlMinutes : 15;
-        var expiresAt = request.Now.AddMinutes(ttlMinutes);
+        var defaultExpiresAt = request.Now.AddMinutes(ttlMinutes);
+        var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
+            ? request.MaxExpiresAt.Value
+            : defaultExpiresAt;
         var amountVnd = (long)Math.Round(request.Amount, MidpointRounding.AwayFromZero);
         var prefix = string.IsNullOrWhiteSpace(opts.TransferPrefix) ? "CARRENTAL" : opts.TransferPrefix.Trim();
         var transferContent = $"{prefix} {request.PaymentId:N}";

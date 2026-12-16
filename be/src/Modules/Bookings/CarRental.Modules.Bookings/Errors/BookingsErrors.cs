@@ -59,6 +59,8 @@ internal static class BookingsErrors
 
     public static Error BookingAlreadyStarted => Error.Conflict("booking.already_started", "Cannot approve a booking whose start time has already passed.");
 
+    public static Error HoldExpired => Error.Conflict("booking.hold_expired", "Cannot approve a booking whose pending hold has already expired.");
+
     public static Error PickupTooEarly => Error.Conflict("booking.pickup_too_early", "Trip cannot be started more than 2 hours before the scheduled start time.");
 
     public static Error BookingWindowExpired => Error.Conflict("booking.window_expired", "Cannot start a trip after the booking end time has passed.");
