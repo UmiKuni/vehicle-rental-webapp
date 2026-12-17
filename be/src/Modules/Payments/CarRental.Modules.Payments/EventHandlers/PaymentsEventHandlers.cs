@@ -10,6 +10,8 @@ using CarRental.Modules.Payments.Data.Repositories;
 using CarRental.Modules.Payments.Entities;
 using CarRental.Modules.Payments.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Wolverine.Attributes;
 
 namespace CarRental.Modules.Payments.EventHandlers;
@@ -25,6 +27,7 @@ public sealed class PaymentsEventHandlers
             services.GetService<IPaymentGateway>(),
             services.GetService<IEventOutbox>(),
             services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<PaymentsEventHandlers>>(),
             ct);
 
     public Task Handle(BookingExpired message, IServiceProvider services, CancellationToken ct = default) =>
@@ -51,6 +54,16 @@ public sealed class PaymentsEventHandlers
         CancellationToken ct) =>
         Handle(message, repository, dbContext, gateway: null, outbox: null, clock, ct);
 
+    internal Task Handle(
+        BookingCancelled message,
+        IPaymentsRepository repository,
+        PaymentsDbContext dbContext,
+        IPaymentGateway? gateway,
+        IEventOutbox? outbox,
+        TimeProvider clock,
+        CancellationToken ct) =>
+        Handle(message, repository, dbContext, gateway, outbox, clock, NullLogger<PaymentsEventHandlers>.Instance, ct);
+
     internal async Task Handle(
         BookingCancelled message,
         IPaymentsRepository repository,
@@ -58,6 +71,7 @@ public sealed class PaymentsEventHandlers
         IPaymentGateway? gateway,
         IEventOutbox? outbox,
         TimeProvider clock,
+        ILogger<PaymentsEventHandlers> logger,
         CancellationToken ct)
     {
         if (message.BookingId == Guid.Empty)
