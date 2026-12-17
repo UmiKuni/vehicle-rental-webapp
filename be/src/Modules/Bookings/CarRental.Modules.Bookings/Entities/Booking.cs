@@ -216,6 +216,9 @@ internal class Booking : AggregateRoot<BookingId>
         if (now >= StartTime)
             return BookingsErrors.BookingAlreadyStarted;
 
+        if (IsExpiredAt(now))
+            return BookingsErrors.HoldExpired;
+
         Status = BookingStatus.Confirmed;
         var defaultDeadline = now.Add(PaymentWindowDuration);
         PaymentDeadline = defaultDeadline < StartTime ? defaultDeadline : StartTime;
@@ -247,6 +250,9 @@ internal class Booking : AggregateRoot<BookingId>
     {
         if (Status != BookingStatus.Confirmed)
             return BookingsErrors.InvalidState(nameof(BookingStatus.Confirmed), Status);
+
+        if (IsExpiredAt(now))
+            return BookingsErrors.InvalidState(nameof(BookingStatus.Confirmed), BookingStatus.Expired);
 
         Status = BookingStatus.Paid;
         UpdatedAt = now;

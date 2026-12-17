@@ -257,4 +257,70 @@ public class AvailabilityDomainTests
         var afterWeek = DateTimeRange.Create(nextMonday, nextMonday.AddDays(2)).Value;
         calendar.IsAvailable(afterWeek, Now).Should().BeTrue();
     }
+
+    [Fact]
+    public void ExtendHold_ActiveHold_ShouldSyncExpiresAtForLateExtensionAndEarlyTightening()
+    {
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
+        var lateBookingId = Guid.NewGuid();
+        var lateRange = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+
+        calendar.PlaceHold(lateBookingId, lateRange, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+        var syncedBefore = calendar.LastSyncedAt;
+
+        // Approved at T+11h -> PaymentDeadline = T+13h (extends past original T+12h)
+        var tPlus11h = Now.AddHours(11);
+        var tPlus13h = Now.AddHours(13);
+        var extendResult = calendar.ExtendHold(lateBookingId, tPlus13h, tPlus11h);
+
+        extendResult.IsSuccess.Should().BeTrue();
+        calendar.LastSyncedAt.Should().BeAfter(syncedBefore);
+        var lateEntry = calendar.Entries.Single(e => e.BookingId == lateBookingId);
+        lateEntry.ExpiresAt.Should().Be(tPlus13h);
+        lateEntry.IsActive(Now.AddHours(12.5)).Should().BeTrue();
+
+        // Option A: Approved early at T+1h -> PaymentDeadline = T+3h (tightens T+12h -> T+3h)
+        var earlyBookingId = Guid.NewGuid();
+        var earlyRange = DateTimeRange.Create(Now.AddDays(6), Now.AddDays(8)).Value;
+        calendar.PlaceHold(earlyBookingId, earlyRange, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+
+        var tightenResult = calendar.ExtendHold(earlyBookingId, Now.AddHours(3), Now.AddHours(1));
+        tightenResult.IsSuccess.Should().BeTrue();
+        calendar.Entries.Single(e => e.BookingId == earlyBookingId).ExpiresAt.Should().Be(Now.AddHours(3));
+    }
+
+    [Fact]
+    public void ExtendHold_WhenMissingOrExpired_ShouldReturnHoldNotFoundOrExpired()
+    {
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
+
+        var missingResult = calendar.ExtendHold(Guid.NewGuid(), Now.AddHours(2), Now);
+        missingResult.IsFailure.Should().BeTrue();
+        missingResult.Error.Code.Should().Be("availability.hold_not_found_or_expired");
+
+        var bookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+        calendar.PlaceHold(bookingId, range, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+
+        var expiredResult = calendar.ExtendHold(bookingId, Now.AddHours(14), Now.AddHours(12));
+        expiredResult.IsFailure.Should().BeTrue();
+        expiredResult.Error.Code.Should().Be("availability.hold_not_found_or_expired");
+    }
+
+    [Fact]
+    public void ExtendHold_WhenNewExpiresAtNotInFuture_ShouldReturnInvalidRange()
+    {
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
+        var bookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+        calendar.PlaceHold(bookingId, range, TimeSpan.FromHours(12), Now).IsSuccess.Should().BeTrue();
+
+        var sameInstant = calendar.ExtendHold(bookingId, Now.AddHours(1), Now.AddHours(1));
+        sameInstant.IsFailure.Should().BeTrue();
+        sameInstant.Error.Code.Should().Be("availability.invalid_range");
+
+        var pastInstant = calendar.ExtendHold(bookingId, Now.AddMinutes(30), Now.AddHours(1));
+        pastInstant.IsFailure.Should().BeTrue();
+        pastInstant.Error.Code.Should().Be("availability.invalid_range");
+    }
 }

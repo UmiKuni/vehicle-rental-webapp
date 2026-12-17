@@ -12,9 +12,11 @@ using CarRental.Modules.Payments.Data;
 using CarRental.Modules.Payments.Data.Repositories;
 using CarRental.Modules.Payments.Entities;
 using CarRental.Modules.Payments.Errors;
+using CarRental.Modules.Payments.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CarRental.Modules.Payments.Services;
 
@@ -33,6 +35,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly IDistributedLockProvider? _lockProvider;
     private readonly ILogger<PaymentsApiService> _logger;
+    private readonly PaymentGatewayOptions _gatewayOptions;
 
     public PaymentsApiService(
         PaymentsDbContext dbContext,
@@ -43,7 +46,8 @@ internal sealed class PaymentsApiService : IPaymentsApi
         TimeProvider clock,
         IHttpContextAccessor? httpContextAccessor = null,
         IDistributedLockProvider? lockProvider = null,
-        ILogger<PaymentsApiService>? logger = null)
+        ILogger<PaymentsApiService>? logger = null,
+        IOptions<PaymentGatewayOptions>? gatewayOptions = null)
     {
         _dbContext = dbContext;
         _repository = repository;
@@ -54,6 +58,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
         _httpContextAccessor = httpContextAccessor;
         _lockProvider = lockProvider;
         _logger = logger ?? NullLogger<PaymentsApiService>.Instance;
+        _gatewayOptions = gatewayOptions?.Value ?? new PaymentGatewayOptions();
     }
 
     public async Task<Result<PaymentCheckoutDto>> CreateCheckoutAsync(
@@ -77,6 +82,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             method,
             returnUrl,
             now => Payment.CreatePending(bookingId, totalMoneyResult.Value, depositMoneyResult.Value, now),
+            maxExpiresAt: null,
             ct);
     }
 
@@ -99,6 +105,18 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (!string.Equals(details.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
             return PaymentsErrors.BookingNotPayable;
 
+        DateTimeOffset? maxExpiresAt = null;
+        if (details.PaymentDeadline.HasValue)
+        {
+            var now = _clock.GetUtcNow();
+            var bufferMinutes = Math.Max(0, _gatewayOptions.CheckoutCutoffBufferMinutes);
+            var checkoutCutoff = details.PaymentDeadline.Value.AddMinutes(-bufferMinutes);
+            if (now >= checkoutCutoff)
+                return PaymentsErrors.PaymentWindowClosingSoon;
+
+            maxExpiresAt = checkoutCutoff;
+        }
+
         var rentMoneyResult = ToMoneyResult(details.TotalRentAmount, PaymentsErrors.InvalidAmount, allowZero: true);
         if (rentMoneyResult.IsFailure)
             return rentMoneyResult.Error;
@@ -112,6 +130,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             method,
             request.ReturnUrl,
             now => Payment.CreateFromBreakdown(details.BookingId, rentMoneyResult.Value, depositMoneyResult.Value, now),
+            maxExpiresAt,
             ct);
     }
 
@@ -182,8 +201,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
             return new PaymentWebhookResponseDto(true, "Webhook already processed.");
 
-        var payment = await _repository.GetPaymentByIdAsync(PaymentId.From(orderGuid), ct)
-                      ?? await _repository.GetPendingPaymentByBookingIdAsync(orderGuid, ct);
+        var payment = await LookupPaymentByOrderGuidAsync(orderGuid, ct);
 
         if (payment is null)
             return PaymentsErrors.PaymentNotFound;
@@ -235,6 +253,45 @@ internal sealed class PaymentsApiService : IPaymentsApi
 
             if (!string.IsNullOrWhiteSpace(notification.OrderIdToCapture))
             {
+                var prePayment = await TryResolvePaymentForPreCaptureAsync(
+                    notification.OrderId,
+                    notification.OrderIdToCapture,
+                    ct);
+
+                if (prePayment is not null && preCaptureLock is null)
+                {
+                    preCaptureLock = await TryAcquireBookingLockAsync(prePayment.BookingId, ct);
+                    if (_lockProvider is not null && preCaptureLock is null)
+                        return PaymentsErrors.ConcurrentOperation;
+
+                    prePayment = await _repository.GetPaymentByIdAsync(prePayment.Id, ct) ?? prePayment;
+                }
+
+                if (prePayment is not null)
+                {
+                    if (prePayment.Status == PaymentStatus.Success)
+                        return new PaymentWebhookResponseDto(true, "Webhook already processed.");
+
+                    var preDetailsResult = await _bookingApi.GetRentalDetailsAsync(prePayment.BookingId, ct);
+                    if (preDetailsResult.IsFailure)
+                        return preDetailsResult.Error;
+
+                    if (prePayment.Status != PaymentStatus.Pending
+                        || !string.Equals(preDetailsResult.Value.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logger.LogWarning(
+                            "Skipping PayPal order capture for Order {PayPalOrderId} on Booking {BookingId} (Payment.Status={PaymentStatus}, Booking.Status={BookingStatus}).",
+                            notification.OrderIdToCapture,
+                            prePayment.BookingId,
+                            prePayment.Status,
+                            preDetailsResult.Value.Status);
+
+                        return new PaymentWebhookResponseDto(
+                            true,
+                            "PayPal order capture skipped because booking or payment is no longer payable.");
+                    }
+                }
+
                 var captureResult = await _gateway.CapturePayPalOrderAsync(notification.OrderIdToCapture, ct);
                 if (captureResult.IsFailure)
                     return captureResult.Error;
@@ -260,58 +317,97 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (string.IsNullOrWhiteSpace(paypalOrderId))
             return PaymentsErrors.InvalidPayPalOrderId;
 
-        var captureResult = await _gateway.CapturePayPalOrderAsync(paypalOrderId.Trim(), ct);
-        if (captureResult.IsFailure)
-            return captureResult.Error;
-
-        var notification = captureResult.Value;
-        if (string.IsNullOrWhiteSpace(notification.TransactionId))
-            return PaymentsErrors.InvalidTransactionId;
-
-        if (!Guid.TryParse(notification.OrderId, out var orderGuid) || orderGuid == Guid.Empty)
-            return PaymentsErrors.WebhookInvalidOrder;
-
-        var bookingId = await ResolveBookingIdForOrderAsync(orderGuid, ct);
-        await using var bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
-        if (_lockProvider is not null && bookingLock is null)
-            return PaymentsErrors.ConcurrentOperation;
-
-        var payment = await _repository.GetPaymentByIdAsync(PaymentId.From(orderGuid), ct)
-                      ?? await _repository.GetPendingPaymentByBookingIdAsync(orderGuid, ct);
-
-        if (payment is null)
-            return PaymentsErrors.PaymentNotFound;
-
-        var authResult = await EnsureParticipantOrAdminAsync(payment.BookingId, actorId, isAdmin, ct);
-        if (authResult.IsFailure)
-            return authResult.Error;
-
-        var transactionId = notification.TransactionId.Trim();
-        if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct)
-            || payment.Status == PaymentStatus.Success)
+        var trimmedOrderId = paypalOrderId.Trim();
+        IDistributedLockHandle? bookingLock = null;
+        try
         {
+            var prePayment = await TryResolvePaymentForPreCaptureAsync(null, trimmedOrderId, ct);
+            if (prePayment is not null)
+            {
+                bookingLock = await TryAcquireBookingLockAsync(prePayment.BookingId, ct);
+                if (_lockProvider is not null && bookingLock is null)
+                    return PaymentsErrors.ConcurrentOperation;
+
+                prePayment = await _repository.GetPaymentByIdAsync(prePayment.Id, ct) ?? prePayment;
+
+                var preAuthResult = await EnsureParticipantOrAdminAsync(prePayment.BookingId, actorId, isAdmin, ct);
+                if (preAuthResult.IsFailure)
+                    return preAuthResult.Error;
+
+                if (prePayment.Status == PaymentStatus.Success)
+                    return MapPaymentDetail(prePayment);
+
+                var preDetailsResult = await _bookingApi.GetRentalDetailsAsync(prePayment.BookingId, ct);
+                if (preDetailsResult.IsFailure)
+                    return preDetailsResult.Error;
+
+                if (!string.Equals(preDetailsResult.Value.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+                    return PaymentsErrors.BookingNotPayable;
+
+                if (prePayment.Status != PaymentStatus.Pending)
+                    return PaymentsErrors.InvalidState("Pending", prePayment.Status);
+            }
+
+            var captureResult = await _gateway.CapturePayPalOrderAsync(trimmedOrderId, ct);
+            if (captureResult.IsFailure)
+                return captureResult.Error;
+
+            var notification = captureResult.Value;
+            if (string.IsNullOrWhiteSpace(notification.TransactionId))
+                return PaymentsErrors.InvalidTransactionId;
+
+            if (!Guid.TryParse(notification.OrderId, out var orderGuid) || orderGuid == Guid.Empty)
+                return PaymentsErrors.WebhookInvalidOrder;
+
+            if (bookingLock is null)
+            {
+                var bookingId = await ResolveBookingIdForOrderAsync(orderGuid, ct);
+                bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
+                if (_lockProvider is not null && bookingLock is null)
+                    return PaymentsErrors.ConcurrentOperation;
+            }
+
+            var payment = await LookupPaymentByOrderGuidAsync(orderGuid, ct);
+
+            if (payment is null)
+                return PaymentsErrors.PaymentNotFound;
+
+            var authResult = await EnsureParticipantOrAdminAsync(payment.BookingId, actorId, isAdmin, ct);
+            if (authResult.IsFailure)
+                return authResult.Error;
+
+            var transactionId = notification.TransactionId.Trim();
+            if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct)
+                || payment.Status == PaymentStatus.Success)
+            {
+                return MapPaymentDetail(payment);
+            }
+
+            if (!_gateway.IsWebhookAmountValid(
+                    payment.Method,
+                    payment.Amount.Amount,
+                    payment.Amount.Currency,
+                    notification.Amount,
+                    notification.Currency))
+            {
+                return PaymentsErrors.AmountMismatch;
+            }
+
+            var now = _clock.GetUtcNow();
+            var processResult = notification.IsSuccess
+                ? await HandleWebhookSuccessAsync(payment, transactionId, notification.RawPayloadJson, now, ct)
+                : await HandleWebhookFailureAsync(payment, transactionId, notification.ResponseCode, notification.RawPayloadJson, now, ct);
+
+            if (processResult.IsFailure)
+                return processResult.Error;
+
             return MapPaymentDetail(payment);
         }
-
-        if (!_gateway.IsWebhookAmountValid(
-                payment.Method,
-                payment.Amount.Amount,
-                payment.Amount.Currency,
-                notification.Amount,
-                notification.Currency))
+        finally
         {
-            return PaymentsErrors.AmountMismatch;
+            if (bookingLock is not null)
+                await bookingLock.DisposeAsync();
         }
-
-        var now = _clock.GetUtcNow();
-        var processResult = notification.IsSuccess
-            ? await HandleWebhookSuccessAsync(payment, transactionId, notification.RawPayloadJson, now, ct)
-            : await HandleWebhookFailureAsync(payment, transactionId, notification.ResponseCode, notification.RawPayloadJson, now, ct);
-
-        if (processResult.IsFailure)
-            return processResult.Error;
-
-        return MapPaymentDetail(payment);
     }
 
     public async Task<Result<PaymentRefundDto>> RefundPaymentAsync(
@@ -536,8 +632,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
             if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
                 return new PaymentWebhookResponseDto(true, "Webhook already processed.");
 
-            var payment = await _repository.GetPaymentByIdAsync(PaymentId.From(orderGuid), ct)
-                          ?? await _repository.GetPendingPaymentByBookingIdAsync(orderGuid, ct);
+            var payment = await LookupPaymentByOrderGuidAsync(orderGuid, ct);
 
             if (payment is null)
                 return PaymentsErrors.PaymentNotFound;
@@ -569,12 +664,16 @@ internal sealed class PaymentsApiService : IPaymentsApi
         PaymentMethod method,
         string returnUrl,
         Func<DateTimeOffset, Result<Payment>> createPayment,
+        DateTimeOffset? maxExpiresAt,
         CancellationToken ct)
     {
         if (!IsValidReturnUrl(returnUrl))
             return PaymentsErrors.InvalidReturnUrl;
 
         var now = _clock.GetUtcNow();
+        if (maxExpiresAt.HasValue && now >= maxExpiresAt.Value)
+            return PaymentsErrors.PaymentWindowClosingSoon;
+
         var paymentResult = await GetOrCreatePendingPaymentAsync(
             bookingId,
             method,
@@ -596,12 +695,22 @@ internal sealed class PaymentsApiService : IPaymentsApi
                 payment.Method,
                 returnUrl.Trim(),
                 now,
-                clientIp),
+                clientIp,
+                maxExpiresAt),
             ct);
         if (sessionResult.IsFailure)
             return sessionResult.Error;
 
         var session = sessionResult.Value;
+        var trimmedReferenceId = string.IsNullOrWhiteSpace(session.GatewayReferenceId)
+            ? null
+            : session.GatewayReferenceId.Trim();
+        if (!string.Equals(payment.GatewayReferenceId, trimmedReferenceId, StringComparison.Ordinal))
+        {
+            payment.SetGatewayReferenceId(trimmedReferenceId);
+            await _dbContext.SaveChangesAsync(ct);
+        }
+
         return new PaymentCheckoutDto(
             payment.Id.Value,
             payment.BookingId,
@@ -658,6 +767,57 @@ internal sealed class PaymentsApiService : IPaymentsApi
         DateTimeOffset now,
         CancellationToken ct)
     {
+        if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
+            return new PaymentWebhookResponseDto(true, "Webhook already processed.");
+
+        var detailsResult = await _bookingApi.GetRentalDetailsAsync(payment.BookingId, ct);
+        if (detailsResult.IsFailure)
+            return detailsResult.Error;
+
+        var details = detailsResult.Value;
+        if (payment.Status != PaymentStatus.Pending
+            || !string.Equals(details.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+        {
+            if (payment.Status == PaymentStatus.Success
+                && string.Equals(payment.GatewayTransactionId, transactionId, StringComparison.Ordinal))
+            {
+                return new PaymentWebhookResponseDto(true, "Webhook already processed.");
+            }
+
+            var lateReason =
+                $"Payment arrived after booking payment window closed (Booking.Status={details.Status}, Payment.Status={payment.Status}).";
+            return await RecordLatePaymentForRefundAsync(
+                payment,
+                details.CustomerId,
+                transactionId,
+                payloadJson,
+                lateReason,
+                now,
+                ct);
+        }
+
+        var markPaidResult = await _bookingApi.MarkPaidAsync(payment.BookingId, payment.Id.Value, now, ct);
+        if (markPaidResult.IsFailure)
+        {
+            if (markPaidResult.Error.Code is "booking.invalid_state"
+                or "booking.terminal_state"
+                or "availability.hold_not_found_or_expired")
+            {
+                var boundaryReason =
+                    $"Payment arrived as booking expired ({markPaidResult.Error.Code}: {markPaidResult.Error.Message}).";
+                return await RecordLatePaymentForRefundAsync(
+                    payment,
+                    details.CustomerId,
+                    transactionId,
+                    payloadJson,
+                    boundaryReason,
+                    now,
+                    ct);
+            }
+
+            return markPaidResult.Error;
+        }
+
         var markResult = payment.MarkSuccess(transactionId, now);
         if (markResult.IsFailure)
             return markResult.Error;
@@ -669,15 +829,73 @@ internal sealed class PaymentsApiService : IPaymentsApi
         _repository.AddWebhookInbox(new WebhookInbox(transactionId, now, payloadJson));
         await _dbContext.SaveChangesAsync(ct);
 
-        var markPaidResult = await _bookingApi.MarkPaidAsync(payment.BookingId, payment.Id.Value, now, ct);
-        if (markPaidResult.IsFailure)
-            return markPaidResult.Error;
-
         await _outbox.PublishAsync(
             new PaymentSucceeded(Guid.CreateVersion7(), now, payment.BookingId, payment.Id.Value, payment.Amount),
             ct);
 
         return new PaymentWebhookResponseDto(true, "Payment processed successfully.");
+    }
+
+    private async Task<Result<PaymentWebhookResponseDto>> RecordLatePaymentForRefundAsync(
+        Payment payment,
+        Guid customerId,
+        string transactionId,
+        string payloadJson,
+        string reason,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var existing = await _repository.GetLatePaymentRefundByTransactionIdAsync(transactionId, ct);
+        if (existing is null)
+        {
+            var latePayment = LatePaymentRefund.Record(
+                payment.BookingId,
+                payment.Id.Value,
+                customerId,
+                payment.Method,
+                transactionId,
+                payment.Amount,
+                originalPaymentCompletedAt: now,
+                recordedAt: now,
+                reason: reason);
+
+            _repository.AddLatePaymentRefund(latePayment);
+        }
+
+        if (!await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
+        {
+            _repository.AddWebhookInbox(new WebhookInbox(transactionId, now, payloadJson));
+        }
+
+        await _dbContext.SaveChangesAsync(ct);
+
+        if (existing is null)
+        {
+            await _outbox.PublishAsync(
+                new LatePaymentReceivedForExpiredBooking(
+                    Guid.CreateVersion7(),
+                    now,
+                    payment.BookingId,
+                    payment.Id.Value,
+                    customerId,
+                    payment.Amount,
+                    payment.Method,
+                    transactionId,
+                    reason),
+                ct);
+        }
+
+        _logger.LogWarning(
+            "Recorded late payment {TransactionId} ({Amount} {Currency}, Method={Method}) for Booking {BookingId} / Payment {PaymentId} for scheduled refund. Reason: {Reason}",
+            transactionId,
+            payment.Amount.Amount,
+            payment.Amount.Currency,
+            payment.Method,
+            payment.BookingId,
+            payment.Id.Value,
+            reason);
+
+        return new PaymentWebhookResponseDto(true, "Late payment recorded for automatic refund.");
     }
 
     private async Task<Result<PaymentWebhookResponseDto>> HandleWebhookFailureAsync(
@@ -852,13 +1070,47 @@ internal sealed class PaymentsApiService : IPaymentsApi
             deposit.SettledAt ?? timestamp,
             deposit.Notes);
 
+    private async Task<Payment?> LookupPaymentByOrderGuidAsync(Guid orderGuid, CancellationToken ct) =>
+        await _repository.GetPaymentByIdAsync(PaymentId.From(orderGuid), ct)
+        ?? await _repository.GetPendingPaymentByBookingIdAsync(orderGuid, ct)
+        ?? await _repository.GetLatestPaymentByBookingIdAsync(orderGuid, ct);
+
+    private async Task<Payment?> TryResolvePaymentForPreCaptureAsync(
+        string? notificationOrderId,
+        string paypalOrderId,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(notificationOrderId)
+            && Guid.TryParse(notificationOrderId.Trim(), out var notifGuid)
+            && notifGuid != Guid.Empty)
+        {
+            var byNotifGuid = await LookupPaymentByOrderGuidAsync(notifGuid, ct);
+            if (byNotifGuid is not null)
+                return byNotifGuid;
+        }
+
+        if (!string.IsNullOrWhiteSpace(paypalOrderId))
+        {
+            var trimmed = paypalOrderId.Trim();
+            if (Guid.TryParse(trimmed, out var ppGuid) && ppGuid != Guid.Empty)
+            {
+                var byGuid = await LookupPaymentByOrderGuidAsync(ppGuid, ct);
+                if (byGuid is not null)
+                    return byGuid;
+            }
+
+            return await _repository.GetPaymentByGatewayReferenceIdAsync(trimmed, ct);
+        }
+
+        return null;
+    }
+
     private async Task<Guid> ResolveBookingIdForOrderAsync(Guid orderGuid, CancellationToken ct)
     {
         if (_lockProvider is null)
             return orderGuid;
 
-        var payment = await _repository.GetPaymentByIdAsync(PaymentId.From(orderGuid), ct)
-                      ?? await _repository.GetPendingPaymentByBookingIdAsync(orderGuid, ct);
+        var payment = await LookupPaymentByOrderGuidAsync(orderGuid, ct);
         var bookingId = payment?.BookingId ?? orderGuid;
         if (payment is not null)
             _dbContext?.ChangeTracker.Clear();

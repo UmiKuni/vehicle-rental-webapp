@@ -63,6 +63,12 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .IsRequired()
             .HasColumnName("status");
 
+        builder.Property(p => p.GatewayReferenceId)
+            .HasMaxLength(128)
+            .HasColumnName("gateway_reference_id");
+
+        builder.HasIndex(p => p.GatewayReferenceId);
+
         builder.Property(p => p.GatewayTransactionId)
             .HasMaxLength(128)
             .HasColumnName("gateway_transaction_id");

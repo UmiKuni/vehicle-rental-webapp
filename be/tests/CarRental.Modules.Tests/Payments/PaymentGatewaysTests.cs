@@ -564,6 +564,18 @@ public class PaymentGatewaysTests
         dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         var bookingApiMock = new Mock<IBookingApi>();
+        bookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new CarRental.Modules.Bookings.Contracts.Dtos.BookingRentalDetailsDto(
+                bookingId,
+                customerId,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Confirmed",
+                Now.AddDays(1),
+                Now.AddDays(3),
+                2_000_000m,
+                3_000_000m,
+                PaymentDeadline: Now.AddHours(2))));
         bookingApiMock.Setup(b => b.IsParticipantAsync(bookingId, customerId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         bookingApiMock.Setup(b => b.MarkPaidAsync(bookingId, payment.Id.Value, Now, It.IsAny<CancellationToken>()))
@@ -589,6 +601,71 @@ public class PaymentGatewaysTests
         bookingApiMock.Verify(
             b => b.MarkPaidAsync(bookingId, payment.Id.Value, Now, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task Gateways_CreateCheckoutSession_ShouldCapExpiresAtToMaxExpiresAtAndKeepStripe30MinFloor()
+    {
+        var paymentId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var maxExpiresAt = Now.AddMinutes(8);
+
+        // 1. VNPay caps both ExpiresAt and vnp_ExpireDate to MaxExpiresAt
+        var vnPay = CreateVnPayGateway(new VnPayOptions
+        {
+            TmnCode = "TMN123",
+            HashSecret = "vnpay-secret-123456",
+            BaseUrl = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            CheckoutTtlMinutes = 15
+        });
+        var vnSession = await vnPay.CreateCheckoutSessionAsync(
+            new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.VNPay, "https://app.test/return", Now, "127.0.0.1", maxExpiresAt));
+        vnSession.IsSuccess.Should().BeTrue();
+        vnSession.Value.ExpiresAt.Should().Be(maxExpiresAt);
+        var expectedVnExpire = maxExpiresAt.ToOffset(TimeSpan.FromHours(7)).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        vnSession.Value.PaymentUrl.Should().Contain($"vnp_ExpireDate={expectedVnExpire}");
+
+        // 2. Bank Transfer caps ExpiresAt to MaxExpiresAt
+        var transfer = new BankTransferPaymentGateway(
+            Microsoft.Extensions.Options.Options.Create(new BankTransferOptions
+            {
+                BankCode = "VCB",
+                AccountNumber = "123456789",
+                AccountName = "CAR RENTAL",
+                CheckoutTtlMinutes = 15
+            }),
+            new FixedTimeProvider(Now),
+            NullLogger<BankTransferPaymentGateway>.Instance);
+        var trfSession = await transfer.CreateCheckoutSessionAsync(
+            new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Transfer, "https://app.test/return", Now, null, maxExpiresAt));
+        trfSession.IsSuccess.Should().BeTrue();
+        trfSession.Value.ExpiresAt.Should().Be(maxExpiresAt);
+
+        // 3. Stripe Option B: when MaxExpiresAt < Now + 30m, keeps Now + 30m floor; when MaxExpiresAt > Now + 30m, caps to MaxExpiresAt
+        string? capturedForm = null;
+        var stripeHandler = new FakeHttpMessageHandler((_, body) =>
+        {
+            capturedForm = body;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"id":"cs_test_cap","url":"https://checkout.stripe.com/c/pay/cs_test_cap"}""")
+            };
+        });
+        var stripe = CreateStripeGateway(
+            new StripeOptions { SecretKey = "sk_test_123", ApiBaseUrl = "https://api.stripe.com", CheckoutTtlMinutes = 60 },
+            stripeHandler);
+
+        var stripeFloorSession = await stripe.CreateCheckoutSessionAsync(
+            new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(10)));
+        stripeFloorSession.IsSuccess.Should().BeTrue();
+        stripeFloorSession.Value.ExpiresAt.Should().Be(Now.AddMinutes(30));
+        capturedForm.Should().Contain($"expires_at={Now.AddMinutes(30).ToUnixTimeSeconds()}");
+
+        var stripeCappedSession = await stripe.CreateCheckoutSessionAsync(
+            new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(45)));
+        stripeCappedSession.IsSuccess.Should().BeTrue();
+        stripeCappedSession.Value.ExpiresAt.Should().Be(Now.AddMinutes(45));
+        capturedForm.Should().Contain($"expires_at={Now.AddMinutes(45).ToUnixTimeSeconds()}");
     }
 
     private static VnPayPaymentGateway CreateVnPayGateway(VnPayOptions opts, FakeHttpMessageHandler? handler = null) =>
