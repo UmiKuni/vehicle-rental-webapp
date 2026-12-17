@@ -9,53 +9,46 @@ internal sealed class RedisTokenRevocationStore : ITokenRevocationStore
 {
     private readonly IDatabase _database;
     private readonly string _prefix;
+    private readonly RedisCircuitBreaker _circuitBreaker;
     private readonly ILogger<RedisTokenRevocationStore> _logger;
 
     public RedisTokenRevocationStore(
         IConnectionMultiplexer multiplexer,
         IOptions<RedisOptions> options,
+        RedisCircuitBreaker circuitBreaker,
         ILogger<RedisTokenRevocationStore> logger)
     {
         _database = multiplexer.GetDatabase();
         _prefix = RedisCacheService.NormalizePrefix(options.Value.KeyPrefix);
+        _circuitBreaker = circuitBreaker;
         _logger = logger;
     }
 
-    public async Task RevokeJtiAsync(string jti, TimeSpan ttl, CancellationToken ct = default)
+    public Task RevokeJtiAsync(string jti, TimeSpan ttl, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jti);
         ct.ThrowIfCancellationRequested();
 
         if (ttl <= TimeSpan.Zero)
-            return;
+            return Task.CompletedTask;
 
-        try
-        {
-            await _database.StringSetAsync(BuildJtiKey(jti), "1", ttl).WaitAsync(ct);
-        }
-        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-        {
-            _logger.LogWarning(ex, "Redis JTI revocation failed for {Jti}.", jti);
-        }
+        return _circuitBreaker.ExecuteAsync(
+            () => _database.StringSetAsync(BuildJtiKey(jti), "1", ttl).WaitAsync(ct),
+            ex => _logger.LogWarning(ex, "Redis JTI revocation failed for {Jti}.", jti));
     }
 
-    public async Task<bool> IsJtiRevokedAsync(string jti, CancellationToken ct = default)
+    public Task<bool> IsJtiRevokedAsync(string jti, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jti);
         ct.ThrowIfCancellationRequested();
 
-        try
-        {
-            return await _database.KeyExistsAsync(BuildJtiKey(jti)).WaitAsync(ct);
-        }
-        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-        {
-            _logger.LogWarning(ex, "Redis JTI revocation check failed for {Jti}; treating as not revoked.", jti);
-            return false;
-        }
+        return _circuitBreaker.ExecuteAsync(
+            () => _database.KeyExistsAsync(BuildJtiKey(jti)).WaitAsync(ct),
+            () => false,
+            ex => _logger.LogWarning(ex, "Redis JTI revocation check failed for {Jti}; treating as not revoked.", jti));
     }
 
-    public async Task SetTokensValidAfterAsync(
+    public Task SetTokensValidAfterAsync(
         Guid userId,
         DateTimeOffset validAfter,
         TimeSpan ttl,
@@ -67,36 +60,27 @@ internal sealed class RedisTokenRevocationStore : ITokenRevocationStore
         ct.ThrowIfCancellationRequested();
 
         if (ttl <= TimeSpan.Zero)
-            return;
+            return Task.CompletedTask;
 
-        try
-        {
-            var epochSeconds = validAfter.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-            await _database.StringSetAsync(BuildValidAfterKey(userId), epochSeconds, ttl).WaitAsync(ct);
-        }
-        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-        {
-            _logger.LogWarning(ex, "Redis tokens_valid_after update failed for user {UserId}.", userId);
-        }
+        var epochSeconds = validAfter.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        return _circuitBreaker.ExecuteAsync(
+            () => _database.StringSetAsync(BuildValidAfterKey(userId), epochSeconds, ttl).WaitAsync(ct),
+            ex => _logger.LogWarning(ex, "Redis tokens_valid_after update failed for user {UserId}.", userId));
     }
 
     public async Task<DateTimeOffset?> GetTokensValidAfterAsync(Guid userId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        try
-        {
-            var value = await _database.StringGetAsync(BuildValidAfterKey(userId)).WaitAsync(ct);
-            if (!value.HasValue || !long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var epochSeconds))
-                return null;
+        var value = await _circuitBreaker.ExecuteAsync(
+            () => _database.StringGetAsync(BuildValidAfterKey(userId)).WaitAsync(ct),
+            () => RedisValue.Null,
+            ex => _logger.LogWarning(ex, "Redis tokens_valid_after check failed for user {UserId}.", userId));
 
-            return DateTimeOffset.FromUnixTimeSeconds(epochSeconds);
-        }
-        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-        {
-            _logger.LogWarning(ex, "Redis tokens_valid_after check failed for user {UserId}.", userId);
+        if (!value.HasValue || !long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var epochSeconds))
             return null;
-        }
+
+        return DateTimeOffset.FromUnixTimeSeconds(epochSeconds);
     }
 
     private string BuildJtiKey(string jti) => $"{_prefix}revoked:jti:{jti}";
