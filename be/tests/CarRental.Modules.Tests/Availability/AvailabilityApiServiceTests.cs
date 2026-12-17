@@ -378,6 +378,41 @@ public class AvailabilityApiServiceTests
             e.Type == CalendarEntryType.OwnerBlocked && e.Reason == "Owner trip");
     }
 
+    [Fact]
+    public async Task ExtendHoldAsync_ShouldPersistExtendedExpiryAndPreventCleanupAtOriginal12hBoundary()
+    {
+        var ownerId = Guid.NewGuid();
+        var harness = CreateHarness(ownerId);
+        var vehicleId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(3), Now.AddDays(5)).Value;
+
+        (await harness.Service.PlaceHoldAsync(vehicleId, bookingId, range, TimeSpan.FromHours(12)))
+            .IsSuccess.Should().BeTrue();
+
+        // Advance to T+11h and extend hold to T+13h (owner approval deadline)
+        harness.AdvanceTime(TimeSpan.FromHours(11));
+        var newDeadline = Now.AddHours(13);
+        var extendResult = await harness.Service.ExtendHoldAsync(vehicleId, bookingId, newDeadline);
+        extendResult.IsSuccess.Should().BeTrue();
+
+        // Advance to T+12h15m (past original T+12h hold TTL)
+        harness.AdvanceTime(TimeSpan.FromMinutes(75));
+
+        // Simulate ExpiredHoldCleanupService expiration sweep at T+12h15m
+        harness.Calendars[vehicleId].ExpireHolds(Now.AddHours(12).AddMinutes(15)).Should().Be(0);
+
+        var checkAt12h15m = await harness.Service.CheckAvailabilityAsync(vehicleId, range);
+        checkAt12h15m.IsSuccess.Should().BeTrue();
+        checkAt12h15m.Value.Should().BeFalse();
+
+        // Confirm hold at T+12h30m succeeds and transitions to Booked
+        harness.AdvanceTime(TimeSpan.FromMinutes(15));
+        var confirmResult = await harness.Service.ConfirmHoldAsync(vehicleId, bookingId);
+        confirmResult.IsSuccess.Should().BeTrue();
+        harness.Calendars[vehicleId].Entries.Single(e => e.BookingId == bookingId).Type.Should().Be(CalendarEntryType.Booked);
+    }
+
     private static (
         AvailabilityApiService Service,
         Mock<AvailabilityDbContext> DbContextMock,

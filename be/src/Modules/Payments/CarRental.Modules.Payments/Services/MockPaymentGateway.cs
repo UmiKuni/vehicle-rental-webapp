@@ -24,7 +24,10 @@ internal sealed class MockPaymentGateway(
     {
         var amountVnd = (long)Math.Round(request.Amount, MidpointRounding.AwayFromZero);
         var encodedReturnUrl = Uri.EscapeDataString(request.ReturnUrl);
-        var expiresAt = request.Now.Add(CheckoutTtl);
+        var defaultExpiresAt = request.Now.Add(CheckoutTtl);
+        var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
+            ? request.MaxExpiresAt.Value
+            : defaultExpiresAt;
 
         var paymentUrl = request.Method switch
         {

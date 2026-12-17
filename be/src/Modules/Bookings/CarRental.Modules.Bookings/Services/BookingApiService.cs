@@ -188,6 +188,14 @@ internal sealed class BookingApiService : IBookingApi
         if (approveResult.IsFailure)
             return approveResult.Error;
 
+        var extendHoldResult = await _availabilityApi.ExtendHoldAsync(
+            booking.VehicleId,
+            booking.Id.Value,
+            booking.PaymentDeadline!.Value,
+            ct);
+        if (extendHoldResult.IsFailure)
+            return extendHoldResult.Error;
+
         var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
         if (saveResult.IsFailure)
             return saveResult.Error;
@@ -406,11 +414,13 @@ internal sealed class BookingApiService : IBookingApi
         if (markPaidResult.IsFailure)
             return markPaidResult;
 
+        var confirmHoldResult = await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, ct);
+        if (confirmHoldResult.IsFailure)
+            return confirmHoldResult;
+
         var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
         if (saveResult.IsFailure)
             return saveResult;
-
-        await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, ct);
 
         await _eventOutbox.PublishAsync(
             new BookingPaid(
@@ -452,7 +462,8 @@ internal sealed class BookingApiService : IBookingApi
             depositAmount,
             booking.Purpose.ToString(),
             booking.PurposeNote,
-            vehicleType);
+            vehicleType,
+            booking.PaymentDeadline);
     }
 
     public async Task<Result> StartTripAsync(

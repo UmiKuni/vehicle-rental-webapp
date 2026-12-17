@@ -49,7 +49,10 @@ internal sealed class PayPalPaymentGateway(
 
         var baseUrl = opts.BaseUrl.Trim().TrimEnd('/');
         var ttlMinutes = opts.CheckoutTtlMinutes > 0 ? opts.CheckoutTtlMinutes : 15;
-        var expiresAt = request.Now.AddMinutes(ttlMinutes);
+        var defaultExpiresAt = request.Now.AddMinutes(ttlMinutes);
+        var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
+            ? request.MaxExpiresAt.Value
+            : defaultExpiresAt;
         var brandName = string.IsNullOrWhiteSpace(opts.BrandName) ? "CarRental Platform" : opts.BrandName.Trim();
 
         var orderPayload = new
@@ -380,7 +383,11 @@ internal sealed class PayPalPaymentGateway(
                 return PaymentsErrors.GatewayRequestFailed("PayPal", $"Unexpected PayPal refund status '{status}'.");
             }
 
-            return new GatewayRefundResult(refundId, request.Amount, clock.GetUtcNow());
+            var refundStatus = string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase)
+                ? GatewayRefundStatus.Completed
+                : GatewayRefundStatus.Pending;
+
+            return new GatewayRefundResult(refundId, request.Amount, clock.GetUtcNow(), refundStatus);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -460,10 +467,18 @@ internal sealed class PayPalPaymentGateway(
                 if (string.IsNullOrWhiteSpace(orderId))
                     return PaymentsErrors.WebhookPayloadInvalid("PayPal CHECKOUT.ORDER.APPROVED event is missing resource.id.");
 
+                string? approvedCustomId = null;
+                if (resource.TryGetProperty("purchase_units", out var approvedUnits)
+                    && approvedUnits.ValueKind == JsonValueKind.Array
+                    && approvedUnits.GetArrayLength() > 0)
+                {
+                    approvedCustomId = GetStringProperty(approvedUnits[0], "custom_id");
+                }
+
                 return new GatewayWebhookNotification(
                     PaymentMethod.Paypal,
                     orderId,
-                    string.Empty,
+                    approvedCustomId ?? string.Empty,
                     0m,
                     string.Empty,
                     false,

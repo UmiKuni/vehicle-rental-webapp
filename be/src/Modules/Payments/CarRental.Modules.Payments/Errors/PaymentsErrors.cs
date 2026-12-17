@@ -55,6 +55,11 @@ internal static class PaymentsErrors
 
     public static Error BookingNotPayable => Error.Conflict("payment.booking_not_payable", "Booking must be in Confirmed status before payment can be initiated.");
 
+    public static Error PaymentWindowClosingSoon =>
+        Error.Conflict(
+            "payment.window_closing_soon",
+            "Payment window is closing soon; new checkout sessions cannot be started within the final cutoff buffer before the payment deadline.");
+
     public static Error NotParticipant => Error.Forbidden("payment.not_participant", "You are not authorized to access this payment.");
 
     public static Error NotOwner => Error.Forbidden("payment.not_owner", "Only the vehicle owner or an admin can manage this deposit.");

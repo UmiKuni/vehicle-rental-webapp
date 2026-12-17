@@ -69,6 +69,94 @@ namespace CarRental.Modules.Payments.Data.Migrations
                     b.ToTable("deposits", "payments");
                 });
 
+            modelBuilder.Entity("CarRental.Modules.Payments.Entities.LatePaymentRefund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("GatewayTransactionId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("gateway_transaction_id");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_at");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("method");
+
+                    b.Property<DateTimeOffset>("OriginalPaymentCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("original_payment_completed_at");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("RefundTransactionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("refund_transaction_id");
+
+                    b.Property<DateTimeOffset?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("refunded_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("GatewayTransactionId")
+                        .IsUnique();
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("late_payment_refunds", "payments");
+                });
+
             modelBuilder.Entity("CarRental.Modules.Payments.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -91,6 +179,11 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("failure_reason");
+
+                    b.Property<string>("GatewayReferenceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("gateway_reference_id");
 
                     b.Property<string>("GatewayTransactionId")
                         .HasMaxLength(128)
@@ -132,6 +225,8 @@ namespace CarRental.Modules.Payments.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
+
+                    b.HasIndex("GatewayReferenceId");
 
                     b.HasIndex("GatewayTransactionId")
                         .IsUnique()
@@ -213,6 +308,35 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("DeductedAmount")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Payments.Entities.LatePaymentRefund", b =>
+                {
+                    b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "Amount", b1 =>
+                        {
+                            b1.Property<Guid>("LatePaymentRefundId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("Amount")
+                                .HasColumnType("bigint")
+                                .HasColumnName("amount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasColumnName("currency");
+
+                            b1.HasKey("LatePaymentRefundId");
+
+                            b1.ToTable("late_payment_refunds", "payments");
+
+                            b1.WithOwner()
+                                .HasForeignKey("LatePaymentRefundId");
+                        });
+
+                    b.Navigation("Amount")
                         .IsRequired();
                 });
 
