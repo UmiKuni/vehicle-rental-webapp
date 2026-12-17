@@ -34,7 +34,14 @@ internal sealed record GatewayRefundRequest(
 internal sealed record GatewayRefundResult(
     string RefundTransactionId,
     decimal RefundedAmount,
-    DateTimeOffset ProcessedAt);
+    DateTimeOffset ProcessedAt,
+    GatewayRefundStatus Status = GatewayRefundStatus.Completed);
+
+internal enum GatewayRefundStatus
+{
+    Completed,
+    Pending
+}
 
 internal sealed record GatewayRawWebhook(
     PaymentMethod Method,

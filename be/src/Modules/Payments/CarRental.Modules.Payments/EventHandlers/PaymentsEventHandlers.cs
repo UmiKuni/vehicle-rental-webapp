@@ -106,13 +106,7 @@ public sealed class PaymentsEventHandlers
 
                     if (gatewayResult.IsSuccess)
                     {
-                        var refundResult = latestPayment.Refund(
-                            refundMoney,
-                            gatewayResult.Value.RefundTransactionId,
-                            refundReason,
-                            gatewayResult.Value.ProcessedAt);
-
-                        if (refundResult.IsSuccess)
+                        if (gatewayResult.Value.Status == GatewayRefundStatus.Pending)
                         {
                             if (refundInboxKey is not null)
                             {
@@ -122,20 +116,53 @@ public sealed class PaymentsEventHandlers
                                     message.EventId,
                                     message.BookingId,
                                     PaymentId = latestPayment.Id.Value,
-                                    RefundAmount = refundAmount
+                                    RefundAmount = refundAmount,
+                                    RefundTransactionId = gatewayResult.Value.RefundTransactionId,
+                                    RefundStatus = gatewayResult.Value.Status.ToString()
                                 });
                                 repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                                changed = true;
                             }
 
-                            changed = true;
-                            refundedEvent = new PaymentRefunded(
-                                Guid.CreateVersion7(),
-                                gatewayResult.Value.ProcessedAt,
-                                latestPayment.BookingId,
+                            logger.LogWarning(
+                                "Refund {RefundTransactionId} for Payment {PaymentId} / Booking {BookingId} is pending at the gateway; it was not recorded as completed and no refund notification was sent.",
+                                gatewayResult.Value.RefundTransactionId,
                                 latestPayment.Id.Value,
+                                latestPayment.BookingId);
+                        }
+                        else
+                        {
+                            var refundResult = latestPayment.Refund(
                                 refundMoney,
-                                latestPayment.Status == PaymentStatus.Refunded,
-                                refundReason);
+                                gatewayResult.Value.RefundTransactionId,
+                                refundReason,
+                                gatewayResult.Value.ProcessedAt);
+
+                            if (refundResult.IsSuccess)
+                            {
+                                if (refundInboxKey is not null)
+                                {
+                                    var payloadJson = JsonSerializer.Serialize(new
+                                    {
+                                        Event = nameof(BookingCancelled),
+                                        message.EventId,
+                                        message.BookingId,
+                                        PaymentId = latestPayment.Id.Value,
+                                        RefundAmount = refundAmount
+                                    });
+                                    repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                                }
+
+                                changed = true;
+                                refundedEvent = new PaymentRefunded(
+                                    Guid.CreateVersion7(),
+                                    gatewayResult.Value.ProcessedAt,
+                                    latestPayment.BookingId,
+                                    latestPayment.Id.Value,
+                                    refundMoney,
+                                    latestPayment.Status == PaymentStatus.Refunded,
+                                    refundReason);
+                            }
                         }
                     }
                 }

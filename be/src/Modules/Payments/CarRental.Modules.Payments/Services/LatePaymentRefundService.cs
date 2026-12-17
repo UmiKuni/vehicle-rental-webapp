@@ -141,6 +141,24 @@ internal sealed class LatePaymentRefundService : BackgroundService
             var refundResult = await gateway.RefundAsync(refundRequest, ct);
             if (refundResult.IsSuccess)
             {
+                if (refundResult.Value.Status == GatewayRefundStatus.Pending)
+                {
+                    var pendingReason = $"Gateway accepted refund {refundResult.Value.RefundTransactionId}, but its status is pending. Confirm the refund with the payment provider before taking further action.";
+                    record.MarkManualReviewRequired(
+                        refundResult.Value.RefundTransactionId,
+                        pendingReason,
+                        now);
+                    await dbContext.SaveChangesAsync(ct);
+
+                    _logger.LogWarning(
+                        "ALERT [Admin Manual Review Required]: Late payment refund {LatePaymentRefundId} for Booking {BookingId} / Payment {PaymentId} is pending at the gateway (RefundTxn={RefundTransactionId}); no completed-refund notification was sent.",
+                        record.Id,
+                        record.BookingId,
+                        record.PaymentId,
+                        refundResult.Value.RefundTransactionId);
+                    continue;
+                }
+
                 record.MarkRefunded(refundResult.Value.RefundTransactionId, refundResult.Value.ProcessedAt);
                 await dbContext.SaveChangesAsync(ct);
 

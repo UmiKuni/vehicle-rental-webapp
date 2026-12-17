@@ -455,6 +455,13 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (gatewayResult.IsFailure)
             return gatewayResult.Error;
 
+        if (gatewayResult.Value.Status == GatewayRefundStatus.Pending)
+        {
+            return PaymentsErrors.GatewayRequestFailed(
+                payment.Method.ToString(),
+                $"Refund {gatewayResult.Value.RefundTransactionId} is pending at the payment provider. It has not been recorded as completed; confirm its status with the provider before retrying.");
+        }
+
         var refundResult = payment.Refund(
             refundMoneyResult.Value,
             gatewayResult.Value.RefundTransactionId,

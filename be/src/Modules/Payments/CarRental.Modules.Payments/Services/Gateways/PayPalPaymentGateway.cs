@@ -383,7 +383,11 @@ internal sealed class PayPalPaymentGateway(
                 return PaymentsErrors.GatewayRequestFailed("PayPal", $"Unexpected PayPal refund status '{status}'.");
             }
 
-            return new GatewayRefundResult(refundId, request.Amount, clock.GetUtcNow());
+            var refundStatus = string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase)
+                ? GatewayRefundStatus.Completed
+                : GatewayRefundStatus.Pending;
+
+            return new GatewayRefundResult(refundId, request.Amount, clock.GetUtcNow(), refundStatus);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
