@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { toast } from 'sonner'
@@ -16,12 +16,15 @@ type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnect
 interface NotificationRealtimeValue {
   notifications: RealtimeNotification[]
   connectionState: ConnectionState
+  toastAlertsEnabled: boolean
+  setToastAlertsEnabled: (enabled: boolean) => void
 }
 
 const NotificationRealtimeContext = createContext<NotificationRealtimeValue | null>(null)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
 const HUB_URL = `${API_BASE_URL.replace(/\/api\/?$/, '').replace(/\/$/, '')}/hubs/notifications`
 const NOTIFICATION_STORAGE_PREFIX = 'vehicle-rental-notifications'
+const TOAST_PREFERENCE_STORAGE_PREFIX = 'vehicle-rental-notification-toasts'
 
 function readStoredNotifications(ownerId: string): RealtimeNotification[] {
   try {
@@ -42,12 +45,44 @@ function storeNotifications(ownerId: string, notifications: RealtimeNotification
   }
 }
 
+function readToastPreference(ownerId: string): boolean {
+  try {
+    return localStorage.getItem(`${TOAST_PREFERENCE_STORAGE_PREFIX}:${ownerId}`) !== 'false'
+  } catch {
+    return true
+  }
+}
+
 export function NotificationRealtimeProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const userId = user?.id
   const ownerId = userId === undefined || userId === null ? null : String(userId)
   const [received, setReceived] = useState<Array<RealtimeNotification & { ownerId: string }>>([])
   const [connection, setConnection] = useState<{ ownerId: string | null; state: ConnectionState }>({ ownerId: null, state: 'disconnected' })
+  const [toastPreferences, setToastPreferences] = useState<Record<string, boolean>>({})
+  const toastAlertsEnabled = ownerId
+    ? (toastPreferences[ownerId] ?? readToastPreference(ownerId))
+    : true
+  const toastAlertsEnabledRef = useRef(toastAlertsEnabled)
+
+  useEffect(() => {
+    toastAlertsEnabledRef.current = toastAlertsEnabled
+  }, [toastAlertsEnabled])
+
+  const setToastAlertsEnabled = useCallback(
+    (enabled: boolean) => {
+      if (!ownerId) return
+
+      toastAlertsEnabledRef.current = enabled
+      setToastPreferences((current) => ({ ...current, [ownerId]: enabled }))
+      try {
+        localStorage.setItem(`${TOAST_PREFERENCE_STORAGE_PREFIX}:${ownerId}`, String(enabled))
+      } catch {
+        toast.error('Could not save your notification alert preference on this device.')
+      }
+    },
+    [ownerId]
+  )
 
   useEffect(() => {
     if (!ownerId) return
@@ -79,7 +114,9 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
         storeNotifications(ownerId, nextForOwner)
         return [...nextForOwner.map((item) => ({ ...item, ownerId })), ...current.filter((item) => item.ownerId !== ownerId)]
       })
-      toast.info(notification.content, { id: notification.notificationId })
+      if (toastAlertsEnabledRef.current) {
+        toast.info(notification.content, { id: notification.notificationId })
+      }
     })
     connection.onreconnecting(() => { if (active) setConnection({ ownerId, state: 'reconnecting' }) })
     connection.onreconnected(() => { if (active) setConnection({ ownerId, state: 'connected' }) })
@@ -121,7 +158,7 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
     return [...live, ...readStoredNotifications(ownerId).filter((item) => !liveIds.has(item.notificationId))].slice(0, 100)
   }, [received, ownerId])
   const connectionState: ConnectionState = !ownerId ? 'disconnected' : connection.ownerId === ownerId ? connection.state : 'connecting'
-  const value = useMemo(() => ({ notifications, connectionState }), [notifications, connectionState])
+  const value = useMemo(() => ({ notifications, connectionState, toastAlertsEnabled, setToastAlertsEnabled }), [notifications, connectionState, toastAlertsEnabled, setToastAlertsEnabled])
   return <NotificationRealtimeContext.Provider value={value}>{children}</NotificationRealtimeContext.Provider>
 }
 

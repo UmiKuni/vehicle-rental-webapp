@@ -168,7 +168,12 @@ public class PaymentsIntegrationTests : IntegrationTestBase
         var webhookResponse = await anonymousClient.GetAsync($"/api/payments/webhooks/vnpay?{ipnQuery}");
 
         webhookResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        var webhookDto = await webhookResponse.Content.ReadFromJsonAsync<VnPayIpnResponseDto>();
+        var webhookBody = await webhookResponse.Content.ReadAsStringAsync();
+        webhookBody.Should().Contain("\"RspCode\":\"00\"");
+        webhookBody.Should().Contain("\"Message\":\"Confirm Success\"");
+        var webhookDto = JsonSerializer.Deserialize<VnPayIpnResponseDto>(
+            webhookBody,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
         webhookDto!.RspCode.Should().Be("00");
         _stubBookingApi.MarkPaidCallCount(bookingId).Should().Be(1);
 

@@ -89,6 +89,14 @@ namespace CarRental.Modules.Search.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("transmission");
 
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Car")
+                        .HasColumnName("vehicle_type");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -96,6 +104,8 @@ namespace CarRental.Modules.Search.Data.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("VehicleType");
 
                     b.ToTable("vehicle_search_documents", "search");
                 });

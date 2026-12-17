@@ -1,0 +1,160 @@
+# ==============================================================================
+# GitHub Actions: Admin Portal Continuous Deployment (Staging)
+# ==============================================================================
+# Required GitHub Repository Secret:
+#   - AZURE_CREDENTIALS : JSON output of `az ad sp create-for-rbac --sdk-auth`
+#                         scoped to `rg-carrental-staging` with Contributor role.
+# ==============================================================================
+
+name: "Admin Portal CD (Staging)"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "admin-portal/**"
+      - ".github/workflows/admin-portal-cd-staging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-portal-cd-staging
+  cancel-in-progress: false
+
+# These names must match the Terraform naming in infra/main.tf (with name_suffix = "").
+env:
+  AZURE_RESOURCE_GROUP: "rg-carrental-staging"
+  API_CONTAINER_APP_NAME: "carrental-staging-api"
+  FE_STATIC_WEB_APP_NAME: "carrental-staging-fe"
+  ADMIN_STATIC_WEB_APP_NAME: "carrental-staging-admin"
+  NODE_VERSION: "22"
+
+jobs:
+  build-and-deploy:
+    name: "Build & Deploy Admin Portal to Staging"
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: "admin-portal/package-lock.json"
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Resolve Azure endpoints
+        id: azure
+        run: |
+          API_FQDN=$(az containerapp show \
+            --name "${{ env.API_CONTAINER_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --query "properties.configuration.ingress.fqdn" -o tsv)
+          if [ -z "$API_FQDN" ]; then
+            echo "::error::Failed to retrieve Container App FQDN for ${{ env.API_CONTAINER_APP_NAME }}."
+            exit 1
+          fi
+
+          FE_HOSTNAME=$(az staticwebapp show \
+            --name "${{ env.FE_STATIC_WEB_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --query "defaultHostname" -o tsv)
+          if [ -z "$FE_HOSTNAME" ]; then
+            echo "::error::Failed to retrieve Static Web App hostname for ${{ env.FE_STATIC_WEB_APP_NAME }}."
+            exit 1
+          fi
+
+          ADMIN_HOSTNAME=$(az staticwebapp show \
+            --name "${{ env.ADMIN_STATIC_WEB_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --query "defaultHostname" -o tsv)
+          if [ -z "$ADMIN_HOSTNAME" ]; then
+            echo "::error::Failed to retrieve Static Web App hostname for ${{ env.ADMIN_STATIC_WEB_APP_NAME }}."
+            exit 1
+          fi
+
+          {
+            echo "api_base_url=https://${API_FQDN}/api"
+            echo "frontend_url=https://${FE_HOSTNAME}"
+            echo "admin_portal_url=https://${ADMIN_HOSTNAME}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies & build
+        working-directory: ./admin-portal
+        env:
+          VITE_API_BASE_URL: ${{ steps.azure.outputs.api_base_url }}
+          VITE_CUSTOMER_APP_URL: ${{ steps.azure.outputs.frontend_url }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Fetch Static Web App deployment token
+        run: |
+          SWA_TOKEN=$(az staticwebapp secrets list \
+            --name "${{ env.ADMIN_STATIC_WEB_APP_NAME }}" \
+            --resource-group "${{ env.AZURE_RESOURCE_GROUP }}" \
+            --query "properties.apiKey" -o tsv)
+          if [ -z "$SWA_TOKEN" ]; then
+            echo "::error::Failed to retrieve Static Web App deployment token for ${{ env.ADMIN_STATIC_WEB_APP_NAME }}."
+            exit 1
+          fi
+          echo "::add-mask::${SWA_TOKEN}"
+          echo "SWA_DEPLOYMENT_TOKEN=${SWA_TOKEN}" >> "$GITHUB_ENV"
+
+      - name: Deploy to Azure Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ env.SWA_DEPLOYMENT_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: "upload"
+          app_location: "admin-portal/dist"
+          skip_app_build: true
+
+      - name: Verify Staging Deployment
+        run: |
+          ADMIN_PORTAL_URL="${{ steps.azure.outputs.admin_portal_url }}"
+          echo "Deployed to: ${ADMIN_PORTAL_URL}"
+
+          ROOT_OK=false
+          for i in $(seq 1 12); do
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${ADMIN_PORTAL_URL}" || true)
+            if [ "$STATUS" = "200" ]; then
+              echo "Root check passed (HTTP 200) on attempt ${i}/12."
+              ROOT_OK=true
+              break
+            fi
+            echo "Attempt ${i}/12: GET / returned HTTP ${STATUS}, retrying in 5s..."
+            sleep 5
+          done
+
+          if [ "$ROOT_OK" != "true" ]; then
+            echo "::error::Staging admin portal root check failed after 12 attempts (last HTTP ${STATUS})."
+            exit 1
+          fi
+
+          FALLBACK_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${ADMIN_PORTAL_URL}/dashboard" || true)
+          if [ "$FALLBACK_STATUS" != "200" ]; then
+            echo "::error::SPA fallback check failed: GET /dashboard returned HTTP ${FALLBACK_STATUS}."
+            exit 1
+          fi
+          echo "SPA fallback check passed (GET /dashboard -> HTTP 200)."
+
+          {
+            echo "### Admin Portal Staging Deployment"
+            echo "- **URL:** ${ADMIN_PORTAL_URL}"
+            echo "- **API Base URL:** ${{ steps.azure.outputs.api_base_url }}"
+            echo "- **Customer App URL:** ${{ steps.azure.outputs.frontend_url }}"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **SPA Fallback (\`/dashboard\`):** HTTP 200"
+          } >> "$GITHUB_STEP_SUMMARY"

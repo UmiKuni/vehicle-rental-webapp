@@ -285,6 +285,7 @@ public static class UsersEndpoints
 
         unverifiedAllowed.MapPost("/me/documents/{type}", async (
         DocumentType type,
+        LicenseClass? licenseClass,
         IFormFile file,
         ClaimsPrincipal principal,
         IUsersApi api,
@@ -303,9 +304,10 @@ public static class UsersEndpoints
                     stream,
                     file.FileName,
                     file.ContentType,
+                    licenseClass,
                     ct),
                 captureBeforeState: async () => (await api.GetVerificationStatusAsync(actorId, ct)).Value,
-                captureAfterState: _ => new { DocumentType = type.ToString(), FileName = file.FileName },
+                captureAfterState: _ => new { DocumentType = type.ToString(), LicenseClass = licenseClass?.ToString(), FileName = file.FileName },
                 actorId: actorId,
                 ct: ct);
             return result.ToHttpResult();

@@ -11,7 +11,8 @@ public sealed record VehicleSearchRequest(
     double? Longitude = null,
     double? RadiusKm = null,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = 20,
+    string? VehicleType = null);
 
 public sealed record PagedVehicleSearchResultDto(
     IReadOnlyList<VehicleSearchResultDto> Items,

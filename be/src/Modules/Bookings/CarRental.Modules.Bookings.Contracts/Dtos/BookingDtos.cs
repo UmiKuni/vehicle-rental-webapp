@@ -43,7 +43,8 @@ public sealed record BookingDetailDto(
     IReadOnlyList<BookingLineItemDto> LineItems,
     IReadOnlyList<BookingStatusHistoryDto> StatusHistories,
     string Purpose = nameof(RentalPurpose.Personal),
-    string? PurposeNote = null);
+    string? PurposeNote = null,
+    string VehicleType = "Car");
 
 public sealed record BookingSummaryDto(
     Guid Id,
@@ -56,7 +57,8 @@ public sealed record BookingSummaryDto(
     decimal TotalAmount,
     DateTimeOffset CreatedAt,
     string Purpose = nameof(RentalPurpose.Personal),
-    string? PurposeNote = null);
+    string? PurposeNote = null,
+    string VehicleType = "Car");
 
 public sealed record RejectBookingRequest(string Reason);
 

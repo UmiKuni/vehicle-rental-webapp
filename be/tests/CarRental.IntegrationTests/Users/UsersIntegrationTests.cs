@@ -389,4 +389,58 @@ public class UsersIntegrationTests : IntegrationTestBase
         storage.Contains(firstDoc.StorageKey).Should().BeFalse("re-uploading a KYC document should clean up the previous storage asset");
         storage.Contains(secondDoc.StorageKey).Should().BeTrue();
     }
+
+    [Fact]
+    public async Task UploadAndSubmitMultipleGplxClasses_ShouldPersistBothA1AndB2InPostgres()
+    {
+        var (customerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "multi_gplx_int@example.com",
+            "0909112244",
+            verified: false);
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        var jpegHeader = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46 };
+
+        using (var formA1 = new MultipartFormDataContent())
+        {
+            var img = new ByteArrayContent(jpegHeader);
+            img.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            formA1.Add(img, "file", "gplx-a1.jpg");
+
+            var respA1 = await customerClient.PostAsync("/api/users/me/documents/GPLX?licenseClass=A1", formA1);
+            respA1.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var formB2 = new MultipartFormDataContent())
+        {
+            var img = new ByteArrayContent(jpegHeader);
+            img.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            formB2.Add(img, "file", "gplx-b2.jpg");
+
+            var respB2 = await customerClient.PostAsync("/api/users/me/documents/GPLX?licenseClass=B2", formB2);
+            respB2.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var submitA1 = await customerClient.PostAsJsonAsync(
+            "/api/users/me/verify-driver-license",
+            new VerifyDriverLicenseDto("123456789012", LicenseClass.A1));
+        submitA1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var submitB2 = await customerClient.PostAsJsonAsync(
+            "/api/users/me/verify-driver-license",
+            new VerifyDriverLicenseDto("123456789012", LicenseClass.B2));
+        submitB2.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var statusResp = await customerClient.GetAsync("/api/users/me/verification-status");
+        statusResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = await statusResp.Content.ReadFromJsonAsync<UserVerificationStatusDto>(jsonOptions);
+        status.Should().NotBeNull();
+        status!.Documents.Where(d => d.Type == DocumentType.GPLX)
+            .Select(d => d.LicenseClass)
+            .Should().BeEquivalentTo(new LicenseClass?[] { LicenseClass.A1, LicenseClass.B2 });
+    }
 }

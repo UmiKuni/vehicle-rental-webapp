@@ -1,7 +1,9 @@
 import apiClient from '@/shared/lib/axios'
+import type { VehicleType } from '@/types/vehicle.types'
 
 export interface OwnerBooking {
   id: string
+  vehicleType: VehicleType
   vehicleId: string
   vehicleModel: string
   vehiclePlate: string
@@ -16,6 +18,7 @@ export interface OwnerBooking {
 
 export interface OwnerVehicle {
   vehicleId: string
+  vehicleType: VehicleType
   ownerId: string
   status: string
   brandId: string
@@ -26,6 +29,7 @@ export interface OwnerVehicle {
   transmission: string
   seats: number
   primaryImageKey?: string | null
+  primaryImageUrl?: string | null
   location: { latitude: number; longitude: number }
   address: string
 }
@@ -73,7 +77,8 @@ export interface OwnerRevenueReport {
 }
 
 export interface VehicleBrand { brandId: string; name: string }
-export interface VehicleModel { modelId: string; brandId: string; name: string }
+export interface VehicleModel { modelId: string; brandId: string; name: string; vehicleType: VehicleType }
+export interface OwnerVehicleImage { imageId: string; storageKey: string; url: string; isPrimary: boolean }
 export interface VehicleCalendarEntry {
   id: string
   vehicleId: string
@@ -112,16 +117,18 @@ export const ownerApi = {
   getPublicRenterProfile: async (userId: string) =>
     (await apiClient.get<PublicRenterProfile>(`/users/${encodeURIComponent(userId)}/public-profile`)).data,
 
-  getBrands: async () => (await apiClient.get<VehicleBrand[]>('/fleet/brands')).data,
+  getBrands: async (vehicleType?: VehicleType) =>
+    (await apiClient.get<VehicleBrand[]>('/fleet/brands', { params: { vehicleType } })).data,
 
-  getModels: async (brandId?: string) =>
-    (await apiClient.get<VehicleModel[]>('/fleet/models', { params: { brandId: brandId || undefined } })).data,
+  getModels: async (brandId?: string, vehicleType?: VehicleType) =>
+    (await apiClient.get<VehicleModel[]>('/fleet/models', { params: { brandId: brandId || undefined, vehicleType } })).data,
 
   createVehicle: async (payload: {
     ownerId: string
     plateNumber: string
     brandId: string
     modelId: string
+    vehicleType: VehicleType
     transmission: 'Auto' | 'Manual'
     seats: number
     latitude: number
@@ -132,6 +139,7 @@ export const ownerApi = {
   updateVehicle: async (vehicleId: string, payload: {
     brandId: string
     modelId: string
+    vehicleType: VehicleType
     transmission: 'Auto' | 'Manual'
     seats: number
     latitude: number
@@ -154,11 +162,20 @@ export const ownerApi = {
   submitVehicle: async (vehicleId: string) =>
     apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/submit`),
 
+  getVehicleImages: async (vehicleId: string) =>
+    (await apiClient.get<OwnerVehicleImage[]>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`)).data,
+
   uploadVehicleImage: async (vehicleId: string, file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`, form)
+    return (await apiClient.post<OwnerVehicleImage>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images`, form)).data
   },
+
+  setPrimaryVehicleImage: async (vehicleId: string, imageId: string) =>
+    apiClient.put(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images/${encodeURIComponent(imageId)}/primary`),
+
+  removeVehicleImage: async (vehicleId: string, imageId: string) =>
+    apiClient.delete(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/images/${encodeURIComponent(imageId)}`),
 
   setVehicleVisibility: async (vehicleId: string, visible: boolean) =>
     apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/${visible ? 'show' : 'hide'}`),

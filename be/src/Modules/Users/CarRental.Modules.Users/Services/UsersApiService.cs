@@ -440,7 +440,7 @@ public class UsersApiService : IUsersApi
         if (licenseNumberResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(licenseNumberResult.Error);
 
-        var documentResult = user.SubmitIdentityDocument(DocumentType.GPLX, dto?.StorageKey);
+        var documentResult = user.SubmitIdentityDocument(DocumentType.GPLX, dto?.StorageKey, dto?.LicenseClass);
         if (documentResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(documentResult.Error);
 
@@ -498,12 +498,22 @@ public class UsersApiService : IUsersApi
                     doc.Type,
                     doc.StorageKey,
                     doc.VerificationStatus,
-                    urlResult.IsSuccess ? urlResult.Value : null));
+                    urlResult.IsSuccess ? urlResult.Value : null,
+                    doc.LicenseClass));
             }
         }
 
         return Result.Success<IReadOnlyList<PendingVerificationDto>>(list);
     }
+
+    public Task<Result<UserVerificationStatusDto>> UploadIdentityDocumentAsync(
+        Guid userId,
+        DocumentType type,
+        Stream content,
+        string fileName,
+        string contentType,
+        CancellationToken ct = default) =>
+        UploadIdentityDocumentAsync(userId, type, content, fileName, contentType, licenseClass: null, ct);
 
     public async Task<Result<UserVerificationStatusDto>> UploadIdentityDocumentAsync(
         Guid userId,
@@ -511,13 +521,17 @@ public class UsersApiService : IUsersApi
         Stream content,
         string fileName,
         string contentType,
+        LicenseClass? licenseClass,
         CancellationToken ct = default)
     {
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(userId), ct);
         if (user is null)
             return Result.Failure<UserVerificationStatusDto>(UsersErrors.NotFound);
 
-        var previousStorageKey = user.IdentityDocuments.FirstOrDefault(d => d.Type == type)?.StorageKey;
+        if (type == DocumentType.GPLX && licenseClass.HasValue && !Enum.IsDefined(licenseClass.Value))
+            return Result.Failure<UserVerificationStatusDto>(UsersErrors.InvalidLicenseClass);
+
+        var previousStorageKey = user.FindMatchingDocument(type, type == DocumentType.GPLX ? licenseClass : null)?.StorageKey;
 
         var uploadResult = await _imageStorage.UploadAsync(
             new UploadRequest(
@@ -531,7 +545,7 @@ public class UsersApiService : IUsersApi
         if (uploadResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(uploadResult.Error);
 
-        var addResult = user.AddIdentityDocument(type, uploadResult.Value.StorageKey);
+        var addResult = user.AddIdentityDocument(type, uploadResult.Value.StorageKey, licenseClass);
         if (addResult.IsFailure)
         {
             await _imageStorage.DeleteAsync(uploadResult.Value.StorageKey, StorageVisibility.Private, CancellationToken.None);
@@ -565,7 +579,8 @@ public class UsersApiService : IUsersApi
             doc.StorageKey,
             doc.VerificationStatus,
             doc.RejectReason,
-            urlResult.IsSuccess ? urlResult.Value : null);
+            urlResult.IsSuccess ? urlResult.Value : null,
+            doc.LicenseClass);
     }
 
     private UserVerificationStatusDto MapToVerificationStatusDto(User user) =>

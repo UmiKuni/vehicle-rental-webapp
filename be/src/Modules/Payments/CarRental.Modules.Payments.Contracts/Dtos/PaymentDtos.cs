@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CarRental.Modules.Payments.Contracts.Enums;
 
 namespace CarRental.Modules.Payments.Contracts.Dtos;
@@ -77,7 +78,9 @@ public sealed record DepositActionDto(
 
 public sealed record CapturePayPalOrderRequest(string OrderId);
 
-public sealed record VnPayIpnResponseDto(string RspCode, string Message);
+public sealed record VnPayIpnResponseDto(
+    [property: JsonPropertyName("RspCode")] string RspCode,
+    [property: JsonPropertyName("Message")] string Message);
 
 public sealed record GatewayWebhookRequest(
     PaymentMethod Method,

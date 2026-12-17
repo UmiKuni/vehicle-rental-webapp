@@ -1,4 +1,5 @@
-import { Calendar, MapPin } from 'lucide-react'
+import { MapPin } from 'lucide-react'
+import { NativeDateTimeInput } from '@/shared/components/ui/NativeDateTimeInput'
 
 interface BookingDatesDeliveryProps {
   startDate: string
@@ -26,17 +27,11 @@ export function BookingDatesDelivery({
       <div className="booking-date-grid grid grid-cols-2 gap-3">
         <label className="block text-[11px] font-semibold text-muted-foreground">
           Pick-up date
-          <span className="relative mt-1 block">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input type="date" value={startDate} min={tomorrow} max={maxStartDate} onChange={(event) => onStartDateChange(event.target.value)} className="h-11 w-full rounded-xl border border-border bg-muted/40 pl-9 pr-2 text-xs font-medium text-foreground focus:border-[#1a8a9d] focus:outline-none" />
-          </span>
+          <NativeDateTimeInput label="Pick-up date" type="date" value={startDate} min={tomorrow} max={maxStartDate} onChange={onStartDateChange} className="mt-1 bg-muted/40" />
         </label>
         <label className="block text-[11px] font-semibold text-muted-foreground">
           Return date
-          <span className="relative mt-1 block">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input type="date" value={endDate} min={startDate} onChange={(event) => onEndDateChange(event.target.value)} className="h-11 w-full rounded-xl border border-border bg-muted/40 pl-9 pr-2 text-xs font-medium text-foreground focus:border-[#1a8a9d] focus:outline-none" />
-          </span>
+          <NativeDateTimeInput label="Return date" type="date" value={endDate} min={startDate} onChange={onEndDateChange} className="mt-1 bg-muted/40" />
         </label>
       </div>
       <label className="block text-[11px] font-semibold text-muted-foreground">

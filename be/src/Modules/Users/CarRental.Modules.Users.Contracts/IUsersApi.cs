@@ -40,6 +40,14 @@ public interface IUsersApi
         string fileName,
         string contentType,
         CancellationToken ct = default);
+    Task<Result<UserVerificationStatusDto>> UploadIdentityDocumentAsync(
+        Guid userId,
+        DocumentType type,
+        Stream content,
+        string fileName,
+        string contentType,
+        LicenseClass? licenseClass,
+        CancellationToken ct = default);
     Task<Result<UserVerificationStatusDto>> ReviewIdentityDocumentAsync(
         Guid userId,
         Guid documentId,

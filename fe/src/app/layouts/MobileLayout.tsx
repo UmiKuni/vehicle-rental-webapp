@@ -83,8 +83,7 @@ export function MobileLayout() {
   const location = useLocation()
   const isOwner = user?.role === 'OWNER'
   const isHome = location.pathname === ROUTES.HOME
-  // The map search owns its viewport; authentication screens must remain scrollable
-  // when the form and provider buttons are taller than a phone screen.
+  const isAuth = [ROUTES.PROFILE_AUTH, ROUTES.LOGIN, ROUTES.REGISTER, ROUTES.OWNER_LOGIN].some(path => path === location.pathname)
   const locksViewport = location.pathname === ROUTES.SEARCH
   const [hasVisitedSearch, setHasVisitedSearch] = useState(locksViewport)
   if (locksViewport && !hasVisitedSearch) setHasVisitedSearch(true)
@@ -112,7 +111,7 @@ export function MobileLayout() {
       {/* Main mobile viewport */}
       <main className={cn(
         'mobile-main mx-auto min-h-0 w-full max-w-md flex-1 bg-background pb-24 sm:border-x sm:border-border sm:shadow-sm',
-        locksViewport ? 'is-viewport-locked overflow-hidden' : 'overflow-y-auto',
+        locksViewport || isAuth ? 'is-viewport-locked overflow-hidden' : 'overflow-y-auto',
         isHome && 'scrollbar-hidden'
       )}>
         {hasVisitedSearch && (
@@ -122,7 +121,7 @@ export function MobileLayout() {
             </Suspense>
           </div>
         )}
-        {!locksViewport && <Outlet />}
+        {!locksViewport && (isAuth ? <div className="auth-screen-scroll"><Outlet /></div> : <Outlet />)}
       </main>
 
       <BottomNav />

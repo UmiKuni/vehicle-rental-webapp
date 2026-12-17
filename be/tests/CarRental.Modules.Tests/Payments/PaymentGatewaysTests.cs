@@ -619,6 +619,16 @@ public class PaymentGatewaysTests
             NullLogger<PayPalPaymentGateway>.Instance);
     }
 
+    [Fact]
+    public void VnPayIpnResponseDto_WithWebJsonDefaults_ShouldSerializePascalCaseKeys()
+    {
+        var json = JsonSerializer.Serialize(
+            new VnPayIpnResponseDto("00", "Confirm Success"),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        json.Should().Be("""{"RspCode":"00","Message":"Confirm Success"}""");
+    }
+
     private static string BuildUrlEncodedQuery(SortedDictionary<string, string> parameters) =>
         string.Join('&', parameters.Select(kv => $"{WebUtility.UrlEncode(kv.Key)}={WebUtility.UrlEncode(kv.Value)}"));
 

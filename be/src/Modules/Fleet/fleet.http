@@ -80,7 +80,28 @@ Authorization: Bearer {{accessToken}}
     "seats": 5,
     "latitude": 10.7769,
     "longitude": 106.7009,
-    "address": "123 Nguyen Hue, Ben Nghe, District 1, Ho Chi Minh City"
+    "address": "123 Nguyen Hue, Ben Nghe, District 1, Ho Chi Minh City",
+    "vehicleType": "Car"
+}
+
+###
+
+### Create a motorbike for the seeded owner
+POST {{baseUrl}}/api/fleet/vehicles
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+    "ownerId": "{{ownerId}}",
+    "plateNumber": "59P1-999.24",
+    "brandId": "00000000-0000-0000-0000-000000000103",
+    "modelId": "00000000-0000-0000-0000-000000000216",
+    "transmission": "Auto",
+    "seats": 2,
+    "latitude": 10.7769,
+    "longitude": 106.7009,
+    "address": "123 Nguyen Hue, Ben Nghe, District 1, Ho Chi Minh City",
+    "vehicleType": "Motorbike"
 }
 
 ###

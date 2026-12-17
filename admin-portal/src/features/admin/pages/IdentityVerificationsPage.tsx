@@ -142,7 +142,7 @@ export default function IdentityVerificationsPage() {
             <h2 id="reject-document-title" className="m-0 text-xl font-bold text-[#20312c]">Reject this document?</h2>
             <p className="mt-2 text-sm text-[#64736f]">Tell {rejecting.fullName || rejecting.email} what needs to be corrected.</p>
             <label className="mt-5 block text-xs font-semibold text-[#344239]">Reason
-              <textarea autoFocus value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} rows={3} className="mt-2 block w-full rounded-lg border border-[#dfe6e0] p-3 text-sm outline-none focus:border-[#7ca58a]" />
+              <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} rows={3} className="mt-2 block w-full rounded-lg border border-[#dfe6e0] p-3 text-sm outline-none focus:border-[#7ca58a]" />
             </label>
             {review.isError && <p role="alert" className="mt-3 text-xs text-red-700">The API could not complete this review. Please retry.</p>}
             <div className="mt-5 flex justify-end gap-2">

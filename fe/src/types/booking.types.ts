@@ -1,7 +1,10 @@
+import type { VehicleType } from './vehicle.types'
+
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'PAID' | 'ACTIVE' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'REJECTED' | 'EXPIRED'
 
 export interface BookedVehicle {
   id: string
+  vehicleType: VehicleType
   name: string
   imageUrl?: string
   pricePerDay: number
@@ -9,6 +12,7 @@ export interface BookedVehicle {
 
 export interface Booking {
   id: string
+  vehicleType: VehicleType
   bookingCode: string
   vehicleId: string
   vehicle: BookedVehicle

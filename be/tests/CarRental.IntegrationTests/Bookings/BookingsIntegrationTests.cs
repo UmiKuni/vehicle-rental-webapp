@@ -10,6 +10,7 @@ using CarRental.Modules.Fleet.Contracts.Enums;
 using CarRental.Modules.Fleet.Data;
 using CarRental.Modules.Fleet.Entities;
 using CarRental.Modules.Pricing.Contracts.Dtos;
+using CarRental.Modules.Users.Contracts.Enums;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -25,24 +26,26 @@ public class BookingsIntegrationTests : IntegrationTestBase
     private async Task<Guid> SeedPublishedVehicleWithPricingAsync(
         HttpClient ownerClient,
         Guid ownerId,
-        string plateNumber)
+        string plateNumber,
+        VehicleType vehicleType = VehicleType.Car)
     {
         Guid vehicleId;
         using (var scope = CreateScope())
         {
             var fleetDb = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
 
-            var brand = VehicleBrand.Create(Guid.NewGuid(), "Toyota").Value;
-            var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, "Camry").Value;
+            var brand = VehicleBrand.Create(Guid.NewGuid(), vehicleType == VehicleType.Motorbike ? $"Honda-{plateNumber}" : $"Toyota-{plateNumber}").Value;
+            var model = VehicleModel.Create(Guid.NewGuid(), brand.Id, vehicleType == VehicleType.Motorbike ? "Vision" : "Camry", vehicleType).Value;
             var vehicle = Vehicle.Create(
                 ownerId,
                 plateNumber,
                 brand.Id,
                 model.Id,
                 TransmissionType.Auto,
-                5,
+                vehicleType == VehicleType.Motorbike ? 2 : 5,
                 new GeoPoint(10.7769, 106.7009),
-                "District 1, HCMC").Value;
+                "District 1, HCMC",
+                vehicleType).Value;
 
             vehicle.AddImage("vehicles/img1.jpg");
             vehicle.AddImage("vehicles/img2.jpg");
@@ -368,5 +371,39 @@ public class BookingsIntegrationTests : IntegrationTestBase
             b.Id == created.Id
             && b.Purpose == nameof(RentalPurpose.Other)
             && b.PurposeNote == "Company team offsite");
+    }
+
+    [Fact]
+    public async Task CreateBooking_WithA1LicenseOnly_ShouldAllowMotorbikeAndRejectCar()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_license_check@example.com",
+            "0901110098",
+            taxCode: "0102030598");
+        var (a1CustomerClient, _) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_a1_only@example.com",
+            "0901110099",
+            licenseClasses: [LicenseClass.A1]);
+
+        var carId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "51A-700.98", VehicleType.Car);
+        var motorbikeId = await SeedPublishedVehicleWithPricingAsync(ownerClient, ownerId, "59P1-700.99", VehicleType.Motorbike);
+        var start = DateTimeOffset.UtcNow.AddDays(4);
+        var end = DateTimeOffset.UtcNow.AddDays(6);
+
+        var carAttempt = await a1CustomerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(carId, start, end, "District 1, HCMC", false, null));
+        carAttempt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var carErrorBody = await carAttempt.Content.ReadAsStringAsync();
+        carErrorBody.Should().Contain("booking.incompatible_driver_license");
+
+        var bikeAttempt = await a1CustomerClient.PostAsJsonAsync(
+            "/api/bookings",
+            new CreateBookingRequest(motorbikeId, start, end, "District 1, HCMC", false, null));
+        bikeAttempt.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await bikeAttempt.Content.ReadFromJsonAsync<BookingDetailDto>();
+        created.Should().NotBeNull();
+        created!.VehicleType.Should().Be("Motorbike");
     }
 }

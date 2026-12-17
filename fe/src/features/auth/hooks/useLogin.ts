@@ -8,9 +8,7 @@ import { ROUTES } from '@/shared/constants'
 import { CUSTOMER_ROLES } from '@/types/auth.types'
 import type { LoginFormValues } from '../schemas/login.schema'
 
-export type PortalChoice = 'owner' | 'customer'
-
-export function useLogin(onPortalChoice?: (portal: PortalChoice) => void) {
+export function useLogin() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -18,23 +16,12 @@ export function useLogin(onPortalChoice?: (portal: PortalChoice) => void) {
   return useMutation({
     mutationFn: (data: LoginFormValues) => authApi.login(data),
     onSuccess: ({ token, user }) => {
-      const isOwnerLogin = location.pathname === ROUTES.OWNER_LOGIN
       const requested = (location.state as { from?: string | { pathname?: string; search?: string; hash?: string; state?: unknown } } | null)?.from
       const requestedPath = typeof requested === 'string' ? requested : requested?.pathname
       const requestedIsOwner = !!requestedPath && (requestedPath === ROUTES.OWNER || requestedPath.startsWith(`${ROUTES.OWNER}/`))
 
       if (user.role === 'ADMIN') {
         toast.error('Administrator accounts must sign in through the separate Admin Portal.')
-        return
-      }
-
-      if (isOwnerLogin && user.role !== 'OWNER') {
-        onPortalChoice?.('customer')
-        return
-      }
-
-      if (!isOwnerLogin && user.role === 'OWNER' && !requestedIsOwner) {
-        onPortalChoice?.('owner')
         return
       }
 
