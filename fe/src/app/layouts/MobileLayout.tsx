@@ -90,7 +90,7 @@ export function MobileLayout() {
   if (locksViewport && !hasVisitedSearch) setHasVisitedSearch(true)
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-slate-100/70 dark:bg-zinc-950">
+    <div className="mobile-app-shell relative flex h-svh w-full flex-col overflow-hidden bg-slate-100/70 dark:bg-zinc-950">
       {isOwner && (
         <header className="bg-zinc-900 border-b border-zinc-800 text-white px-4 py-2 sticky top-0 z-40 text-xs">
           <div className="max-w-md mx-auto flex items-center justify-between">

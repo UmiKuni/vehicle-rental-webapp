@@ -504,7 +504,7 @@ body:has(.vehicle-search-page.is-active),
 }
 .booking-modal-form { min-height: 0; overscroll-behavior: contain; }
 .app-bottom-nav {
-  position: fixed;
+  position: absolute;
   inset-inline: 0;
   bottom: 0;
   transform: none;
