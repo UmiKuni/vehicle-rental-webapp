@@ -39,7 +39,10 @@ internal sealed class VnPayPaymentGateway(
         }
 
         var ttlMinutes = opts.CheckoutTtlMinutes > 0 ? opts.CheckoutTtlMinutes : 15;
-        var expiresAt = request.Now.AddMinutes(ttlMinutes);
+        var defaultExpiresAt = request.Now.AddMinutes(ttlMinutes);
+        var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
+            ? request.MaxExpiresAt.Value
+            : defaultExpiresAt;
         var createDate = request.Now.ToOffset(VietnamOffset).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         var expireDate = expiresAt.ToOffset(VietnamOffset).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         var amountVnd = (long)Math.Round(request.Amount, MidpointRounding.AwayFromZero);

@@ -28,8 +28,21 @@ public static class RedisServiceCollectionExtensions
         {
             var configOptions = ConfigurationOptions.Parse(redisConnectionString);
             configOptions.AbortOnConnectFail = false;
+            configOptions.ConnectTimeout = options.ConnectTimeoutMs;
+            configOptions.SyncTimeout = options.OperationTimeoutMs;
+            configOptions.AsyncTimeout = options.OperationTimeoutMs;
+            configOptions.KeepAlive = options.KeepAliveSeconds;
+            configOptions.BacklogPolicy = BacklogPolicy.FailFast;
+            configOptions.ReconnectRetryPolicy = new ExponentialRetry(
+                options.ReconnectDeltaBackOffMs,
+                options.ReconnectMaxBackOffMs);
 
             services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(configOptions));
+            services.AddSingleton(sp => new RedisCircuitBreaker(
+                sp.GetRequiredService<IOptions<RedisOptions>>(),
+                sp.GetRequiredService<ILogger<RedisCircuitBreaker>>(),
+                sp.GetService<TimeProvider>(),
+                sp.GetRequiredService<IConnectionMultiplexer>()));
             services.AddSingleton<ICacheService, RedisCacheService>();
             services.AddSingleton<IDistributedLockProvider, RedisDistributedLockProvider>();
             services.AddSingleton<ITokenRevocationStore, RedisTokenRevocationStore>();

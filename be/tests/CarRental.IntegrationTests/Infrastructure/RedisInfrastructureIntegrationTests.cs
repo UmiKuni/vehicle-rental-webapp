@@ -196,6 +196,83 @@ public sealed class RedisInfrastructureIntegrationTests : IAsyncLifetime
         d4.Remaining.Should().Be(1);
     }
 
+    [Fact]
+    public async Task RedisOutage_ShouldOpenCircuitBreaker_AndFailOpenRapidlyAcrossAllServices()
+    {
+        await using var isolatedRedis = new ContainerBuilder()
+            .WithImage("redis:7-alpine")
+            .WithPortBinding(6379, true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(6379))
+            .Build();
+
+        await isolatedRedis.StartAsync();
+        var endpoint = $"{isolatedRedis.Hostname}:{isolatedRedis.GetMappedPublicPort(6379)}";
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Redis"] = endpoint,
+                ["Redis:Enabled"] = "true",
+                ["Redis:KeyPrefix"] = $"outage:{Guid.NewGuid():N}:",
+                ["Redis:ConnectTimeoutMs"] = "500",
+                ["Redis:OperationTimeoutMs"] = "500",
+                ["Redis:CircuitBreakerFailureThreshold"] = "2",
+                ["Redis:CircuitBreakerBreakDurationSeconds"] = "30"
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddRedisInfrastructure(configuration, new TestHostEnvironment());
+        services.AddDistributedRateLimiting(configuration);
+
+        await using var provider = services.BuildServiceProvider();
+
+        var cache = provider.GetRequiredService<ICacheService>();
+        var locks = provider.GetRequiredService<IDistributedLockProvider>();
+        var revocation = provider.GetRequiredService<ITokenRevocationStore>();
+        var rateLimiter = provider.GetRequiredService<IRateLimiter>();
+        var breaker = provider.GetRequiredService<RedisCircuitBreaker>();
+
+        await cache.SetAsync("warmup", "ok", TimeSpan.FromSeconds(30));
+        (await cache.GetAsync<string>("warmup")).Should().Be("ok");
+
+        await isolatedRedis.StopAsync();
+
+        // Trigger initial failures until the shared circuit breaker opens.
+        (await cache.GetAsync<string>("warmup")).Should().BeNull();
+        await using (var handle = await locks.TryAcquireAsync("lock:outage:1", TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1)))
+        {
+            handle.Should().NotBeNull();
+        }
+
+        if (breaker.State != RedisCircuitState.Open)
+        {
+            (await revocation.IsJtiRevokedAsync("jti-outage")).Should().BeFalse();
+        }
+
+        breaker.State.Should().Be(RedisCircuitState.Open);
+
+        // Once Open, all four services must short-circuit and fail open near-instantaneously.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++)
+        {
+            (await cache.GetAsync<string>($"missing:{i}")).Should().BeNull();
+            await using (var handle = await locks.TryAcquireAsync($"lock:outage:{i}", TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1)))
+            {
+                handle.Should().NotBeNull();
+            }
+            (await revocation.IsJtiRevokedAsync($"jti:{i}")).Should().BeFalse();
+            var decision = await rateLimiter.CheckAsync("auth-login", $"ip:{i}", 10, TimeSpan.FromMinutes(1));
+            decision.IsAllowed.Should().BeTrue();
+        }
+        sw.Stop();
+
+        sw.ElapsedMilliseconds.Should().BeLessThan(500);
+    }
+
     private sealed class TestHostEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = Environments.Production;

@@ -808,6 +808,11 @@ resource "azurerm_static_web_app" "frontend" {
   sku_tier            = var.static_web_app_sku_tier
   sku_size            = var.static_web_app_sku_tier
   tags                = local.common_tags
+
+  # GitHub Actions (static-web-apps-deploy) stamps repository_url/branch on upload.
+  lifecycle {
+    ignore_changes = [repository_branch, repository_url]
+  }
 }
 
 resource "azurerm_static_web_app" "admin_portal" {
@@ -817,4 +822,9 @@ resource "azurerm_static_web_app" "admin_portal" {
   sku_tier            = var.static_web_app_sku_tier
   sku_size            = var.static_web_app_sku_tier
   tags                = local.common_tags
+
+  # GitHub Actions (static-web-apps-deploy) stamps repository_url/branch on upload.
+  lifecycle {
+    ignore_changes = [repository_branch, repository_url]
+  }
 }

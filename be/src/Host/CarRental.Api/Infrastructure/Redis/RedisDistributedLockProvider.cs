@@ -11,15 +11,18 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
 
     private readonly IDatabase _database;
     private readonly string _prefix;
+    private readonly RedisCircuitBreaker _circuitBreaker;
     private readonly ILogger<RedisDistributedLockProvider> _logger;
 
     public RedisDistributedLockProvider(
         IConnectionMultiplexer multiplexer,
         IOptions<RedisOptions> options,
+        RedisCircuitBreaker circuitBreaker,
         ILogger<RedisDistributedLockProvider> logger)
     {
         _database = multiplexer.GetDatabase();
         _prefix = RedisCacheService.NormalizePrefix(options.Value.KeyPrefix);
+        _circuitBreaker = circuitBreaker;
         _logger = logger;
     }
 
@@ -44,17 +47,32 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
         {
             ct.ThrowIfCancellationRequested();
 
+            if (!_circuitBreaker.TryEnter(out var isHalfOpenProbe))
+                return new NoOpLockHandle(key);
+
+            var settled = false;
             try
             {
                 var acquired = await _database.StringSetAsync(fullKey, token, ttl, When.NotExists).WaitAsync(ct);
+                _circuitBreaker.RecordSuccess();
+                settled = true;
+
                 if (acquired)
-                    return new RedisLockHandle(key, fullKey, token, _database, _logger);
+                    return new RedisLockHandle(key, fullKey, token, _database, _circuitBreaker, _logger);
             }
             catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
             {
+                _circuitBreaker.RecordFailure(ex);
+                settled = true;
+
                 // Fail open so authoritative PostgreSQL constraints/OCC continue serving requests.
                 _logger.LogWarning(ex, "Redis lock acquisition failed for key {LockKey}; failing open to database concurrency controls.", key);
                 return new NoOpLockHandle(key);
+            }
+            finally
+            {
+                if (!settled)
+                    _circuitBreaker.RecordCancellation(isHalfOpenProbe);
             }
 
             if (waitTimeout <= TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
@@ -70,6 +88,7 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
         string fullKey,
         string token,
         IDatabase database,
+        RedisCircuitBreaker circuitBreaker,
         ILogger logger) : IDistributedLockHandle
     {
         private int _disposed;
@@ -81,17 +100,12 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
 
-            try
-            {
-                await database.ScriptEvaluateAsync(
+            await circuitBreaker.ExecuteAsync(
+                () => database.ScriptEvaluateAsync(
                     ReleaseScript,
                     new RedisKey[] { fullKey },
-                    new RedisValue[] { token });
-            }
-            catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
-            {
-                logger.LogWarning(ex, "Redis lock release failed for key {LockKey}; lock will expire via TTL.", Key);
-            }
+                    new RedisValue[] { token }),
+                ex => logger.LogWarning(ex, "Redis lock release failed for key {LockKey}; lock will expire via TTL.", Key));
         }
     }
 

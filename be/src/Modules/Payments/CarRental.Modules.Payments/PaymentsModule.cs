@@ -64,6 +64,7 @@ public static class PaymentsModule
 
         services.AddScoped<IPaymentsApi, PaymentsApiService>();
         services.AddHostedService<DepositAutoReleaseService>();
+        services.AddHostedService<LatePaymentRefundService>();
 
         return services;
     }
