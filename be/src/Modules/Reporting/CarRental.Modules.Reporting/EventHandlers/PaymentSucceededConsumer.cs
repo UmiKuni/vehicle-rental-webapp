@@ -36,8 +36,8 @@ public sealed class PaymentSucceededConsumer
             repository,
             dbContext,
             clock,
-            stats => stats.ApplyPaymentSucceeded(message.Amount.Amount, message.OccurredAt),
-            projection => projection.RecordPayment(message.Amount.Amount, message.OccurredAt),
+            stats => stats.ApplyPaymentSucceeded(message.EffectiveRentAmount.Amount, message.OccurredAt),
+            projection => projection.RecordPayment(message.EffectiveRentAmount.Amount, message.OccurredAt),
             ct,
             cacheService);
 }

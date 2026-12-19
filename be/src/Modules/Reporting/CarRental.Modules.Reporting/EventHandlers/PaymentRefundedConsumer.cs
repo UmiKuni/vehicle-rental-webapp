@@ -28,16 +28,34 @@ public sealed class PaymentRefundedConsumer
         ReportingDbContext dbContext,
         TimeProvider clock,
         CancellationToken ct = default,
-        ICacheService? cacheService = null) =>
-        ReportingEventHelpers.HandleStatsAndProjectionAsync(
+        ICacheService? cacheService = null)
+    {
+        var rentRefunded = message.EffectiveRentRefundedAmount.Amount;
+        if (message.IsLatePaymentRefund || rentRefunded <= 0m)
+        {
+            return ReportingEventHelpers.HandleStatsAndProjectionAsync(
+                message.EventId,
+                message.BookingId,
+                message.OccurredAt,
+                repository,
+                dbContext,
+                clock,
+                _ => { },
+                _ => { },
+                ct,
+                cacheService);
+        }
+
+        return ReportingEventHelpers.HandleStatsAndProjectionAsync(
             message.EventId,
             message.BookingId,
             message.OccurredAt,
             repository,
             dbContext,
             clock,
-            stats => stats.ApplyPaymentRefunded(message.RefundedAmount.Amount, message.OccurredAt),
-            projection => projection.ApplyRefund(message.RefundedAmount.Amount),
+            stats => stats.ApplyPaymentRefunded(rentRefunded, message.OccurredAt),
+            projection => projection.ApplyRefund(rentRefunded),
             ct,
             cacheService);
+    }
 }
