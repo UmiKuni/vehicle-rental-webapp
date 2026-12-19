@@ -15,6 +15,7 @@
 
     <!-- Messaging & Outbox (Wolverine) -->
     <PackageVersion Include="WolverineFx" Version="3.8.1" />
+    <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="3.8.1" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="3.8.1" />
     <PackageVersion Include="WolverineFx.Http" Version="3.8.1" />
 
