@@ -12,7 +12,8 @@ internal sealed record GatewayCheckoutRequest(
     PaymentMethod Method,
     string ReturnUrl,
     DateTimeOffset Now,
-    string? ClientIpAddress = null);
+    string? ClientIpAddress = null,
+    DateTimeOffset? MaxExpiresAt = null);
 
 internal sealed record GatewayCheckoutResult(
     string PaymentUrl,
@@ -33,7 +34,14 @@ internal sealed record GatewayRefundRequest(
 internal sealed record GatewayRefundResult(
     string RefundTransactionId,
     decimal RefundedAmount,
-    DateTimeOffset ProcessedAt);
+    DateTimeOffset ProcessedAt,
+    GatewayRefundStatus Status = GatewayRefundStatus.Completed);
+
+internal enum GatewayRefundStatus
+{
+    Completed,
+    Pending
+}
 
 internal sealed record GatewayRawWebhook(
     PaymentMethod Method,

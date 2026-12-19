@@ -180,6 +180,54 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return AvailabilityErrors.SlotUnavailable;
     }
 
+    public async Task<Result> ExtendHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        DateTimeOffset newExpiresAt,
+        CancellationToken ct = default)
+    {
+        var validation = ValidateVehicleAndBooking(vehicleId, bookingId);
+        if (validation.IsFailure)
+            return validation.Error;
+
+        await using var vehicleLock = await _lockProvider.TryAcquireAsync(
+            GetVehicleLockKey(vehicleId),
+            VehicleLockTtl,
+            VehicleLockWait,
+            ct);
+
+        if (vehicleLock is null)
+            return AvailabilityErrors.HoldNotFoundOrExpired;
+
+        for (var attempt = 0; attempt <= MaxConcurrencyRetries; attempt++)
+        {
+            var calendar = await _repository.GetByVehicleIdAsync(vehicleId, ct);
+            if (calendar is null)
+                return AvailabilityErrors.HoldNotFoundOrExpired;
+
+            var result = calendar.ExtendHold(bookingId, newExpiresAt, _clock.GetUtcNow());
+            if (result.IsFailure)
+                return result;
+
+            var saveOutcome = await TrySaveChangesWithRetryAsync(
+                vehicleId,
+                attempt,
+                AvailabilityErrors.HoldNotFoundOrExpired,
+                handleUniqueViolation: false,
+                ct);
+
+            if (saveOutcome.ShouldRetry)
+            {
+                _repository.ClearChangeTracker();
+                continue;
+            }
+
+            return saveOutcome.Result;
+        }
+
+        return AvailabilityErrors.HoldNotFoundOrExpired;
+    }
+
     public async Task<Result> ConfirmHoldAsync(
         Guid vehicleId,
         Guid bookingId,

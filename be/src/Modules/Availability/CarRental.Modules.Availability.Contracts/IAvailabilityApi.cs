@@ -14,6 +14,12 @@ public interface IAvailabilityApi
         TimeSpan ttl,
         CancellationToken ct = default);
 
+    Task<Result> ExtendHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        DateTimeOffset newExpiresAt,
+        CancellationToken ct = default);
+
     Task<Result> ConfirmHoldAsync(
         Guid vehicleId,
         Guid bookingId,

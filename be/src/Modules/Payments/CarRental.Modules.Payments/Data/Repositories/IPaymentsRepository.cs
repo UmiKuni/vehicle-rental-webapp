@@ -10,11 +10,17 @@ internal interface IPaymentsRepository
 
     Task<Payment?> GetPendingPaymentByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
 
+    Task<Payment?> GetPaymentByGatewayReferenceIdAsync(string gatewayReferenceId, CancellationToken ct = default);
+
     Task<Deposit?> GetDepositByIdAsync(DepositId id, CancellationToken ct = default);
 
     Task<Deposit?> GetDepositByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
 
     Task<IReadOnlyList<Deposit>> GetDueDepositsForReleaseAsync(DateTimeOffset now, CancellationToken ct = default);
+
+    Task<LatePaymentRefund?> GetLatePaymentRefundByTransactionIdAsync(string gatewayTransactionId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<LatePaymentRefund>> GetPendingLatePaymentRefundsAsync(int maxAttempts, CancellationToken ct = default);
 
     Task<bool> HasWebhookBeenProcessedAsync(string transactionId, CancellationToken ct = default);
 
@@ -23,4 +29,6 @@ internal interface IPaymentsRepository
     void AddDeposit(Deposit deposit);
 
     void AddWebhookInbox(WebhookInbox entry);
+
+    void AddLatePaymentRefund(LatePaymentRefund record);
 }
