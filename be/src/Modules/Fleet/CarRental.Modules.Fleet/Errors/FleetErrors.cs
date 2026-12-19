@@ -32,7 +32,7 @@ internal static class FleetErrors
 
     public static Error ImageNotFound => Error.NotFound("fleet.image_not_found", "Image not found.");
 
-    public static Error OnlyDraftCanSubmit => Error.Validation("fleet.invalid_state", "Only draft vehicles can be submitted for approval.");
+    public static Error OnlyDraftCanSubmit => Error.Validation("fleet.invalid_state", "Only draft or admin-unpublished vehicles can be submitted for approval.");
 
     public static Error MissingPrimaryImage => Error.Validation("fleet.missing_primary_image", "A primary image is required.");
 
@@ -68,5 +68,17 @@ internal static class FleetErrors
     public static Error BrandNotFound => Error.NotFound("fleet.brand_not_found", "Vehicle brand was not found.");
 
     public static Error ModelNotFound => Error.NotFound("fleet.model_not_found", "Vehicle model was not found.");
+
+    public static Error CannotEditInCurrentState => Error.Validation("fleet.cannot_edit", "Vehicle details and images cannot be modified while pending approval or published.");
+
+    public static Error ConcurrencyConflict => Error.Conflict("fleet.concurrency_conflict", "The vehicle was modified concurrently. Please reload and try again.");
+
+    public static Error RejectReasonRequired => Error.Validation("fleet.reason_required", "A reason is required.");
+
+    public static Error PlateTooLong => Error.Validation("fleet.plate_too_long", "Plate number must not exceed 32 characters.");
+
+    public static Error OnlyDraftCanDelete => Error.Validation("fleet.only_draft_can_delete", "Only draft vehicles can be deleted.");
+
+    public static Error VehicleHasBookings => Error.Conflict("fleet.vehicle_has_bookings", "Cannot delete a vehicle that has existing bookings.");
 
 }

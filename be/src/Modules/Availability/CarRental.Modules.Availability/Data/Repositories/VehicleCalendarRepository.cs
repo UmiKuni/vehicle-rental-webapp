@@ -41,6 +41,21 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
             .Where(CalendarEntry.OverlapsExpression(range))
             .AnyAsync(ct);
 
+    public async Task<IReadOnlySet<Guid>> GetUnavailableVehicleIdsAsync(
+        DateTimeRange range,
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        var ids = await _dbContext.CalendarEntries
+            .AsNoTracking()
+            .Where(CalendarEntry.IsActiveAtExpression(now))
+            .Where(CalendarEntry.OverlapsExpression(range))
+            .Select(e => e.VehicleId)
+            .Distinct()
+            .ToListAsync(ct);
+        return ids.ToHashSet();
+    }
+
     public async Task<IReadOnlyList<CalendarEntry>> GetActiveOverlappingEntriesAsync(
         Guid vehicleId,
         DateTimeRange range,

@@ -15,6 +15,10 @@ public sealed record ResolveSupportTicketDto(
     int DepositToCustomerPercent,
     string Note);
 
+public sealed record SupportEvidenceUploadDto(
+    string StorageKey,
+    string AccessUrl);
+
 public sealed record TicketMessageDto(
     Guid MessageId,
     Guid SenderId,

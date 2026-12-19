@@ -89,7 +89,7 @@ public class ReviewsModuleTests
         var result = Review.Create(booking, Guid.NewGuid(), 5, "Good", Now);
 
         result.IsSuccess.Should().BeFalse();
-        result.Error.Code.Should().Be("review.unauthorized");
+        result.Error.Code.Should().Be("review.forbidden");
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class ReviewsModuleTests
         var result = Review.Create(booking, Guid.Empty, 5, "Good", Now);
 
         result.IsSuccess.Should().BeFalse();
-        result.Error.Code.Should().Be("review.unauthorized");
+        result.Error.Code.Should().Be("review.forbidden");
     }
 
     [Fact]

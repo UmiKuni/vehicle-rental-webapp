@@ -24,16 +24,16 @@ public sealed class BookingConfirmedConsumer(
 
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            $"Booking confirmed. Payment is due by {@event.PaymentDeadline:O}.",
-            $"booking-confirmed:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             $"Booking confirmed. Payment is due by {@event.PaymentDeadline:O}.",
             $"inapp:booking-confirmed:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            $"Booking confirmed. Payment is due by {@event.PaymentDeadline:O}.",
+            $"booking-confirmed:{@event.EventId}:{booking.Value.CustomerId}",
             @event.OccurredAt,
             cancellationToken);
     }

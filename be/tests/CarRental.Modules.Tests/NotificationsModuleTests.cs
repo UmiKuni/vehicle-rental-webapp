@@ -165,7 +165,7 @@ public class NotificationsModuleTests
 
         notification.MarkFailed("   ");
 
-        notification.LastError.Should().Be("Notification delivery failed");
+        notification.LastError.Should().Be("Notification delivery failed.");
     }
 
     [Fact]

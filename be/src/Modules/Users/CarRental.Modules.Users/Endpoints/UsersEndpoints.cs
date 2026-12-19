@@ -51,16 +51,30 @@ public static class UsersEndpoints
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status400BadRequest);
 
-        group.MapPost("/logout", async (RefreshTokenDto dto, ClaimsPrincipal principal, IUsersApi api, CancellationToken ct) =>
+        group.MapPost("/logout", async (
+            RefreshTokenDto dto,
+            ClaimsPrincipal principal,
+            IUsersApi api,
+            IAuditRecorder auditRecorder,
+            CancellationToken ct) =>
         {
+            var actorId = GetUserId(principal);
             var (jti, expiresAt) = ExtractTokenRevocationInfo(principal);
-            await api.LogoutAsync(dto.RefreshToken, jti, expiresAt, ct);
-            return Results.NoContent();
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "LogoutUser",
+                entityName: "User",
+                entityId: actorId.ToString(),
+                execute: () => api.LogoutAsync(actorId, dto.RefreshToken, jti, expiresAt, ct),
+                captureAfterState: () => new { LoggedOut = true },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
         })
         .WithName("LogoutUser")
         .RequireAuthorization("UnverifiedUserAllowed")
         .WithSummary("Revoke a refresh token.")
-        .Produces(StatusCodes.Status204NoContent);
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapPost("/verify-email", async (VerifyEmailDto dto, IUsersApi api, CancellationToken ct) =>
         {
@@ -136,9 +150,18 @@ public static class UsersEndpoints
             OAuthLoginDto dto,
             ClaimsPrincipal principal,
             IUsersApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
         {
-            var result = await api.LinkOAuthProviderAsync(GetUserId(principal), provider, dto, ct);
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "LinkOAuthProvider",
+                entityName: "User",
+                entityId: actorId.ToString(),
+                execute: () => api.LinkOAuthProviderAsync(actorId, provider, dto, ct),
+                captureAfterState: () => new { Provider = provider },
+                actorId: actorId,
+                ct: ct);
             return result.ToHttpResult();
         })
         .WithName("LinkMyOAuthProvider")
@@ -152,9 +175,18 @@ public static class UsersEndpoints
             string provider,
             ClaimsPrincipal principal,
             IUsersApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
         {
-            var result = await api.UnlinkOAuthProviderAsync(GetUserId(principal), provider, ct);
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "UnlinkOAuthProvider",
+                entityName: "User",
+                entityId: actorId.ToString(),
+                execute: () => api.UnlinkOAuthProviderAsync(actorId, provider, ct),
+                captureAfterState: () => new { Provider = provider, Unlinked = true },
+                actorId: actorId,
+                ct: ct);
             return result.ToHttpResult();
         })
         .WithName("UnlinkMyOAuthProvider")
@@ -394,7 +426,7 @@ public static class UsersEndpoints
             IUsersApi api,
             CancellationToken ct) =>
         {
-            if (userId != GetUserId(principal))
+            if (userId != GetUserId(principal) && !principal.IsInRole("Admin"))
                 return Results.Forbid();
 
             var result = await api.GetProfileAsync(userId, ct);
@@ -429,7 +461,7 @@ public static class UsersEndpoints
             IUsersApi api,
             CancellationToken ct) =>
         {
-            if (userId != GetUserId(principal))
+            if (userId != GetUserId(principal) && !principal.IsInRole("Admin"))
                 return Results.Forbid();
 
             var result = await api.GetBookingEligibilityAsync(userId, ct);
@@ -446,7 +478,7 @@ public static class UsersEndpoints
             IUsersApi api,
             CancellationToken ct) =>
         {
-            if (userId != GetUserId(principal))
+            if (userId != GetUserId(principal) && !principal.IsInRole("Admin"))
                 return Results.Forbid();
 
             var result = await api.GetContactAsync(userId, ct);
@@ -527,14 +559,16 @@ public static class UsersEndpoints
 
         admin.MapGet("/verifications/pending", async (
             IUsersApi api,
-            CancellationToken ct) =>
+            int page = 1,
+            int pageSize = 20,
+            CancellationToken ct = default) =>
         {
-            var result = await api.GetPendingVerificationsAsync(ct);
+            var result = await api.GetPendingVerificationsAsync(page, pageSize, ct);
             return result.ToHttpResult();
         })
         .WithName("GetPendingVerifications")
-        .WithSummary("List all identity documents awaiting verification review (Admin only).")
-        .Produces<IReadOnlyList<PendingVerificationDto>>(StatusCodes.Status200OK)
+        .WithSummary("List pending identity documents awaiting verification review (paginated, Admin only).")
+        .Produces<PagedResult<PendingVerificationDto>>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden);
 

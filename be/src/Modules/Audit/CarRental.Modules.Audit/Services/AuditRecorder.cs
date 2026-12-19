@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -37,28 +38,6 @@ public sealed class AuditRecorder : IAuditRecorder
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _httpContextAccessor = httpContextAccessor;
-    }
-
-    public Task RecordAsync(
-        IAuditedAction action,
-        object? beforeState = null,
-        object? afterState = null,
-        Guid? actorId = null,
-        string? ipAddress = null,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-
-        return RecordAsync(
-            action.Action,
-            action.EntityName,
-            action.EntityId,
-            action.IncludeBeforeState ? beforeState : null,
-            action.IncludeAfterState ? afterState : null,
-            actorId,
-            ipAddress,
-            action.EventId,
-            ct);
     }
 
     public async Task RecordAsync(
@@ -134,32 +113,22 @@ public sealed class AuditRecorder : IAuditRecorder
 
     private string ResolveIpAddress(string? ipAddress)
     {
-        if (!string.IsNullOrWhiteSpace(ipAddress))
-        {
-            return ipAddress;
-        }
+        var candidate = !string.IsNullOrWhiteSpace(ipAddress)
+            ? ipAddress.Trim()
+            : _httpContextAccessor?.HttpContext?.Connection.RemoteIpAddress?.ToString();
 
-        var httpContext = _httpContextAccessor?.HttpContext;
-        if (httpContext is not null)
+        if (!string.IsNullOrWhiteSpace(candidate)
+            && candidate.Length <= 64
+            && IPAddress.TryParse(candidate, out var parsed))
         {
-            if (httpContext.Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor)
-                && !string.IsNullOrWhiteSpace(forwardedFor))
+            var normalized = parsed.ToString();
+            if (normalized.Length <= 64)
             {
-                var ips = forwardedFor.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (ips.Length > 0 && !string.IsNullOrWhiteSpace(ips[0]))
-                {
-                    return ips[0];
-                }
-            }
-
-            var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString();
-            if (!string.IsNullOrWhiteSpace(remoteIp))
-            {
-                return remoteIp;
+                return normalized;
             }
         }
 
-        return string.Empty;
+        return "0.0.0.0";
     }
 
     private static string? SerializeState(object? state)
@@ -168,7 +137,21 @@ public sealed class AuditRecorder : IAuditRecorder
             return null;
 
         if (state is string str)
-            return string.IsNullOrWhiteSpace(str) ? null : str.Trim();
+        {
+            if (string.IsNullOrWhiteSpace(str))
+                return null;
+
+            var trimmed = str.Trim();
+            try
+            {
+                using var _ = JsonDocument.Parse(trimmed);
+                return trimmed;
+            }
+            catch (JsonException)
+            {
+                return JsonSerializer.Serialize(trimmed, JsonOptions);
+            }
+        }
 
         return JsonSerializer.Serialize(state, JsonOptions);
     }

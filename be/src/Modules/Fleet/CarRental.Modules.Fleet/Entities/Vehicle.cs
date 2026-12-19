@@ -71,6 +71,12 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (string.IsNullOrWhiteSpace(plateNumber))
             return Result.Failure<Vehicle>(FleetErrors.InvalidPlate);
 
+        if (plateNumber.Trim().Length > 32)
+            return Result.Failure<Vehicle>(FleetErrors.PlateTooLong);
+
+        if (brandId == Guid.Empty || modelId == Guid.Empty)
+            return Result.Failure<Vehicle>(FleetErrors.InvalidReferenceId);
+
         if (!Enum.IsDefined(vehicleType))
             return Result.Failure<Vehicle>(FleetErrors.InvalidVehicleType);
 
@@ -106,6 +112,9 @@ public class Vehicle : AggregateRoot<VehicleId>
         string address,
         VehicleType vehicleType = VehicleType.Car)
     {
+        if (Status is VehicleStatus.PendingApproval or VehicleStatus.Published)
+            return Result.Failure(FleetErrors.CannotEditInCurrentState);
+
         if (!Enum.IsDefined(vehicleType))
             return Result.Failure(FleetErrors.InvalidVehicleType);
 
@@ -141,6 +150,9 @@ public class Vehicle : AggregateRoot<VehicleId>
 
     public Result<Guid> AddImage(string storageKey)
     {
+        if (Status is VehicleStatus.PendingApproval or VehicleStatus.Published)
+            return Result.Failure<Guid>(FleetErrors.CannotEditInCurrentState);
+
         if (string.IsNullOrWhiteSpace(storageKey))
             return Result.Failure<Guid>(FleetErrors.InvalidImage);
 
@@ -153,6 +165,9 @@ public class Vehicle : AggregateRoot<VehicleId>
 
     public Result<string> RemoveImage(Guid imageId)
     {
+        if (Status is VehicleStatus.PendingApproval or VehicleStatus.Published)
+            return Result.Failure<string>(FleetErrors.CannotEditInCurrentState);
+
         var image = _images.FirstOrDefault(i => i.Id == imageId);
         if (image == null)
             return Result.Failure<string>(FleetErrors.ImageNotFound);
@@ -173,6 +188,9 @@ public class Vehicle : AggregateRoot<VehicleId>
 
     public Result SetPrimaryImage(Guid imageId)
     {
+        if (Status is VehicleStatus.PendingApproval or VehicleStatus.Published)
+            return Result.Failure(FleetErrors.CannotEditInCurrentState);
+
         var target = _images.FirstOrDefault(i => i.Id == imageId);
         if (target == null)
             return Result.Failure(FleetErrors.ImageNotFound);
@@ -187,7 +205,7 @@ public class Vehicle : AggregateRoot<VehicleId>
 
     public Result SubmitForApproval()
     {
-        if (Status != VehicleStatus.Draft)
+        if (Status != VehicleStatus.Draft && !(Status == VehicleStatus.Hidden && HiddenByAdmin))
             return Result.Failure(FleetErrors.OnlyDraftCanSubmit);
 
         if (!_images.Any(i => i.IsPrimary))
@@ -217,8 +235,11 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (Status != VehicleStatus.PendingApproval)
             return Result.Failure(FleetErrors.OnlyPendingCanReject);
 
+        if (string.IsNullOrWhiteSpace(reason))
+            return Result.Failure(FleetErrors.RejectReasonRequired);
+
         Status = VehicleStatus.Draft;
-        _approvals.Add(new VehicleApproval(Guid.CreateVersion7(), Id, adminId, ApprovalDecision.Rejected, reason, now));
+        _approvals.Add(new VehicleApproval(Guid.CreateVersion7(), Id, adminId, ApprovalDecision.Rejected, reason.Trim(), now));
 
         return Result.Success();
     }
@@ -228,9 +249,12 @@ public class Vehicle : AggregateRoot<VehicleId>
         if (Status != VehicleStatus.Published)
             return Result.Failure(FleetErrors.OnlyPublishedCanUnpublish);
 
+        if (string.IsNullOrWhiteSpace(reason))
+            return Result.Failure(FleetErrors.RejectReasonRequired);
+
         Status = VehicleStatus.Hidden;
         HiddenByAdmin = true;
-        _approvals.Add(new VehicleApproval(Guid.CreateVersion7(), Id, adminId, ApprovalDecision.Rejected, $"Unpublished by admin: {reason}", now));
+        _approvals.Add(new VehicleApproval(Guid.CreateVersion7(), Id, adminId, ApprovalDecision.Rejected, $"Unpublished by admin: {reason.Trim()}", now));
 
         return Result.Success();
     }

@@ -101,8 +101,21 @@ public static class BookingEndpoints
             Guid id,
             ClaimsPrincipal principal,
             IBookingApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.ApproveAsync(id, GetUserId(principal), ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "ApproveBooking",
+                entityName: "Booking",
+                getEntityId: booking => booking.Id.ToString(),
+                execute: () => api.ApproveAsync(id, actorId, ct),
+                captureBeforeState: async () => (await api.GetRentalDetailsAsync(id, ct)).Value,
+                captureAfterState: booking => new { booking.Status },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithName("ApproveBooking")
         .RequireAuthorization("OwnerOnly")
         .WithSummary("Chủ xe phê duyệt đơn (sang Confirmed)")
@@ -118,8 +131,21 @@ public static class BookingEndpoints
             RejectBookingRequest request,
             ClaimsPrincipal principal,
             IBookingApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.RejectAsync(id, GetUserId(principal), request.Reason, ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "RejectBooking",
+                entityName: "Booking",
+                getEntityId: booking => booking.Id.ToString(),
+                execute: () => api.RejectAsync(id, actorId, request.Reason, ct),
+                captureBeforeState: async () => (await api.GetRentalDetailsAsync(id, ct)).Value,
+                captureAfterState: booking => new { booking.Status, Reason = request.Reason },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithValidation<RejectBookingRequest>()
         .WithName("RejectBooking")
         .RequireAuthorization("OwnerOnly")
@@ -137,8 +163,27 @@ public static class BookingEndpoints
             CancelBookingRequest request,
             ClaimsPrincipal principal,
             IBookingApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.CancelAsync(id, GetUserId(principal), request.Reason, ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "CancelBooking",
+                entityName: "Booking",
+                getEntityId: booking => booking.BookingId.ToString(),
+                execute: () => api.CancelAsync(id, actorId, request.Reason, ct),
+                captureBeforeState: async () => (await api.GetRentalDetailsAsync(id, ct)).Value,
+                captureAfterState: booking => new
+                {
+                    booking.Status,
+                    booking.PenaltyAmount,
+                    booking.RefundAmount,
+                    booking.CancellationReason
+                },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithValidation<CancelBookingRequest>()
         .WithName("CancelBooking")
         .RequireAuthorization("CustomerOnly")
@@ -156,8 +201,27 @@ public static class BookingEndpoints
             CancelBookingRequest request,
             ClaimsPrincipal principal,
             IBookingApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.OwnerCancelAsync(id, GetUserId(principal), request.Reason, ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "OwnerCancelBooking",
+                entityName: "Booking",
+                getEntityId: booking => booking.BookingId.ToString(),
+                execute: () => api.OwnerCancelAsync(id, actorId, request.Reason, ct),
+                captureBeforeState: async () => (await api.GetRentalDetailsAsync(id, ct)).Value,
+                captureAfterState: booking => new
+                {
+                    booking.Status,
+                    booking.PenaltyAmount,
+                    booking.RefundAmount,
+                    booking.CancellationReason
+                },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithValidation<CancelBookingRequest>()
         .WithName("OwnerCancelBooking")
         .RequireAuthorization("OwnerOnly")

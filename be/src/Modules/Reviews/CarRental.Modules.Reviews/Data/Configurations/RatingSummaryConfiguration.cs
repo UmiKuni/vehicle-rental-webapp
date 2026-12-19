@@ -23,6 +23,11 @@ public sealed class RatingSummaryConfiguration : IEntityTypeConfiguration<Rating
             .IsRequired()
             .HasColumnName("total_reviews");
 
+        builder.Property(s => s.RatingSum)
+            .IsRequired()
+            .HasDefaultValue(0)
+            .HasColumnName("rating_sum");
+
         builder.Property(s => s.Version)
             .IsRowVersion()
             .HasColumnName("xmin");

@@ -37,7 +37,8 @@ public sealed record CurrentUserDto(
     bool IsDriverLicenseVerified = false,
     bool IsVerified = false,
     bool EmailVerified = false,
-    bool HasPassword = true);
+    bool HasPassword = true,
+    string Status = "Active");
 
 /// <summary>Profile fields to update for a user.</summary>
 public sealed record UpdateProfileDto(

@@ -15,6 +15,7 @@ using CarRental.Modules.Fleet.Endpoints;
 using CarRental.Modules.Handover;
 using CarRental.Modules.Handover.Endpoints;
 using CarRental.Modules.Notifications;
+using CarRental.Modules.Notifications.Endpoints;
 using CarRental.Modules.Notifications.Hubs;
 using CarRental.Modules.Payments;
 using CarRental.Modules.Payments.Endpoints;
@@ -31,7 +32,9 @@ using CarRental.Modules.Support.Endpoints;
 using CarRental.Modules.Users;
 using CarRental.Modules.Users.Endpoints;
 using Scalar.AspNetCore;
+using System.Net;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -88,7 +91,33 @@ builder.Services.AddCarRentalOpenApi();
 // Liveness endpoint for Azure Container Apps probes (GET /health).
 builder.Services.AddHealthChecks();
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+
+    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+    foreach (var proxy in knownProxies)
+    {
+        if (IPAddress.TryParse(proxy, out var ip))
+        {
+            options.KnownProxies.Add(ip);
+        }
+    }
+
+    var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+    foreach (var network in knownNetworks)
+    {
+        if (Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(network, out var parsedNetwork))
+        {
+            options.KnownNetworks.Add(parsedNetwork);
+        }
+    }
+});
+
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 if (app.Environment.IsDevelopment() && allowedOrigins.Length == 0)
@@ -149,6 +178,7 @@ app.MapReviewsEndpoints();
 app.MapSupportEndpoints();
 app.MapReportingEndpoints();
 app.MapAuditEndpoints();
+app.MapNotificationsEndpoints();
 app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();

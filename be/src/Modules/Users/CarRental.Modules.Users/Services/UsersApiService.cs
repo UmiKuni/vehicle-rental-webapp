@@ -1,5 +1,6 @@
 using CarRental.Modules.Users.Errors;
 using CarRental.BuildingBlocks.Auth;
+using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.BuildingBlocks.Redis;
 using CarRental.BuildingBlocks.Storage;
@@ -93,7 +94,8 @@ public class UsersApiService : IUsersApi
             user.IsDriverLicenseVerified,
             user.IsVerified,
             user.EmailVerified,
-            user.HasPassword));
+            user.HasPassword,
+            user.Status.ToString()));
     }
 
     public async Task<Result<UserProfileDto>> GetProfileAsync(Guid userId, CancellationToken ct = default)
@@ -129,17 +131,18 @@ public class UsersApiService : IUsersApi
         if (contactValidation.IsFailure)
             return Result.Failure<AuthResultDto>(contactValidation.Error);
 
-        if (string.IsNullOrWhiteSpace(dto.Password))
-            return Result.Failure<AuthResultDto>(UsersErrors.InvalidPassword);
+        var passwordValidation = User.ValidatePasswordStrength(dto.Password);
+        if (passwordValidation.IsFailure)
+            return Result.Failure<AuthResultDto>(passwordValidation.Error);
 
         var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
-        var normalizedPhone = dto.Phone.Trim();
+        var normalizedPhone = PhoneNumber.Create(dto.Phone).Value.E164;
         var exists = await _dbContext.Users.AnyAsync(u => u.Email == normalizedEmail || u.Phone == normalizedPhone, ct);
         if (exists)
             return Result.Failure<AuthResultDto>(UsersErrors.Duplicate);
 
         var passwordHash = _passwordHasher.HashPassword(new object(), dto.Password);
-        var createResult = User.Register(dto.Email, dto.Phone, passwordHash);
+        var createResult = User.Register(normalizedEmail, normalizedPhone, passwordHash);
         if (createResult.IsFailure)
             return Result.Failure<AuthResultDto>(createResult.Error);
 
@@ -155,7 +158,15 @@ public class UsersApiService : IUsersApi
 
         var (rawToken, tokenEntity) = CreateActionTokenEntity(user.Id, UserActionTokenType.EmailVerification, EmailVerificationTtl);
         await _dbContext.UserActionTokens.AddAsync(tokenEntity, ct);
-        await _dbContext.SaveChangesAsync(ct);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            return Result.Failure<AuthResultDto>(UsersErrors.Duplicate);
+        }
 
         if (_eventOutbox is not null)
         {
@@ -181,7 +192,13 @@ public class UsersApiService : IUsersApi
 
         var identifier = dto.Identifier.Trim();
         var normalizedEmail = identifier.ToLowerInvariant();
-        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail || u.Phone == identifier, ct);
+        var normalizedPhone = PhoneNumber.Create(identifier) is { IsSuccess: true } phoneRes
+            ? phoneRes.Value.E164
+            : identifier;
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(
+            u => u.Email == normalizedEmail || u.Phone == normalizedPhone || u.Phone == identifier,
+            ct);
         if (user is null)
             return Result.Failure<AuthResultDto>(UsersErrors.InvalidCredentials);
         var authenticationResult = user.EnsureCanAuthenticate();
@@ -202,12 +219,31 @@ public class UsersApiService : IUsersApi
         if (string.IsNullOrWhiteSpace(refreshToken))
             return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenRequired);
 
+        var now = _clock.GetUtcNow();
         var hash = _tokenService.HashRefreshToken(refreshToken);
         var existing = await _dbContext.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
-        if (existing is null || !existing.IsActiveAt(_clock.GetUtcNow()))
+        if (existing is null)
             return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenExpired);
 
-        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(existing.UserId), ct);
+        if (existing.RevokedAt is not null)
+        {
+            var activeTokens = await _dbContext.RefreshTokens
+                .Where(t => t.UserId == existing.UserId && t.RevokedAt == null && t.ExpiresAt > now)
+                .ToListAsync(ct);
+            foreach (var token in activeTokens)
+            {
+                token.Revoke(null, now);
+            }
+            if (activeTokens.Count > 0)
+                await _dbContext.SaveChangesAsync(ct);
+
+            return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenExpired);
+        }
+
+        if (!existing.IsActiveAt(now))
+            return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenExpired);
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == existing.UserId, ct);
         if (user is null)
             return Result.Failure<AuthResultDto>(UsersErrors.RefreshTokenInvalid);
         if (user.EnsureCanAuthenticate().IsFailure)
@@ -217,9 +253,17 @@ public class UsersApiService : IUsersApi
     }
 
     public Task<Result> LogoutAsync(string refreshToken, CancellationToken ct = default)
-        => LogoutAsync(refreshToken, null, null, ct);
+        => LogoutAsync(Guid.Empty, refreshToken, null, null, ct);
+
+    public Task<Result> LogoutAsync(
+        string refreshToken,
+        string? accessTokenJti,
+        DateTimeOffset? accessTokenExpiresAt,
+        CancellationToken ct = default)
+        => LogoutAsync(Guid.Empty, refreshToken, accessTokenJti, accessTokenExpiresAt, ct);
 
     public async Task<Result> LogoutAsync(
+        Guid actorId,
         string refreshToken,
         string? accessTokenJti,
         DateTimeOffset? accessTokenExpiresAt,
@@ -231,12 +275,18 @@ public class UsersApiService : IUsersApi
         {
             var hash = _tokenService.HashRefreshToken(refreshToken);
             var existing = await _dbContext.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
-            if (existing is not null && existing.IsActiveAt(now))
+            if (existing is not null)
             {
-                var revokeResult = existing.Revoke(null, now);
-                if (revokeResult.IsFailure)
-                    return revokeResult;
-                await _dbContext.SaveChangesAsync(ct);
+                if (actorId != Guid.Empty && existing.UserId.Value != actorId)
+                    return Result.Failure(UsersErrors.Forbidden);
+
+                if (existing.IsActiveAt(now))
+                {
+                    var revokeResult = existing.Revoke(null, now);
+                    if (revokeResult.IsFailure)
+                        return revokeResult;
+                    await _dbContext.SaveChangesAsync(ct);
+                }
             }
         }
 
@@ -263,7 +313,7 @@ public class UsersApiService : IUsersApi
         var refresh = _tokenService.CreateRefreshToken();
         var refreshEntity = new RefreshToken(
             Guid.CreateVersion7(),
-            user.Id.Value,
+            user.Id,
             refresh.Hash,
             refresh.ExpiresAt,
             deviceInfo,
@@ -312,12 +362,21 @@ public class UsersApiService : IUsersApi
         if (result.IsFailure)
             return result;
 
+        var now = _clock.GetUtcNow();
+        var activeRefreshTokens = await _dbContext.RefreshTokens
+            .Where(t => t.UserId == userIdValue && t.RevokedAt == null && t.ExpiresAt > now)
+            .ToListAsync(ct);
+        foreach (var rt in activeRefreshTokens)
+        {
+            rt.Revoke(null, now);
+        }
+
         await _dbContext.SaveChangesAsync(ct);
 
         if (_tokenRevocationStore is not null)
         {
             var cutoffTtl = TimeSpan.FromMinutes(_jwtOptions.AccessTokenMinutes) + TimeSpan.FromMinutes(1);
-            await _tokenRevocationStore.SetTokensValidAfterAsync(userId, _clock.GetUtcNow(), cutoffTtl, ct);
+            await _tokenRevocationStore.SetTokensValidAfterAsync(userId, now, cutoffTtl, ct);
         }
 
         if (_cacheService is not null)
@@ -356,37 +415,50 @@ public class UsersApiService : IUsersApi
         var normalizedPage = page < 1 ? 1 : page;
         var normalizedPageSize = pageSize <= 0 ? 10 : Math.Min(pageSize, 100);
 
-        var dbUsers = await _dbContext.Users.AsNoTracking().ToListAsync(ct);
-        IEnumerable<AdminUserDto> source = dbUsers.Select(MapToAdminUserDto);
+        var query = _dbContext.Users.AsNoTracking();
+        var isNpgsql = _dbContext.Database.IsNpgsql();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            source = source.Where(u =>
-                u.Email.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                u.FullName.Contains(term, StringComparison.OrdinalIgnoreCase));
+            query = isNpgsql
+                ? query.Where(u =>
+                    EF.Functions.ILike(u.Email, $"%{term}%") ||
+                    (u.Phone != null && EF.Functions.ILike(u.Phone, $"%{term}%")) ||
+                    (u.CustomerProfile != null && EF.Functions.ILike(u.CustomerProfile.FullName, $"%{term}%")))
+                : query.Where(u =>
+                    u.Email.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (u.Phone != null && u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (u.CustomerProfile != null && u.CustomerProfile.FullName.Contains(term, StringComparison.OrdinalIgnoreCase)));
         }
 
-        if (!string.IsNullOrWhiteSpace(role))
+        if (!string.IsNullOrWhiteSpace(role) && Enum.TryParse<UserRole>(role.Trim(), ignoreCase: true, out var parsedRole))
         {
-            var roleFilter = role.Trim();
-            source = source.Where(u => string.Equals(u.Role, roleFilter, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(u => u.Role == parsedRole);
         }
-
-        if (!string.IsNullOrWhiteSpace(status))
+        else if (!string.IsNullOrWhiteSpace(role))
         {
-            var statusFilter = status.Trim();
-            source = source.Where(u => string.Equals(u.Status, statusFilter, StringComparison.OrdinalIgnoreCase));
+            return Result.Success(new PagedResult<AdminUserDto>([], 0, normalizedPage, normalizedPageSize));
         }
 
-        var filtered = source.OrderBy(u => u.Email, StringComparer.OrdinalIgnoreCase).ToList();
-        var items = filtered
+        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<UserStatus>(status.Trim(), ignoreCase: true, out var parsedStatus))
+        {
+            query = query.Where(u => u.Status == parsedStatus);
+        }
+        else if (!string.IsNullOrWhiteSpace(status))
+        {
+            return Result.Success(new PagedResult<AdminUserDto>([], 0, normalizedPage, normalizedPageSize));
+        }
+
+        var ordered = query.OrderBy(u => u.Email);
+        var totalCount = await ordered.CountAsync(ct);
+        var pagedUsers = await ordered
             .Skip((normalizedPage - 1) * normalizedPageSize)
             .Take(normalizedPageSize)
-            .ToList();
+            .ToListAsync(ct);
 
-        return Result.Success(new PagedResult<AdminUserDto>(items, filtered.Count, normalizedPage, normalizedPageSize));
+        var items = pagedUsers.Select(MapToAdminUserDto).ToList();
+        return Result.Success(new PagedResult<AdminUserDto>(items, totalCount, normalizedPage, normalizedPageSize));
     }
 
     public async Task<Result<UserVerificationStatusDto>> GetVerificationStatusAsync(Guid userId, CancellationToken ct = default)
@@ -410,7 +482,12 @@ public class UsersApiService : IUsersApi
         if (documentNumberResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(documentNumberResult.Error);
 
-        var documentResult = user.SubmitIdentityDocument(DocumentType.CCCD, dto?.StorageKey);
+        if (!IsValidUserStorageKey(userId, dto?.StorageKey))
+            return Result.Failure<UserVerificationStatusDto>(UsersErrors.InvalidDocument);
+
+        var previousStorageKey = user.FindMatchingDocument(DocumentType.CCCD)?.StorageKey;
+
+        var documentResult = user.SubmitIdentityDocument(DocumentType.CCCD, dto?.StorageKey, documentNumber: dto?.DocumentNumber);
         if (documentResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(documentResult.Error);
 
@@ -422,6 +499,13 @@ public class UsersApiService : IUsersApi
 
         if (_cacheService is not null)
             await _cacheService.RemoveAsync(UserAuthCacheKeys.AuthSnapshot(userId), ct);
+
+        if (!string.IsNullOrWhiteSpace(dto?.StorageKey)
+            && !string.IsNullOrWhiteSpace(previousStorageKey)
+            && !string.Equals(previousStorageKey, dto.StorageKey.Trim(), StringComparison.Ordinal))
+        {
+            _ = await _imageStorage.DeleteAsync(previousStorageKey, StorageVisibility.Private, CancellationToken.None);
+        }
 
         return Result.Success(MapToVerificationStatusDto(user));
     }
@@ -440,7 +524,12 @@ public class UsersApiService : IUsersApi
         if (licenseNumberResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(licenseNumberResult.Error);
 
-        var documentResult = user.SubmitIdentityDocument(DocumentType.GPLX, dto?.StorageKey, dto?.LicenseClass);
+        if (!IsValidUserStorageKey(userId, dto?.StorageKey))
+            return Result.Failure<UserVerificationStatusDto>(UsersErrors.InvalidDocument);
+
+        var previousStorageKey = user.FindMatchingDocument(DocumentType.GPLX, dto?.LicenseClass)?.StorageKey;
+
+        var documentResult = user.SubmitIdentityDocument(DocumentType.GPLX, dto?.StorageKey, dto?.LicenseClass, dto?.LicenseNumber);
         if (documentResult.IsFailure)
             return Result.Failure<UserVerificationStatusDto>(documentResult.Error);
 
@@ -449,7 +538,28 @@ public class UsersApiService : IUsersApi
         if (_cacheService is not null)
             await _cacheService.RemoveAsync(UserAuthCacheKeys.AuthSnapshot(userId), ct);
 
+        if (!string.IsNullOrWhiteSpace(dto?.StorageKey)
+            && !string.IsNullOrWhiteSpace(previousStorageKey)
+            && !string.Equals(previousStorageKey, dto.StorageKey.Trim(), StringComparison.Ordinal))
+        {
+            _ = await _imageStorage.DeleteAsync(previousStorageKey, StorageVisibility.Private, CancellationToken.None);
+        }
+
         return Result.Success(MapToVerificationStatusDto(user));
+    }
+
+    private static bool IsValidUserStorageKey(Guid userId, string? storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+            return true;
+
+        var trimmed = storageKey.Trim();
+        if (trimmed.Contains("..", StringComparison.Ordinal) || trimmed.Contains('\\', StringComparison.Ordinal))
+            return false;
+
+        var expectedPrefix = $"identity/{userId:N}/";
+        return trimmed.StartsWith(expectedPrefix, StringComparison.Ordinal)
+            && trimmed.Length > expectedPrefix.Length;
     }
 
     public async Task<Result<UserVerificationStatusDto>> ReviewIdentityDocumentAsync(
@@ -476,34 +586,67 @@ public class UsersApiService : IUsersApi
         return Result.Success(MapToVerificationStatusDto(user));
     }
 
-    public async Task<Result<IReadOnlyList<PendingVerificationDto>>> GetPendingVerificationsAsync(CancellationToken ct = default)
+    public async Task<Result<PagedResult<PendingVerificationDto>>> GetPendingVerificationsAsync(
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
-        var dbUsers = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.IdentityDocuments.Any(d => d.VerificationStatus == DocumentVerificationStatus.Pending))
-            .ToListAsync(ct);
-
-        var list = new List<PendingVerificationDto>();
-        foreach (var user in dbUsers)
+        if (page < 1 || pageSize is < 1 or > 100)
         {
-            foreach (var doc in user.IdentityDocuments.Where(d => d.VerificationStatus == DocumentVerificationStatus.Pending))
-            {
-                var urlResult = _imageStorage.GetUrl(doc.StorageKey, StorageVisibility.Private, TimeSpan.FromMinutes(15));
-                list.Add(new PendingVerificationDto(
-                    user.Id.Value,
-                    user.Email,
-                    user.Phone ?? string.Empty,
-                    user.CustomerProfile?.FullName ?? string.Empty,
-                    doc.Id,
-                    doc.Type,
-                    doc.StorageKey,
-                    doc.VerificationStatus,
-                    urlResult.IsSuccess ? urlResult.Value : null,
-                    doc.LicenseClass));
-            }
+            return Result.Failure<PagedResult<PendingVerificationDto>>(
+                Error.Validation("users.invalid_paging", "Page must be >= 1 and pageSize must be between 1 and 100."));
         }
 
-        return Result.Success<IReadOnlyList<PendingVerificationDto>>(list);
+        var query = _dbContext.Users
+            .AsNoTracking()
+            .IgnoreAutoIncludes()
+            .SelectMany(
+                user => user.IdentityDocuments.Where(document =>
+                    document.VerificationStatus == DocumentVerificationStatus.Pending),
+                (user, document) => new
+                {
+                    UserId = user.Id.Value,
+                    user.Email,
+                    user.Phone,
+                    FullName = user.CustomerProfile == null ? string.Empty : user.CustomerProfile.FullName,
+                    DocumentId = document.Id,
+                    document.Type,
+                    document.StorageKey,
+                    document.VerificationStatus,
+                    document.LicenseClass,
+                    document.DocumentNumber
+                });
+
+        var totalCount = await query.CountAsync(ct);
+        var pendingDocuments = await query
+            .OrderBy(item => item.Email)
+            .ThenBy(item => item.DocumentId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(item => new PendingVerificationDto(
+                item.UserId,
+                item.Email,
+                item.Phone ?? string.Empty,
+                item.FullName,
+                item.DocumentId,
+                item.Type,
+                item.StorageKey,
+                item.VerificationStatus,
+                null,
+                item.LicenseClass,
+                item.DocumentNumber))
+            .ToListAsync(ct);
+
+        var items = pendingDocuments.Select(document =>
+        {
+            var urlResult = _imageStorage.GetUrl(
+                document.StorageKey,
+                StorageVisibility.Private,
+                TimeSpan.FromMinutes(15));
+            return document with { AccessUrl = urlResult.IsSuccess ? urlResult.Value : null };
+        }).ToList();
+
+        return Result.Success(new PagedResult<PendingVerificationDto>(items, totalCount, page, pageSize));
     }
 
     public Task<Result<UserVerificationStatusDto>> UploadIdentityDocumentAsync(
@@ -580,7 +723,8 @@ public class UsersApiService : IUsersApi
             doc.VerificationStatus,
             doc.RejectReason,
             urlResult.IsSuccess ? urlResult.Value : null,
-            doc.LicenseClass);
+            doc.LicenseClass,
+            doc.DocumentNumber);
     }
 
     private UserVerificationStatusDto MapToVerificationStatusDto(User user) =>
@@ -707,8 +851,9 @@ public class UsersApiService : IUsersApi
     {
         if (string.IsNullOrWhiteSpace(dto.Token))
             return Result.Failure(UsersErrors.ActionTokenRequired);
-        if (string.IsNullOrWhiteSpace(dto.NewPassword))
-            return Result.Failure(UsersErrors.InvalidPassword);
+        var passwordValidation = User.ValidatePasswordStrength(dto.NewPassword);
+        if (passwordValidation.IsFailure)
+            return passwordValidation;
 
         var now = _clock.GetUtcNow();
         var hash = _tokenService.HashActionToken(dto.Token.Trim());
@@ -730,7 +875,7 @@ public class UsersApiService : IUsersApi
         tokenEntity.MarkUsed(now);
 
         var activeRefreshTokens = await _dbContext.RefreshTokens
-            .Where(t => t.UserId == user.Id.Value && t.RevokedAt == null && t.ExpiresAt > now)
+            .Where(t => t.UserId == user.Id && t.RevokedAt == null && t.ExpiresAt > now)
             .ToListAsync(ct);
         foreach (var rt in activeRefreshTokens)
         {
@@ -788,12 +933,17 @@ public class UsersApiService : IUsersApi
                 if (!identity.EmailVerified)
                     return Result.Failure<AuthResultDto>(UsersErrors.OAuthEmailNotVerified);
 
+                if (!user.EmailVerified)
+                    return Result.Failure<AuthResultDto>(UsersErrors.OAuthAccountLinkConflict);
+
                 var linkResult = user.LinkExternalLogin(identity.Provider, identity.ProviderUserId, identity.Email, now);
                 if (linkResult.IsFailure)
                     return Result.Failure<AuthResultDto>(linkResult.Error);
 
                 await _dbContext.ExternalLogins.AddAsync(linkResult.Value, ct);
-                user.MarkEmailVerified(now);
+                var verifyResult = user.MarkEmailVerified(now);
+                if (verifyResult.IsFailure)
+                    return Result.Failure<AuthResultDto>(verifyResult.Error);
             }
             else
             {
@@ -829,9 +979,16 @@ public class UsersApiService : IUsersApi
             return Result.Failure(validationResult.Error);
 
         var identity = validationResult.Value;
+        if (!identity.EmailVerified)
+            return Result.Failure(UsersErrors.OAuthEmailNotVerified);
+
         var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(userId), ct);
         if (user is null)
             return Result.Failure(UsersErrors.NotFound);
+
+        var authenticationResult = user.EnsureCanAuthenticate();
+        if (authenticationResult.IsFailure)
+            return authenticationResult;
 
         var ownerExists = await _dbContext.ExternalLogins
             .AnyAsync(el => el.Provider == identity.Provider && el.ProviderUserId == identity.ProviderUserId, ct);

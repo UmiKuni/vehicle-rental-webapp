@@ -26,13 +26,6 @@ public sealed class TicketResolvedConsumer(
                       $"Deposit returned to customer: {@event.DepositToCustomerPercent}%.";
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            content,
-            $"ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             content,
             $"inapp:ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
@@ -40,16 +33,23 @@ public sealed class TicketResolvedConsumer(
             cancellationToken);
         await notifications.CreateAndDeliverAsync(
             booking.Value.OwnerId,
-            NotificationType.Email,
-            content,
-            $"ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.OwnerId,
             NotificationType.InApp,
             content,
             $"inapp:ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            content,
+            $"ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.OwnerId,
+            NotificationType.Email,
+            content,
+            $"ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
             @event.OccurredAt,
             cancellationToken);
     }

@@ -24,13 +24,6 @@ public sealed class PaymentSucceededConsumer(
 
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            $"Payment succeeded for booking {@event.BookingId}: {@event.Amount}.",
-            $"payment-succeeded:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             $"Payment succeeded for booking {@event.BookingId}: {@event.Amount}.",
             $"inapp:payment-succeeded:{@event.EventId}:{booking.Value.CustomerId}",
@@ -41,6 +34,13 @@ public sealed class PaymentSucceededConsumer(
             NotificationType.InApp,
             $"Payment secured for booking {@event.BookingId}.",
             $"inapp:payment-succeeded:{@event.EventId}:{booking.Value.OwnerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            $"Payment succeeded for booking {@event.BookingId}: {@event.Amount}.",
+            $"payment-succeeded:{@event.EventId}:{booking.Value.CustomerId}",
             @event.OccurredAt,
             cancellationToken);
     }

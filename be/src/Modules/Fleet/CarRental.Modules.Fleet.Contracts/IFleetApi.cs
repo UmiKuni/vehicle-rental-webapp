@@ -9,9 +9,11 @@ public interface IFleetApi
     Task<Result<VehicleSummaryDto>> GetVehicleSummaryAsync(Guid vehicleId, CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(VehicleType? vehicleType, CancellationToken ct = default);
+    Task<Result<PagedResult<VehicleSummaryDto>>> GetPendingVehiclesAsync(int page = 1, int pageSize = 20, CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetOwnerVehiclesAsync(Guid ownerId, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> CreateVehicleAsync(CreateVehicleDto dto, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> UpdateVehicleAsync(Guid vehicleId, Guid ownerId, UpdateVehicleDto dto, CancellationToken ct = default);
+    Task<Result> DeleteDraftVehicleAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default);
     Task<Result> SubmitForApprovalAsync(Guid vehicleId, Guid ownerId, CancellationToken ct = default);
     Task<Result> ApproveAsync(Guid vehicleId, Guid adminId, CancellationToken ct = default);
     Task<Result> RejectAsync(Guid vehicleId, Guid adminId, RejectVehicleDto dto, CancellationToken ct = default);

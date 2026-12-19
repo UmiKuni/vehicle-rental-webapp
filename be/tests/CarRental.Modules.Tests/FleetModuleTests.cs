@@ -170,7 +170,7 @@ public class FleetModuleTests
     }
 
     [Fact]
-    public void RemoveImage_SubmittedVehicle_ShouldKeepAtLeastThreePhotos()
+    public void RemoveImage_PendingApprovalVehicle_ShouldNotBeEditable()
     {
         var vehicle = CreateTestVehicle();
         vehicle.AddImage("vehicles/img1.jpg");
@@ -181,7 +181,7 @@ public class FleetModuleTests
         var result = vehicle.RemoveImage(vehicle.Images.First().Id);
 
         result.IsSuccess.Should().BeFalse();
-        result.Error.Code.Should().Be("fleet.insufficient_images");
+        result.Error.Code.Should().Be("fleet.cannot_edit");
         vehicle.Images.Should().HaveCount(3);
     }
 

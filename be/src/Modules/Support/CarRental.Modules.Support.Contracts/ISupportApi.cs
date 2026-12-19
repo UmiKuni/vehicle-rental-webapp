@@ -1,10 +1,18 @@
 using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Support.Contracts.Dtos;
+using CarRental.Modules.Support.Contracts.Enums;
 
 namespace CarRental.Modules.Support.Contracts;
 
 public interface ISupportApi
 {
+    Task<Result<SupportEvidenceUploadDto>> UploadEvidenceAsync(
+        Guid userId,
+        Stream content,
+        string fileName,
+        string contentType,
+        CancellationToken ct = default);
+
     Task<Result<SupportTicketDto>> OpenAsync(
         Guid reporterId,
         OpenSupportTicketDto request,
@@ -12,6 +20,12 @@ public interface ISupportApi
 
     Task<Result<PagedResult<SupportTicketDto>>> GetMyTicketsAsync(
         Guid userId,
+        int page = 1,
+        int pageSize = 10,
+        CancellationToken ct = default);
+
+    Task<Result<PagedResult<SupportTicketDto>>> GetAdminTicketsAsync(
+        TicketStatus? status = null,
         int page = 1,
         int pageSize = 10,
         CancellationToken ct = default);

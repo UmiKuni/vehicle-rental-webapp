@@ -12,6 +12,7 @@ public class ExternalLoginConfiguration : IEntityTypeConfiguration<ExternalLogin
 
         builder.HasKey(el => el.Id);
         builder.Property(el => el.Id)
+            .ValueGeneratedNever()
             .HasColumnName("id");
 
         builder.Property(el => el.UserId)

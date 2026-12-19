@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Mail;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -7,7 +8,8 @@ namespace CarRental.Modules.Notifications.Services;
 
 internal sealed class SmtpTransactionalEmailSender(
     IOptions<NotificationDeliveryOptions> options,
-    ILogger<SmtpTransactionalEmailSender> logger) : ITransactionalEmailSender
+    ILogger<SmtpTransactionalEmailSender> logger,
+    IHostEnvironment environment) : ITransactionalEmailSender
 {
     private readonly SmtpDeliveryOptions _options = options.Value.Smtp;
 
@@ -20,6 +22,8 @@ internal sealed class SmtpTransactionalEmailSender(
                 "SMTP is not configured; skipping transactional email '{Subject}' to {Email}.",
                 subject,
                 toEmail);
+            if (!environment.IsDevelopment())
+                throw new NotificationDeliveryException("SMTP transactional email delivery is not configured.");
             return;
         }
 

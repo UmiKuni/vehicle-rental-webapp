@@ -24,16 +24,16 @@ public sealed class BookingRejectedConsumer(
 
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            $"Your booking was rejected: {@event.Reason}",
-            $"booking-rejected:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             $"Your booking was rejected: {@event.Reason}",
             $"inapp:booking-rejected:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            $"Your booking was rejected: {@event.Reason}",
+            $"booking-rejected:{@event.EventId}:{booking.Value.CustomerId}",
             @event.OccurredAt,
             cancellationToken);
     }

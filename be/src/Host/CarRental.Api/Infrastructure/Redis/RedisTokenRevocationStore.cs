@@ -71,8 +71,8 @@ internal sealed class RedisTokenRevocationStore : ITokenRevocationStore
 
         try
         {
-            var epochSeconds = validAfter.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-            await _database.StringSetAsync(BuildValidAfterKey(userId), epochSeconds, ttl).WaitAsync(ct);
+            var epochMs = validAfter.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+            await _database.StringSetAsync(BuildValidAfterKey(userId), epochMs, ttl).WaitAsync(ct);
         }
         catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
         {
@@ -87,10 +87,10 @@ internal sealed class RedisTokenRevocationStore : ITokenRevocationStore
         try
         {
             var value = await _database.StringGetAsync(BuildValidAfterKey(userId)).WaitAsync(ct);
-            if (!value.HasValue || !long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var epochSeconds))
+            if (!value.HasValue || !long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var epochMs))
                 return null;
 
-            return DateTimeOffset.FromUnixTimeSeconds(epochSeconds);
+            return DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
         }
         catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
         {
