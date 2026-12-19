@@ -1,4 +1,4 @@
-using CarRental.Modules.Availability.Data;
+using CarRental.Modules.Availability.Contracts;
 using CarRental.Modules.Availability.Data.Repositories;
 using CarRental.Modules.Bookings.Contracts.Events;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,68 +14,62 @@ public sealed class AvailabilityEventHandlers
         Handle(
             message,
             services.GetRequiredService<IVehicleCalendarRepository>(),
-            services.GetRequiredService<AvailabilityDbContext>(),
-            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IAvailabilityApi>(),
             ct);
 
     public Task Handle(BookingRejected message, IServiceProvider services, CancellationToken ct = default) =>
         Handle(
             message,
             services.GetRequiredService<IVehicleCalendarRepository>(),
-            services.GetRequiredService<AvailabilityDbContext>(),
-            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IAvailabilityApi>(),
             ct);
 
     public Task Handle(BookingExpired message, IServiceProvider services, CancellationToken ct = default) =>
         Handle(
             message,
             services.GetRequiredService<IVehicleCalendarRepository>(),
-            services.GetRequiredService<AvailabilityDbContext>(),
-            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<IAvailabilityApi>(),
             ct);
 
     internal Task Handle(
         BookingCancelled message,
         IVehicleCalendarRepository repository,
-        AvailabilityDbContext dbContext,
-        TimeProvider clock,
+        IAvailabilityApi availabilityApi,
         CancellationToken ct) =>
-        ReleaseAsync(message.BookingId, repository, dbContext, clock, ct);
+        ReleaseAsync(message.BookingId, repository, availabilityApi, ct);
 
     internal Task Handle(
         BookingRejected message,
         IVehicleCalendarRepository repository,
-        AvailabilityDbContext dbContext,
-        TimeProvider clock,
+        IAvailabilityApi availabilityApi,
         CancellationToken ct) =>
-        ReleaseAsync(message.BookingId, repository, dbContext, clock, ct);
+        ReleaseAsync(message.BookingId, repository, availabilityApi, ct);
 
     internal Task Handle(
         BookingExpired message,
         IVehicleCalendarRepository repository,
-        AvailabilityDbContext dbContext,
-        TimeProvider clock,
+        IAvailabilityApi availabilityApi,
         CancellationToken ct) =>
-        ReleaseAsync(message.BookingId, repository, dbContext, clock, ct);
+        ReleaseAsync(message.BookingId, repository, availabilityApi, ct);
 
     private static async Task ReleaseAsync(
         Guid bookingId,
         IVehicleCalendarRepository repository,
-        AvailabilityDbContext dbContext,
-        TimeProvider clock,
+        IAvailabilityApi availabilityApi,
         CancellationToken ct)
     {
         if (bookingId == Guid.Empty)
             return;
 
-        var calendar = await repository.GetByBookingIdAsync(bookingId, ct);
-        if (calendar is null)
+        var vehicleId = await repository.GetVehicleIdByBookingIdAsync(bookingId, ct);
+        if (!vehicleId.HasValue)
             return;
 
-        var result = calendar.Release(bookingId, clock.GetUtcNow());
-        if (result.IsSuccess)
+        var result = await availabilityApi.ReleaseHoldAsync(vehicleId.Value, bookingId, ct);
+        if (result.IsFailure)
         {
-            await dbContext.SaveChangesAsync(ct);
+            throw new InvalidOperationException(
+                $"Failed to release availability hold for Booking {bookingId} on Vehicle {vehicleId.Value}: {result.Error.Code} - {result.Error.Message}");
         }
     }
 }

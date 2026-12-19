@@ -46,6 +46,14 @@ public interface IAvailabilityApi
         DateTimeOffset? to = null,
         CancellationToken ct = default);
 
+    Task<Result<IReadOnlyList<CalendarEntryDto>>> GetCalendarAsync(
+        Guid vehicleId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        Guid? callerId,
+        bool isAdmin = false,
+        CancellationToken ct = default);
+
     Task<Result<CalendarEntryDto>> BlockAsync(
         Guid vehicleId,
         Guid ownerId,

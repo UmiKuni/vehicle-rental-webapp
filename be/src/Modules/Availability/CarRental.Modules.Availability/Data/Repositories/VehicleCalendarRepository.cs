@@ -29,6 +29,13 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
             .Include(c => c.Entries)
             .FirstOrDefaultAsync(c => c.Entries.Any(e => e.BookingId == bookingId), ct);
 
+    public async Task<Guid?> GetVehicleIdByBookingIdAsync(Guid bookingId, CancellationToken ct = default) =>
+        await _dbContext.CalendarEntries
+            .AsNoTracking()
+            .Where(e => e.BookingId == bookingId)
+            .Select(e => (Guid?)e.VehicleId)
+            .FirstOrDefaultAsync(ct);
+
     public Task<bool> HasActiveOverlapAsync(
         Guid vehicleId,
         DateTimeRange range,

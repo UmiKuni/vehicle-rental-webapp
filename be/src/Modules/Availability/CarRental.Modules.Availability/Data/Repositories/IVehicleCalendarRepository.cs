@@ -11,6 +11,8 @@ internal interface IVehicleCalendarRepository
 
     Task<VehicleCalendar?> GetByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
 
+    Task<Guid?> GetVehicleIdByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
+
     Task<bool> HasActiveOverlapAsync(
         Guid vehicleId,
         DateTimeRange range,

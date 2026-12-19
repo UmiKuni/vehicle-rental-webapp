@@ -21,6 +21,8 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
 {
     private static readonly TimeSpan VehicleLockTtl = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan VehicleLockWait = TimeSpan.FromSeconds(3);
+    private const int DefaultCalendarWindowDays = 90;
+    private const int MaxCalendarWindowDays = 180;
     private const int MaxConcurrencyRetries = 2;
 
     private readonly AvailabilityDbContext _dbContext;
@@ -83,22 +85,45 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             busyPeriods);
     }
 
-    public async Task<Result<IReadOnlyList<CalendarEntryDto>>> GetCalendarAsync(
+    public Task<Result<IReadOnlyList<CalendarEntryDto>>> GetCalendarAsync(
         Guid vehicleId,
         DateTimeOffset? from = null,
         DateTimeOffset? to = null,
+        CancellationToken ct = default) =>
+        GetCalendarAsync(vehicleId, from, to, callerId: null, isAdmin: false, ct);
+
+    public async Task<Result<IReadOnlyList<CalendarEntryDto>>> GetCalendarAsync(
+        Guid vehicleId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        Guid? callerId,
+        bool isAdmin = false,
         CancellationToken ct = default)
     {
         var vehicleValidation = VehicleCalendar.ValidateVehicleId(vehicleId);
         if (vehicleValidation.IsFailure)
             return vehicleValidation.Error;
 
-        if (from.HasValue && to.HasValue && to.Value <= from.Value)
+        var now = _clock.GetUtcNow();
+        var effectiveFrom = from ?? (to.HasValue ? to.Value.AddDays(-DefaultCalendarWindowDays) : now);
+        var effectiveTo = to ?? effectiveFrom.AddDays(DefaultCalendarWindowDays);
+
+        if (effectiveTo <= effectiveFrom)
             return AvailabilityErrors.InvalidRange;
 
-        var entries = await _repository.GetActiveEntriesAsync(vehicleId, from, to, _clock.GetUtcNow(), ct);
+        if ((effectiveTo - effectiveFrom) > TimeSpan.FromDays(MaxCalendarWindowDays))
+            return AvailabilityErrors.RangeTooLarge;
+
+        var includePrivateDetails = isAdmin;
+        if (!includePrivateDetails && callerId.HasValue && callerId.Value != Guid.Empty)
+        {
+            var vehicleResult = await _fleetApi.GetVehicleSummaryAsync(vehicleId, ct);
+            includePrivateDetails = vehicleResult.IsSuccess && vehicleResult.Value.OwnerId == callerId.Value;
+        }
+
+        var entries = await _repository.GetActiveEntriesAsync(vehicleId, effectiveFrom, effectiveTo, now, ct);
         return Result.Success<IReadOnlyList<CalendarEntryDto>>(
-            entries.Select(e => ToEntryDto(e)).ToList());
+            entries.Select(e => ToEntryDto(e, includePrivateDetails)).ToList());
     }
 
     public async Task<Result> PlaceHoldAsync(
@@ -581,16 +606,16 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return Result.Success();
     }
 
-    private static CalendarEntryDto ToEntryDto(CalendarEntry entry) =>
+    private static CalendarEntryDto ToEntryDto(CalendarEntry entry, bool includePrivateDetails = true) =>
         new(
             entry.Id,
             entry.VehicleId,
             entry.Type.ToString(),
             entry.TimeRange.Start,
             entry.TimeRange.End,
-            entry.ExpiresAt,
-            entry.BookingId,
-            entry.Reason);
+            includePrivateDetails ? entry.ExpiresAt : null,
+            includePrivateDetails ? entry.BookingId : null,
+            includePrivateDetails ? entry.Reason : null);
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };

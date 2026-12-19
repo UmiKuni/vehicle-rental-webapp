@@ -132,13 +132,27 @@ public class AvailabilityApiServiceTests
         invalidRange.IsFailure.Should().BeTrue();
         invalidRange.Error.Code.Should().Be("availability.invalid_range");
 
-        var filtered = await harness.Service.GetCalendarAsync(vehicleId, Now.AddDays(1), Now.AddDays(8));
-        filtered.IsSuccess.Should().BeTrue();
-        filtered.Value.Should().HaveCount(1);
-        filtered.Value[0].StartTime.Should().Be(Now.AddDays(4));
-        filtered.Value[0].Note.Should().Be("Earlier");
+        var tooLargeRange = await harness.Service.GetCalendarAsync(vehicleId, Now, Now.AddDays(181));
+        tooLargeRange.IsFailure.Should().BeTrue();
+        tooLargeRange.Error.Code.Should().Be("availability.range_too_large");
 
-        var allActive = await harness.Service.GetCalendarAsync(vehicleId);
+        // Anonymous caller sees redacted private fields.
+        var publicFiltered = await harness.Service.GetCalendarAsync(vehicleId, Now.AddDays(1), Now.AddDays(8));
+        publicFiltered.IsSuccess.Should().BeTrue();
+        publicFiltered.Value.Should().HaveCount(1);
+        publicFiltered.Value[0].StartTime.Should().Be(Now.AddDays(4));
+        publicFiltered.Value[0].Note.Should().BeNull();
+        publicFiltered.Value[0].BookingId.Should().BeNull();
+        publicFiltered.Value[0].ExpiresAt.Should().BeNull();
+
+        // Owner caller sees full private fields.
+        var ownerFiltered = await harness.Service.GetCalendarAsync(vehicleId, Now.AddDays(1), Now.AddDays(8), ownerId, isAdmin: false);
+        ownerFiltered.IsSuccess.Should().BeTrue();
+        ownerFiltered.Value.Should().HaveCount(1);
+        ownerFiltered.Value[0].StartTime.Should().Be(Now.AddDays(4));
+        ownerFiltered.Value[0].Note.Should().Be("Earlier");
+
+        var allActive = await harness.Service.GetCalendarAsync(vehicleId, from: null, to: null, callerId: ownerId, isAdmin: false);
         allActive.IsSuccess.Should().BeTrue();
         allActive.Value.Should().HaveCount(2);
         allActive.Value[0].StartTime.Should().Be(Now.AddDays(4));
