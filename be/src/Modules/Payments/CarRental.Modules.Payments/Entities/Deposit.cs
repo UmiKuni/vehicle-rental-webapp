@@ -119,6 +119,9 @@ internal class Deposit : AggregateRoot<DepositId>
         if (Status != DepositStatus.Held)
             return Result.Failure(PaymentsErrors.DepositInvalidState("Held", Status));
 
+        if (IsFrozen)
+            return Result.Failure(PaymentsErrors.Frozen);
+
         if (amount == null || amount.Amount <= 0)
             return Result.Failure(PaymentsErrors.InvalidDeduction);
 
@@ -136,6 +139,9 @@ internal class Deposit : AggregateRoot<DepositId>
     {
         if (Status != DepositStatus.Held)
             return Result.Failure(PaymentsErrors.DepositInvalidState("Held", Status));
+
+        if (IsFrozen)
+            return Result.Failure(PaymentsErrors.Frozen);
 
         Status = DepositStatus.Forfeited;
         DeductedAmount = Amount;

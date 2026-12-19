@@ -63,7 +63,11 @@ public class LatePaymentRefundServiceTests
                     e.BookingId == record.BookingId
                     && e.PaymentId == record.PaymentId
                     && e.RefundedAmount.Amount == 4_500_000
-                    && e.IsFullRefund),
+                    && e.IsFullRefund
+                    && e.IsLatePaymentRefund
+                    && e.RentRefundedAmount != null
+                    && e.RentRefundedAmount.Amount == 0
+                    && e.EffectiveRentRefundedAmount.Amount == 0),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

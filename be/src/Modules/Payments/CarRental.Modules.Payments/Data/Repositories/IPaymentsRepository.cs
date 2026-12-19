@@ -6,6 +6,8 @@ internal interface IPaymentsRepository
 {
     Task<Payment?> GetPaymentByIdAsync(PaymentId id, CancellationToken ct = default);
 
+    Task<Payment?> GetPaymentByIdReadOnlyAsync(PaymentId id, CancellationToken ct = default);
+
     Task<Payment?> GetLatestPaymentByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
 
     Task<Payment?> GetPendingPaymentByBookingIdAsync(Guid bookingId, CancellationToken ct = default);
@@ -31,4 +33,6 @@ internal interface IPaymentsRepository
     void AddWebhookInbox(WebhookInbox entry);
 
     void AddLatePaymentRefund(LatePaymentRefund record);
+
+    void ClearChangeTracker();
 }

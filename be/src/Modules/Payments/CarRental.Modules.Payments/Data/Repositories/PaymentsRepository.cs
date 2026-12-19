@@ -9,6 +9,9 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
     public Task<Payment?> GetPaymentByIdAsync(PaymentId id, CancellationToken ct = default) =>
         db.Payments.SingleOrDefaultAsync(p => p.Id == id, ct);
 
+    public Task<Payment?> GetPaymentByIdReadOnlyAsync(PaymentId id, CancellationToken ct = default) =>
+        db.Payments.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct);
+
     public Task<Payment?> GetLatestPaymentByBookingIdAsync(Guid bookingId, CancellationToken ct = default) =>
         db.Payments
             .Where(p => p.BookingId == bookingId)
@@ -71,4 +74,7 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
 
     public void AddLatePaymentRefund(LatePaymentRefund record) =>
         db.LatePaymentRefunds.Add(record);
+
+    public void ClearChangeTracker() =>
+        db.ChangeTracker.Clear();
 }

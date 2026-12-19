@@ -408,6 +408,7 @@ public class PaymentsApiServiceTests
             PaymentMethod.Paypal,
             "https://app.test/return");
         checkout.IsSuccess.Should().BeTrue();
+        harness.Payments.Single().SetGatewayReferenceId("PP-ORDER-1");
 
         harness.GatewayMock.Setup(g => g.ParseAndVerifyWebhookAsync(
                 It.Is<GatewayRawWebhook>(w => w.RawBody == "ignored-event"),
@@ -504,6 +505,7 @@ public class PaymentsApiServiceTests
             3_000_000m,
             PaymentMethod.Paypal,
             "https://app.test/return");
+        harness.Payments.Single().SetGatewayReferenceId("PP-ORD-99");
 
         harness.GatewayMock.Setup(g => g.CapturePayPalOrderAsync("PP-ORD-99", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(new GatewayWebhookNotification(
@@ -540,6 +542,135 @@ public class PaymentsApiServiceTests
         harness.BookingApiMock.Verify(
             b => b.MarkPaidAsync(bookingId, checkout.Value.PaymentId, Now, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task CapturePayPalOrderAsync_WhenOrderUnresolved_ShouldFailClosedWithoutCallingGatewayCapture()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var harness = CreateHarness(customerId, ownerId, bookingId, "Confirmed", 2_000_000m, 3_000_000m);
+
+        var result = await harness.Service.CapturePayPalOrderAsync("PP-UNKNOWN-ORDER", customerId);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("payment.not_found");
+        harness.GatewayMock.Verify(
+            g => g.CapturePayPalOrderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleWebhookAsync_WhenBookingAlreadyPaidBySamePayment_ShouldReconcileWithoutLateRefund()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var harness = CreateHarness(customerId, ownerId, bookingId, "Confirmed", 2_000_000m, 3_000_000m);
+
+        var checkout = await harness.Service.CreateCheckoutAsync(
+            bookingId,
+            5_000_000m,
+            3_000_000m,
+            PaymentMethod.VNPay,
+            "https://app.test/return");
+        checkout.IsSuccess.Should().BeTrue();
+        var paymentId = checkout.Value.PaymentId;
+
+        var lateRefunds = new List<LatePaymentRefund>();
+        harness.RepoMock.Setup(r => r.AddLatePaymentRefund(It.IsAny<LatePaymentRefund>()))
+            .Callback((LatePaymentRefund r) => lateRefunds.Add(r));
+        harness.RepoMock.Setup(r => r.GetLatePaymentRefundByTransactionIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string txn, CancellationToken _) => lateRefunds.SingleOrDefault(x => x.GatewayTransactionId == txn));
+
+        // Simulate retry after Booking.MarkPaidAsync committed in prior attempt before PaymentsDbContext saved
+        harness.BookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingId,
+                customerId,
+                ownerId,
+                Guid.NewGuid(),
+                "Paid",
+                Now.AddDays(1),
+                Now.AddDays(3),
+                2_000_000m,
+                3_000_000m,
+                PaidPaymentId: paymentId)));
+
+        var webhookResult = await harness.Service.HandleWebhookAsync(
+            new PaymentWebhookRequest("VNP-RETRY-1", paymentId.ToString(), 5_000_000m, "00", "VALID-SIG"));
+
+        webhookResult.IsSuccess.Should().BeTrue();
+        webhookResult.Value.Message.Should().Be("Payment processed successfully.");
+        harness.Payments.Single().Status.Should().Be(PaymentStatus.Success);
+        harness.Deposits.Should().ContainSingle(d => d.BookingId == bookingId && d.Status == DepositStatus.Held);
+        lateRefunds.Should().BeEmpty();
+        harness.BookingApiMock.Verify(
+            b => b.MarkPaidAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        harness.OutboxMock.Verify(
+            o => o.PublishAsync(
+                It.Is<PaymentSucceeded>(e =>
+                    e.Amount.Amount == 5_000_000
+                    && e.RentAmount != null && e.RentAmount.Amount == 2_000_000
+                    && e.DepositAmount != null && e.DepositAmount.Amount == 3_000_000),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task RefundPaymentAsync_ShouldClearChangeTrackerAfterLockAndHandleConcurrencyConflict()
+    {
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var payment = Payment.CreateFromBreakdown(bookingId, Money.Of(2_000_000), Money.Of(3_000_000), Now).Value;
+        payment.MarkSuccess("VNP-TXN-OCC", Now).IsSuccess.Should().BeTrue();
+
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateConcurrencyException("Concurrent refund"));
+
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetPaymentByIdReadOnlyAsync(payment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(payment);
+        repoMock.Setup(r => r.GetPaymentByIdAsync(payment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(payment);
+
+        var bookingApiMock = new Mock<IBookingApi>();
+        bookingApiMock.Setup(b => b.GetRentalDetailsAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new BookingRentalDetailsDto(
+                bookingId, customerId, ownerId, Guid.NewGuid(), "Paid", Now.AddDays(1), Now.AddDays(3), 2_000_000m, 3_000_000m)));
+        bookingApiMock.Setup(b => b.IsParticipantAsync(bookingId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Guid actor, CancellationToken _) => actor == customerId || actor == ownerId);
+
+        var gatewayMock = new Mock<IPaymentGateway>();
+        gatewayMock.Setup(g => g.RefundAsync(It.IsAny<GatewayRefundRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new GatewayRefundResult("REF-OCC", 1_000_000m, Now)));
+
+        var outboxMock = new Mock<IEventOutbox>();
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+
+        var service = new PaymentsApiService(
+            dbContextMock.Object,
+            repoMock.Object,
+            bookingApiMock.Object,
+            gatewayMock.Object,
+            outboxMock.Object,
+            clockMock.Object);
+
+        // Read-only path uses AsNoTracking repository method
+        var readResult = await service.GetPaymentByIdAsync(payment.Id.Value, ownerId, isAdmin: false);
+        readResult.IsSuccess.Should().BeTrue();
+        repoMock.Verify(r => r.GetPaymentByIdReadOnlyAsync(payment.Id, It.IsAny<CancellationToken>()), Times.Once);
+
+        // Refund clears ChangeTracker before reload and maps OCC to ConcurrentOperation (409)
+        var refundResult = await service.RefundPaymentAsync(payment.Id.Value, ownerId, isAdmin: false, 1_000_000m, "Partial refund");
+        refundResult.IsFailure.Should().BeTrue();
+        refundResult.Error.Code.Should().Be("payment.concurrent_operation");
+        repoMock.Verify(r => r.ClearChangeTracker(), Times.AtLeastOnce);
     }
 
     [Fact]
@@ -823,6 +954,8 @@ public class PaymentsApiServiceTests
 
         var repoMock = new Mock<IPaymentsRepository>();
         repoMock.Setup(r => r.GetPaymentByIdAsync(It.IsAny<PaymentId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PaymentId id, CancellationToken _) => payments.SingleOrDefault(p => p.Id == id));
+        repoMock.Setup(r => r.GetPaymentByIdReadOnlyAsync(It.IsAny<PaymentId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((PaymentId id, CancellationToken _) => payments.SingleOrDefault(p => p.Id == id));
         repoMock.Setup(r => r.GetLatestPaymentByBookingIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid bId, CancellationToken _) => payments.Where(p => p.BookingId == bId).OrderByDescending(p => p.CreatedAt).FirstOrDefault());

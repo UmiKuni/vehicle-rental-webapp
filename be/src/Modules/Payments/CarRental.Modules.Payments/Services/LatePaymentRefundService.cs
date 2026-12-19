@@ -1,3 +1,4 @@
+using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.BuildingBlocks.Redis;
 using CarRental.Modules.Payments.Contracts.Enums;
@@ -170,7 +171,9 @@ internal sealed class LatePaymentRefundService : BackgroundService
                         record.PaymentId,
                         record.Amount,
                         IsFullRefund: true,
-                        RefundReason),
+                        RefundReason,
+                        RentRefundedAmount: Money.Zero(record.Amount.Currency),
+                        IsLatePaymentRefund: true),
                     ct);
 
                 refundedCount++;

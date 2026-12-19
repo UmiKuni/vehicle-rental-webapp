@@ -24,7 +24,21 @@ internal class Payment : AggregateRoot<PaymentId>
     public DateTimeOffset? RefundedAt { get; private set; }
 
     public bool HasDeposit => DepositPortion.Amount > 0;
+    public Money RentPortion => Money.Of(Math.Max(0L, Amount.Amount - DepositPortion.Amount), Amount.Currency);
     public Money RemainingRefundableAmount => Money.Of(Math.Max(0L, Amount.Amount - (RefundedAmount?.Amount ?? 0L)), Amount.Currency);
+
+    public Money CalculateCancellationRentRefundPortion(Money refundAmount)
+    {
+        var rentRefund = Math.Min(RentPortion.Amount, Math.Max(0L, refundAmount.Amount - DepositPortion.Amount));
+        return Money.Of(rentRefund, Amount.Currency);
+    }
+
+    public Money CalculateManualRentRefundPortion(Money refundAmount, Money? priorRefundedAmount)
+    {
+        var remainingRent = Math.Max(0L, RentPortion.Amount - (priorRefundedAmount?.Amount ?? 0L));
+        var rentRefund = Math.Min(refundAmount.Amount, remainingRent);
+        return Money.Of(rentRefund, Amount.Currency);
+    }
     public bool CanBeRefunded =>
         Status is PaymentStatus.Success or PaymentStatus.PartiallyRefunded
         && !string.IsNullOrWhiteSpace(GatewayTransactionId)

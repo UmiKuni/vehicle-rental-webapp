@@ -168,6 +168,7 @@ public sealed class PaymentsEventHandlers
                                 }
 
                                 changed = true;
+                                var rentRefunded = latestPayment.CalculateCancellationRentRefundPortion(refundMoney);
                                 refundedEvent = new PaymentRefunded(
                                     Guid.CreateVersion7(),
                                     gatewayResult.Value.ProcessedAt,
@@ -175,7 +176,9 @@ public sealed class PaymentsEventHandlers
                                     latestPayment.Id.Value,
                                     refundMoney,
                                     latestPayment.Status == PaymentStatus.Refunded,
-                                    refundReason);
+                                    refundReason,
+                                    RentRefundedAmount: rentRefunded,
+                                    IsLatePaymentRefund: false);
                             }
                         }
                     }
