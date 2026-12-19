@@ -28,4 +28,11 @@ internal class HandoverPhoto : Entity<Guid>
         FileHash = fileHash;
         ClientCapturedAt = clientCapturedAt;
     }
+
+    public void Replace(string storageKey, string fileHash, DateTimeOffset clientCapturedAt)
+    {
+        StorageKey = storageKey;
+        FileHash = fileHash;
+        ClientCapturedAt = clientCapturedAt;
+    }
 }

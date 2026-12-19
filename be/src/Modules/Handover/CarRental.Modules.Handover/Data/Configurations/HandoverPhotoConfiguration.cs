@@ -39,5 +39,9 @@ internal sealed class HandoverPhotoConfiguration : IEntityTypeConfiguration<Hand
         builder.Property(p => p.ClientCapturedAt)
             .IsRequired()
             .HasColumnName("client_captured_at");
+
+        builder.HasIndex(p => new { p.HandoverId, p.Corner })
+            .IsUnique()
+            .HasDatabaseName("IX_handover_photos_handover_id_corner");
     }
 }

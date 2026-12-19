@@ -10,6 +10,8 @@ internal class HandoverContext : Entity<Guid>
     public Guid OwnerId { get; private set; }
     public DateTimeOffset StartTime { get; private set; }
     public DateTimeOffset EndTime { get; private set; }
+    public int? KmLimitPerDay { get; private set; }
+    public decimal? OverKmFeePerKm { get; private set; }
     public bool IsActive { get; private set; }
 
     private HandoverContext() { }
@@ -20,7 +22,9 @@ internal class HandoverContext : Entity<Guid>
         Guid customerId,
         Guid ownerId,
         DateTimeOffset startTime,
-        DateTimeOffset endTime)
+        DateTimeOffset endTime,
+        int? kmLimitPerDay = null,
+        decimal? overKmFeePerKm = null)
     {
         Id = bookingId;
         BookingId = bookingId;
@@ -29,7 +33,15 @@ internal class HandoverContext : Entity<Guid>
         OwnerId = ownerId;
         StartTime = startTime;
         EndTime = endTime;
+        KmLimitPerDay = kmLimitPerDay;
+        OverKmFeePerKm = overKmFeePerKm;
         IsActive = true;
+    }
+
+    public void SetOverKmPricingSnapshot(int? kmLimitPerDay, decimal? overKmFeePerKm)
+    {
+        KmLimitPerDay = kmLimitPerDay;
+        OverKmFeePerKm = overKmFeePerKm;
     }
 
     public void Deactivate()

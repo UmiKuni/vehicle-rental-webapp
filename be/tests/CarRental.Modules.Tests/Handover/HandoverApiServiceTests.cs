@@ -57,7 +57,7 @@ public class HandoverApiServiceTests
             });
 
         var allErrors = fieldErrors.Concat(propertyErrors).Concat(methodErrors).ToList();
-        allErrors.Should().HaveCount(22);
+        allErrors.Should().HaveCount(23);
 
         foreach (var (name, error) in allErrors)
         {
@@ -498,6 +498,100 @@ public class HandoverApiServiceTests
             Times.Never);
     }
 
+    [Fact]
+    public async Task ConfirmAsync_ReturnWithPricingSnapshot_ShouldUseSnapshotIgnoreLivePricingAndDeductDeposit()
+    {
+        var harness = CreateHarness(
+            kmLimitPerDay: 999,
+            overKmFeePerKm: 99_000L,
+            snapshotKmLimitPerDay: 200,
+            snapshotOverKmFeePerKm: 5_000m);
+
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(pickup.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        // 2 days * 200 km = 400 km allowed; drove 500 km => 100 * 5,000 = 500,000 VND (ignores live 99k/km)
+        harness.SetBookingStatus("InProgress");
+        var ret = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Return"))).Value;
+        await harness.Service.UpdateConditionAsync(ret.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_500, 90, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, ret.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(ret.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        var confirmResult = await harness.Service.ConfirmAsync(ret.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        confirmResult.IsSuccess.Should().BeTrue();
+        harness.PricingApiMock.Verify(x => x.GetPricingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        harness.BookingApiMock.Verify(
+            x => x.CompleteTripAsync(harness.BookingId, 500_000m, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        harness.PaymentsApiMock.Verify(
+            x => x.DeductDepositForBookingAsync(harness.BookingId, 500_000m, It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_ReturnWithoutSnapshot_WhenPricingApiFails_ShouldPropagateError()
+    {
+        var harness = CreateHarness(kmLimitPerDay: 200, overKmFeePerKm: 5_000L);
+        harness.PricingApiMock
+            .Setup(x => x.GetPricingAsync(harness.VehicleId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure<PricingPlanDto>(Error.Failure("pricing.unavailable", "Pricing service down")));
+
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(pickup.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        harness.SetBookingStatus("InProgress");
+        var ret = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Return"))).Value;
+        await harness.Service.UpdateConditionAsync(ret.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_500, 90, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, ret.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(ret.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        var confirmResult = await harness.Service.ConfirmAsync(ret.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        confirmResult.IsFailure.Should().BeTrue();
+        confirmResult.Error.Code.Should().Be("pricing.unavailable");
+        harness.BookingApiMock.Verify(
+            x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task AddPhotoAsync_ReplacingCorner_ShouldUpdateInPlaceAndMapUniqueViolationToConflict()
+    {
+        var harness = CreateHarness();
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+
+        var first = await harness.Service.AddPhotoAsync(
+            pickup.Id,
+            harness.OwnerId,
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{harness.BookingId:N}/first.jpg", new string('a', 64), Now));
+        first.IsSuccess.Should().BeTrue();
+
+        var second = await harness.Service.AddPhotoAsync(
+            pickup.Id,
+            harness.OwnerId,
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{harness.BookingId:N}/second.jpg", new string('b', 64), Now.AddMinutes(1)));
+        second.IsSuccess.Should().BeTrue();
+        second.Value.Id.Should().Be(first.Value.Id);
+
+        var pgEx = new Npgsql.PostgresException("duplicate key", "ERROR", "ERROR", Npgsql.PostgresErrorCodes.UniqueViolation);
+        harness.DbContextMock
+            .Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateException("unique violation", pgEx));
+
+        var conflict = await harness.Service.AddPhotoAsync(
+            pickup.Id,
+            harness.OwnerId,
+            new UploadHandoverPhotoRequest("FrontRight", $"handover/{harness.BookingId:N}/third.jpg", new string('c', 64), Now.AddMinutes(2)));
+        conflict.IsFailure.Should().BeTrue();
+        conflict.Error.Code.Should().Be("handover.concurrent_photo_upload");
+        conflict.Error.Type.Should().Be(ErrorType.Conflict);
+    }
+
     private static async Task UploadAllMandatoryPhotosAsync(HandoverApiService service, Guid handoverId, Guid actorId)
     {
         var detail = (await service.GetByIdAsync(handoverId, actorId)).Value;
@@ -515,7 +609,10 @@ public class HandoverApiServiceTests
     {
         public required HandoverApiService Service { get; init; }
         public required InMemoryImageStorage ImageStorage { get; init; }
+        public required Mock<HandoverDbContext> DbContextMock { get; init; }
         public required Mock<IBookingApi> BookingApiMock { get; init; }
+        public required Mock<IPricingApi> PricingApiMock { get; init; }
+        public required Mock<CarRental.Modules.Payments.Contracts.IPaymentsApi> PaymentsApiMock { get; init; }
         public required Mock<IEventOutbox> OutboxMock { get; init; }
         public required Dictionary<Guid, HandoverContext> Contexts { get; init; }
         public required Guid BookingId { get; init; }
@@ -526,7 +623,11 @@ public class HandoverApiServiceTests
         public required Action<string> SetBookingStatus { get; init; }
     }
 
-    private static TestHarness CreateHarness(int kmLimitPerDay = 250, long? overKmFeePerKm = 5_000L)
+    private static TestHarness CreateHarness(
+        int kmLimitPerDay = 250,
+        long? overKmFeePerKm = 5_000L,
+        int? snapshotKmLimitPerDay = null,
+        decimal? snapshotOverKmFeePerKm = null)
     {
         var currentTime = Now;
         var bookingId = Guid.NewGuid();
@@ -573,7 +674,9 @@ public class HandoverApiServiceTests
                 Now,
                 Now.AddDays(2),
                 1_200_000m,
-                5_000_000m)));
+                5_000_000m,
+                KmLimitPerDay: snapshotKmLimitPerDay,
+                OverKmFeePerKm: snapshotOverKmFeePerKm)));
         bookingApiMock.Setup(x => x.StartTripAsync(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success());
         bookingApiMock.Setup(x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
@@ -593,6 +696,14 @@ public class HandoverApiServiceTests
                 kmLimitPerDay,
                 feeRules)));
 
+        var paymentsApiMock = new Mock<CarRental.Modules.Payments.Contracts.IPaymentsApi>();
+        paymentsApiMock.Setup(x => x.DeductDepositForBookingAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<decimal>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
         var outboxMock = new Mock<IEventOutbox>();
         outboxMock.Setup(x => x.PublishAsync(It.IsAny<HandoverConfirmed>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
@@ -606,13 +717,17 @@ public class HandoverApiServiceTests
             pricingApiMock.Object,
             outboxMock.Object,
             clockMock.Object,
-            imageStorage);
+            imageStorage,
+            paymentsApiMock.Object);
 
         return new TestHarness
         {
             Service = service,
             ImageStorage = imageStorage,
+            DbContextMock = dbContextMock,
             BookingApiMock = bookingApiMock,
+            PricingApiMock = pricingApiMock,
+            PaymentsApiMock = paymentsApiMock,
             OutboxMock = outboxMock,
             Contexts = contexts,
             BookingId = bookingId,

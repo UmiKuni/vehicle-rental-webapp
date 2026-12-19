@@ -74,4 +74,7 @@ internal static class HandoverErrors
 
     public static Error BookingWindowExpired =>
         Error.Conflict("handover.booking_window_expired", "Cannot start pickup handover after the booking end time has passed.");
+
+    public static Error ConcurrentPhotoUpload =>
+        Error.Conflict("handover.concurrent_photo_upload", "A photo for this corner was uploaded concurrently. Please retry.");
 }

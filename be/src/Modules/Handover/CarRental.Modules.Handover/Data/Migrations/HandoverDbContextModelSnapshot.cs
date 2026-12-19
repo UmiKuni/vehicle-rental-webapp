@@ -74,7 +74,6 @@ namespace CarRental.Modules.Handover.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Handover.Entities.HandoverContext", b =>
                 {
                     b.Property<Guid>("BookingId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("booking_id");
 
@@ -89,6 +88,14 @@ namespace CarRental.Modules.Handover.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<int?>("KmLimitPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("km_limit_per_day");
+
+                    b.Property<decimal?>("OverKmFeePerKm")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("over_km_fee_per_km");
 
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
@@ -110,7 +117,6 @@ namespace CarRental.Modules.Handover.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Handover.Entities.HandoverPhoto", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -142,7 +148,9 @@ namespace CarRental.Modules.Handover.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("HandoverId");
+                    b.HasIndex("HandoverId", "Corner")
+                        .IsUnique()
+                        .HasDatabaseName("IX_handover_photos_handover_id_corner");
 
                     b.ToTable("handover_photos", "handover");
                 });

@@ -154,18 +154,21 @@ internal class Handover : AggregateRoot<HandoverId>
         if (!IsValidSha256Hex(fileHash))
             return HandoverErrors.MissingHash;
 
+        var trimmedKey = storageKey.Trim();
+        var normalizedHash = fileHash.Trim().ToLowerInvariant();
         var existing = _photos.FirstOrDefault(p => p.Corner == corner);
         if (existing != null)
         {
-            _photos.Remove(existing);
+            existing.Replace(trimmedKey, normalizedHash, clientCapturedAt);
+            return Result.Success();
         }
 
         _photos.Add(new HandoverPhoto(
             Guid.CreateVersion7(),
             Id,
             corner,
-            storageKey.Trim(),
-            fileHash.Trim().ToLowerInvariant(),
+            trimmedKey,
+            normalizedHash,
             clientCapturedAt));
 
         return Result.Success();

@@ -15,6 +15,9 @@ using CarRental.Modules.Handover.Contracts.Dtos;
 using CarRental.Modules.Handover.Contracts.Enums;
 using CarRental.Modules.Handover.Data;
 using CarRental.Modules.Handover.Entities;
+using CarRental.Modules.Payments.Contracts.Enums;
+using CarRental.Modules.Payments.Data;
+using CarRental.Modules.Payments.Entities;
 using CarRental.Modules.Pricing.Contracts.Dtos;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -403,6 +406,190 @@ public class HandoverIntegrationTests : IntegrationTestBase
         createResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task ReturnHandover_ShouldUsePersistedOverKmSnapshot_AutoDeductDeposit_AndEnforceUniquePhotoCorner()
+    {
+        var (ownerAuthClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_p1_ho@example.com",
+            "0908884411",
+            taxCode: "0102030424");
+        var (customerAuthClient, customerId) = await CreateAuthenticatedCustomerClientAsync(
+            "cust_p1_ho@example.com",
+            "0909995522");
+
+        var vehicleId = await SeedVehicleAsync(ownerId, "51H-777.09");
+
+        // Initial pricing: 200 km/day limit, 5,000 VND/km over-km fee
+        var initialPricingResp = await ownerAuthClient.PutAsJsonAsync(
+            $"/api/pricing/vehicles/{vehicleId}",
+            new ConfigurePricingDto(
+                HourlyRate: null,
+                WeekdayRate: new Money(600_000, "VND"),
+                WeekendRate: new Money(800_000, "VND"),
+                DepositAmount: new Money(5_000_000, "VND"),
+                KmLimit: 200,
+                OverKmFee: new Money(5_000, "VND"),
+                CleaningFee: null,
+                OwnerId: Guid.Empty));
+        initialPricingResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var bookingId = Guid.NewGuid();
+        var startTime = DateTimeOffset.UtcNow;
+        var endTime = startTime.AddDays(2); // 2 days => 400 km allowed under snapshot
+
+        _bookingState.Bookings[bookingId] = new FakeBookingRecord(
+            bookingId,
+            customerId,
+            ownerId,
+            vehicleId,
+            "Paid",
+            startTime,
+            endTime,
+            1_200_000m,
+            5_000_000m,
+            kmLimitPerDay: 200,
+            overKmFeePerKm: 5_000m);
+
+        // Seed held deposit in PaymentsDbContext
+        using (var scope = _handoverFactory!.Services.CreateScope())
+        {
+            var paymentsDb = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
+            var heldDeposit = Deposit.Hold(bookingId, Money.Of(5_000_000), DateTimeOffset.UtcNow).Value;
+            paymentsDb.Deposits.Add(heldDeposit);
+            await paymentsDb.SaveChangesAsync();
+        }
+
+        using var ownerClient = CreateClientWithTokenFrom(ownerAuthClient, () => _handoverFactory!.CreateClient());
+        using var customerClient = CreateClientWithTokenFrom(customerAuthClient, () => _handoverFactory!.CreateClient());
+
+        // 1. Create Pickup handover -> persists HandoverContext with over-km snapshot
+        var createPickupResp = await ownerClient.PostAsJsonAsync(
+            "/api/handovers/",
+            new CreateHandoverRequest(bookingId, "Pickup"));
+        createPickupResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var pickup = (await createPickupResp.Content.ReadFromJsonAsync<HandoverDetailDto>())!;
+
+        using (var scope = _handoverFactory.Services.CreateScope())
+        {
+            var handoverDb = scope.ServiceProvider.GetRequiredService<HandoverDbContext>();
+            var ctx = await handoverDb.HandoverContexts.AsNoTracking().SingleAsync(c => c.BookingId == bookingId);
+            ctx.KmLimitPerDay.Should().Be(200);
+            ctx.OverKmFeePerKm.Should().Be(5_000m);
+        }
+
+        // 2. HND-05: Replacing FrontLeft photo updates in place (same Photo Id) and only 1 row exists
+        var capturedAt = DateTimeOffset.UtcNow;
+        var fl1Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/handovers/{pickup.Id}/photos",
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{bookingId:N}/fl_1.jpg", new string('a', 64), capturedAt));
+        fl1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var fl1 = (await fl1Resp.Content.ReadFromJsonAsync<HandoverPhotoDto>())!;
+
+        var fl2Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/handovers/{pickup.Id}/photos",
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{bookingId:N}/fl_2.jpg", new string('b', 64), capturedAt));
+        fl2Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var fl2 = (await fl2Resp.Content.ReadFromJsonAsync<HandoverPhotoDto>())!;
+
+        fl2.Id.Should().Be(fl1.Id);
+        fl2.StorageKey.Should().Be($"handover/{bookingId:N}/fl_2.jpg");
+
+        using (var scope = _handoverFactory.Services.CreateScope())
+        {
+            var handoverDb = scope.ServiceProvider.GetRequiredService<HandoverDbContext>();
+            var frontLeftCount = await handoverDb.HandoverPhotos
+                .AsNoTracking()
+                .CountAsync(p => p.HandoverId == HandoverId.From(pickup.Id) && p.Corner == PhotoCorner.FrontLeft);
+            frontLeftCount.Should().Be(1);
+
+            // Prove PostgreSQL unique index IX_handover_photos_handover_id_corner rejects raw duplicate inserts
+            handoverDb.HandoverPhotos.Add(new HandoverPhoto(
+                Guid.NewGuid(),
+                HandoverId.From(pickup.Id),
+                PhotoCorner.FrontLeft,
+                $"handover/{bookingId:N}/fl_dup.jpg",
+                new string('c', 64),
+                capturedAt));
+            var duplicateInsert = async () => await handoverDb.SaveChangesAsync();
+            await duplicateInsert.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        // Complete Pickup (odometer 10,000, remaining 4 corners, dual confirm)
+        (await ownerClient.PutAsJsonAsync(
+            $"/api/handovers/{pickup.Id}/condition",
+            new UpdateVehicleConditionRequest(10_000, 100, "Clean")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        foreach (var corner in Enum.GetValues<PhotoCorner>().Where(c => c != PhotoCorner.FrontLeft))
+        {
+            (await ownerClient.PostAsJsonAsync(
+                $"/api/handovers/{pickup.Id}/photos",
+                new UploadHandoverPhotoRequest(corner.ToString(), $"handover/{bookingId:N}/{corner}.jpg", new string('d', 64), capturedAt)))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        (await customerClient.PutAsJsonAsync($"/api/handovers/{pickup.Id}/confirm", new ConfirmHandoverRequest("Customer", "sig-cust")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ownerClient.PutAsJsonAsync($"/api/handovers/{pickup.Id}/confirm", new ConfirmHandoverRequest("Owner", "sig-owner")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 3. HND-04: Mutate live vehicle pricing mid-trip (50 km/day limit, 50,000 VND/km)
+        var mutatedPricingResp = await ownerAuthClient.PutAsJsonAsync(
+            $"/api/pricing/vehicles/{vehicleId}",
+            new ConfigurePricingDto(
+                HourlyRate: null,
+                WeekdayRate: new Money(600_000, "VND"),
+                WeekendRate: new Money(800_000, "VND"),
+                DepositAmount: new Money(5_000_000, "VND"),
+                KmLimit: 50,
+                OverKmFee: new Money(50_000, "VND"),
+                CleaningFee: null,
+                OwnerId: Guid.Empty));
+        mutatedPricingResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 4. Complete Return handover: 550 km driven (150 km over snapshot 400 km limit => 750,000 VND)
+        var createReturnResp = await customerClient.PostAsJsonAsync(
+            "/api/handovers/",
+            new CreateHandoverRequest(bookingId, "Return"));
+        createReturnResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var ret = (await createReturnResp.Content.ReadFromJsonAsync<HandoverDetailDto>())!;
+
+        (await customerClient.PutAsJsonAsync(
+            $"/api/handovers/{ret.Id}/condition",
+            new UpdateVehicleConditionRequest(10_550, 80, "Returned")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        foreach (var corner in Enum.GetValues<PhotoCorner>())
+        {
+            (await customerClient.PostAsJsonAsync(
+                $"/api/handovers/{ret.Id}/photos",
+                new UploadHandoverPhotoRequest(corner.ToString(), $"handover/{bookingId:N}/ret_{corner}.jpg", new string('e', 64), capturedAt)))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        (await ownerClient.PutAsJsonAsync($"/api/handovers/{ret.Id}/confirm", new ConfirmHandoverRequest("Owner", null)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var retConfirmResp = await customerClient.PutAsJsonAsync(
+            $"/api/handovers/{ret.Id}/confirm",
+            new ConfirmHandoverRequest("Customer", null));
+        retConfirmResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Snapshot pricing applied (NOT live 22,500,000 VND)
+        _bookingState.Bookings[bookingId].Status.Should().Be("Completed");
+        _bookingState.Bookings[bookingId].OverKmFee.Should().Be(750_000m);
+
+        // Over-km fee auto-deducted from held Deposit in PaymentsDbContext
+        using (var scope = _handoverFactory.Services.CreateScope())
+        {
+            var paymentsDb = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
+            var deposit = await paymentsDb.Deposits.AsNoTracking().SingleAsync(d => d.BookingId == bookingId);
+            deposit.Status.Should().Be(DepositStatus.Deducted);
+            deposit.DeductedAmount.Amount.Should().Be(750_000);
+            deposit.GetRefundedAmount().Amount.Should().Be(4_250_000);
+            deposit.Notes.Should().Contain("750000");
+        }
+    }
+
     private sealed class FakeBookingRecord
     {
         public Guid BookingId { get; }
@@ -414,6 +601,8 @@ public class HandoverIntegrationTests : IntegrationTestBase
         public DateTimeOffset EndTime { get; }
         public decimal TotalRentAmount { get; }
         public decimal SecurityDepositAmount { get; }
+        public int? KmLimitPerDay { get; }
+        public decimal? OverKmFeePerKm { get; }
         public decimal? OverKmFee { get; set; }
 
         public FakeBookingRecord(
@@ -425,7 +614,9 @@ public class HandoverIntegrationTests : IntegrationTestBase
             DateTimeOffset startTime,
             DateTimeOffset endTime,
             decimal totalRentAmount,
-            decimal securityDepositAmount)
+            decimal securityDepositAmount,
+            int? kmLimitPerDay = null,
+            decimal? overKmFeePerKm = null)
         {
             BookingId = bookingId;
             CustomerId = customerId;
@@ -436,6 +627,8 @@ public class HandoverIntegrationTests : IntegrationTestBase
             EndTime = endTime;
             TotalRentAmount = totalRentAmount;
             SecurityDepositAmount = securityDepositAmount;
+            KmLimitPerDay = kmLimitPerDay;
+            OverKmFeePerKm = overKmFeePerKm;
         }
     }
 
@@ -467,7 +660,9 @@ public class HandoverIntegrationTests : IntegrationTestBase
                 b.StartTime,
                 b.EndTime,
                 b.TotalRentAmount,
-                b.SecurityDepositAmount)));
+                b.SecurityDepositAmount,
+                KmLimitPerDay: b.KmLimitPerDay,
+                OverKmFeePerKm: b.OverKmFeePerKm)));
         }
 
         public Task<Result> StartTripAsync(Guid bookingId, DateTimeOffset startedAt, CancellationToken ct = default)
