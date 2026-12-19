@@ -24,4 +24,9 @@ internal static class PricingErrors
 
     public static Error NotFound => Error.NotFound("pricing.not_found", "Pricing plan was not found for the vehicle.");
 
+    public static Error PeriodTooLong => Error.Validation("pricing.period_too_long", "Rental period cannot exceed 365 days.");
+
+    public static Error AmountOverflow => Error.Validation("pricing.amount_overflow", "Calculated quote amount exceeds the supported maximum.");
+
+    public static Error ConcurrentModification => Error.Conflict("pricing.concurrent_modification", "Pricing plan is being updated by another request. Please retry.");
 }

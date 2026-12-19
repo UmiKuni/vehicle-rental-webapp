@@ -1,4 +1,5 @@
 using CarRental.Modules.Pricing.Contracts.Dtos;
+using CarRental.Modules.Pricing.Entities;
 using CarRental.Modules.Pricing.Errors;
 using FluentValidation;
 
@@ -25,6 +26,12 @@ internal sealed class PricingQuoteRequestValidator : AbstractValidator<PricingQu
             .GreaterThan(x => x.StartTime)
             .WithErrorCode("datetime_range.invalid_range")
             .WithMessage("End date must be strictly after start date.");
+
+        RuleFor(x => x)
+            .Must(x => x.EndTime <= x.StartTime || (x.EndTime - x.StartTime) <= TimeSpan.FromDays(PricingPlan.MaxQuoteDurationDays))
+            .When(x => x.StartTime != default && x.EndTime > x.StartTime)
+            .WithErrorCode(PricingErrors.PeriodTooLong.Code)
+            .WithMessage(PricingErrors.PeriodTooLong.Message);
     }
 }
 

@@ -117,7 +117,7 @@ public class PricingDomainTests
     }
 
     [Fact]
-    public void CalculateQuote_WithHourlyRate_ShouldChargeStartedHours()
+    public void CalculateQuote_WithHourlyRate_ShouldChargeStartedHoursUnder24hAndCapAtDailyRate()
     {
         var plan = PricingPlan.Create(
             Guid.NewGuid(),
@@ -129,15 +129,89 @@ public class PricingDomainTests
             new Money(100_000, "VND")).Value;
         plan.SetFeeRule(FeeType.Cleaning, new Money(50_000, "VND"), Now);
 
-        var period = DateTimeRange.Create(
+        // 3.5 hours -> 4 started hours * 100k = 400k (< 500k daily)
+        var shortPeriod = DateTimeRange.Create(
+            new DateTimeOffset(2026, 10, 26, 9, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 10, 26, 12, 30, 0, TimeSpan.Zero)).Value;
+
+        var shortQuote = plan.CalculateQuote(shortPeriod).Value;
+        shortQuote.Total.Amount.Should().Be(450_000);
+        shortQuote.Lines.Should().Contain(l => l.Type == QuoteLineType.BaseRate && l.Amount.Amount == 400_000);
+        shortQuote.Lines.Should().Contain(l => l.Type == QuoteLineType.CleaningFee);
+
+        // 10 hours -> 10 * 100k = 1M (> 500k daily) -> capped at daily rate 500k
+        var cappedPeriod = DateTimeRange.Create(
+            new DateTimeOffset(2026, 10, 26, 9, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 10, 26, 19, 0, 0, TimeSpan.Zero)).Value;
+
+        var cappedQuote = plan.CalculateQuote(cappedPeriod).Value;
+        cappedQuote.Total.Amount.Should().Be(550_000);
+        cappedQuote.Lines.Should().Contain(l => l.Type == QuoteLineType.BaseRate && l.Amount.Amount == 500_000);
+
+        // 25.5 hours (>= 24h) -> billed as 2 daily blocks (2 * 500k = 1M), NOT 26 * 100k = 2.6M
+        var multiDayPeriod = DateTimeRange.Create(
             new DateTimeOffset(2026, 10, 26, 9, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2026, 10, 27, 10, 30, 0, TimeSpan.Zero)).Value;
 
-        var quote = plan.CalculateQuote(period).Value;
+        var multiDayQuote = plan.CalculateQuote(multiDayPeriod).Value;
+        multiDayQuote.Total.Amount.Should().Be(1_050_000);
+        multiDayQuote.Lines.Should().Contain(l => l.Type == QuoteLineType.BaseRate && l.Amount.Amount == 1_000_000);
+    }
 
-        quote.Total.Amount.Should().Be(2_650_000);
-        quote.Lines.Should().Contain(l => l.Type == QuoteLineType.BaseRate && l.Amount.Amount == 2_600_000);
-        quote.Lines.Should().Contain(l => l.Type == QuoteLineType.CleaningFee);
+    [Fact]
+    public void CalculateQuote_Exact24HoursCrossMidnight_ShouldBillOneDay()
+    {
+        var plan = PricingPlan.Create(
+            Guid.NewGuid(),
+            new Money(650_000, "VND"),
+            new Money(900_000, "VND"),
+            new Money(2_000_000, "VND"),
+            300,
+            Now).Value;
+
+        // Monday 09:00 UTC+7 -> Tuesday 09:00 UTC+7 = exactly 24h -> 1 billable day
+        var period = DateTimeRange.Create(
+            new DateTimeOffset(2026, 10, 26, 9, 0, 0, TimeSpan.FromHours(7)),
+            new DateTimeOffset(2026, 10, 27, 9, 0, 0, TimeSpan.FromHours(7))).Value;
+
+        var quote = plan.CalculateQuote(period).Value;
+        quote.Total.Amount.Should().Be(650_000);
+    }
+
+    [Fact]
+    public void CalculateQuote_PeriodExceeding365Days_ShouldFailWithPeriodTooLong()
+    {
+        var plan = PricingPlan.Create(
+            Guid.NewGuid(),
+            new Money(500_000, "VND"),
+            new Money(700_000, "VND"),
+            new Money(2_000_000, "VND"),
+            300,
+            Now).Value;
+
+        var period = DateTimeRange.Create(Now, Now.AddDays(366)).Value;
+        var result = plan.CalculateQuote(period);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("pricing.period_too_long");
+    }
+
+    [Fact]
+    public void CalculateQuote_WhenAmountOverflows_ShouldFailWithAmountOverflow()
+    {
+        var plan = PricingPlan.Create(
+            Guid.NewGuid(),
+            new Money(long.MaxValue / 2, "VND"),
+            new Money(long.MaxValue / 2, "VND"),
+            new Money(0, "VND"),
+            300,
+            Now).Value;
+
+        var period = DateTimeRange.Create(Now, Now.AddDays(10)).Value;
+        var result = plan.CalculateQuote(period);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("pricing.amount_overflow");
     }
 
     [Fact]
