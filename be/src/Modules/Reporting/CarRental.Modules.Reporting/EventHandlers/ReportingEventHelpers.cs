@@ -49,9 +49,18 @@ internal static class ReportingEventHelpers
             var stats = await GetOrCreateDailyStatsAsync(occurredAt, repository, ct);
             applyStats(stats);
 
-            var projection = await repository.GetBookingProjectionAsync(bookingId, ct);
-            if (projection is not null)
+            BookingReportProjection? projection = null;
+            if (bookingId != Guid.Empty)
+            {
+                projection = await repository.GetBookingProjectionAsync(bookingId, ct);
+                if (projection is null)
+                {
+                    projection = BookingReportProjection.CreateStub(bookingId, occurredAt);
+                    repository.AddBookingProjection(projection);
+                }
+
                 applyProjection(projection);
+            }
 
             repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));
             await dbContext.SaveChangesAsync(ct);
@@ -86,8 +95,13 @@ internal static class ReportingEventHelpers
             if (bookingId != Guid.Empty)
             {
                 projection = await repository.GetBookingProjectionAsync(bookingId, ct);
-                if (projection is not null)
-                    transition(projection);
+                if (projection is null)
+                {
+                    projection = BookingReportProjection.CreateStub(bookingId, clock.GetUtcNow());
+                    repository.AddBookingProjection(projection);
+                }
+
+                transition(projection);
             }
 
             repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));

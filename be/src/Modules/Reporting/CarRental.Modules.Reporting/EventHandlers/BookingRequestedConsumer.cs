@@ -67,6 +67,18 @@ public sealed class BookingRequestedConsumer
                     createdAt: message.OccurredAt);
                 repository.AddBookingProjection(projection);
             }
+            else if (projection.OwnerId == Guid.Empty)
+            {
+                projection.PopulateFromBookingRequested(
+                    ownerId: message.OwnerId,
+                    vehicleId: message.VehicleId,
+                    vehiclePlate: plate,
+                    vehicleModel: model,
+                    startTime: message.Period.Start,
+                    endTime: message.Period.End,
+                    rentAmount: message.Total.Amount,
+                    createdAt: message.OccurredAt);
+            }
 
             repository.MarkEventProcessed(ProcessedEvent.Create(message.EventId, clock.GetUtcNow()));
             await dbContext.SaveChangesAsync(ct);
