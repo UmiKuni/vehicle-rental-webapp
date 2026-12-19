@@ -10,6 +10,7 @@ namespace CarRental.Modules.Availability.Services;
 
 internal sealed class ExpiredHoldCleanupService : BackgroundService
 {
+    private const int MaxBatchSize = 100;
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LeaderLockTtl = TimeSpan.FromSeconds(55);
     private static readonly TimeSpan VehicleLockTtl = TimeSpan.FromSeconds(10);
@@ -68,13 +69,13 @@ internal sealed class ExpiredHoldCleanupService : BackgroundService
         var dbContext = scope.ServiceProvider.GetRequiredService<AvailabilityDbContext>();
 
         var now = _clock.GetUtcNow();
-        var calendars = await repository.GetCalendarsWithExpiredHoldsAsync(now, ct);
+        var vehicleIds = await repository.GetVehicleIdsWithExpiredHoldsAsync(now, MaxBatchSize, ct);
 
         var totalExpired = 0;
-        foreach (var calendar in calendars)
+        foreach (var vehicleId in vehicleIds)
         {
             await using var vehicleLock = await _lockProvider.TryAcquireAsync(
-                $"lock:availability:vehicle:{calendar.VehicleId:N}",
+                $"lock:availability:vehicle:{vehicleId:N}",
                 VehicleLockTtl,
                 VehicleLockWait,
                 ct);
@@ -82,7 +83,13 @@ internal sealed class ExpiredHoldCleanupService : BackgroundService
             if (vehicleLock is null)
                 continue;
 
-            var expiredForCalendar = calendar.ExpireHolds(now);
+            repository.ClearChangeTracker();
+            var calendar = await repository.GetByVehicleIdAsync(vehicleId, ct);
+            if (calendar is null)
+                continue;
+
+            var attemptNow = _clock.GetUtcNow();
+            var expiredForCalendar = calendar.ExpireHolds(attemptNow);
             if (expiredForCalendar <= 0)
                 continue;
 
@@ -93,7 +100,7 @@ internal sealed class ExpiredHoldCleanupService : BackgroundService
             }
             catch (DbUpdateConcurrencyException ex)
             {
-                _logger.LogWarning(ex, "Skipping expired hold cleanup for Vehicle {VehicleId} due to concurrent modification.", calendar.VehicleId);
+                _logger.LogWarning(ex, "Skipping expired hold cleanup for Vehicle {VehicleId} due to concurrent modification.", vehicleId);
                 repository.ClearChangeTracker();
             }
         }

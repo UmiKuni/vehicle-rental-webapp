@@ -34,6 +34,11 @@ internal interface IVehicleCalendarRepository
         DateTimeOffset now,
         CancellationToken ct = default);
 
+    Task<IReadOnlyList<Guid>> GetVehicleIdsWithExpiredHoldsAsync(
+        DateTimeOffset now,
+        int maxBatchSize = 100,
+        CancellationToken ct = default);
+
     void ClearChangeTracker();
 
     void Add(VehicleCalendar calendar);

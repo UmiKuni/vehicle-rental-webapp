@@ -102,6 +102,9 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         if (bookingId == Guid.Empty)
             return AvailabilityErrors.InvalidBooking;
 
+        if (_entries.Any(e => e.BookingId == bookingId && e.Type == CalendarEntryType.Booked))
+            return Result.Success();
+
         var holdEntry = _entries.FirstOrDefault(e => e.BookingId == bookingId && e.Type == CalendarEntryType.Hold);
         if (holdEntry is null || !holdEntry.IsActive(now))
             return AvailabilityErrors.HoldNotFoundOrExpired;

@@ -87,6 +87,18 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
                 && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now)))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Guid>> GetVehicleIdsWithExpiredHoldsAsync(
+        DateTimeOffset now,
+        int maxBatchSize = 100,
+        CancellationToken ct = default) =>
+        await _dbContext.CalendarEntries
+            .AsNoTracking()
+            .Where(e => e.Type == CalendarEntryType.Hold && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now))
+            .Select(e => e.VehicleId)
+            .Distinct()
+            .Take(maxBatchSize)
+            .ToListAsync(ct);
+
     public void ClearChangeTracker() =>
         _dbContext.ChangeTracker.Clear();
 

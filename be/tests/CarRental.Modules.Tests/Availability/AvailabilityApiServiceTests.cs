@@ -183,11 +183,74 @@ public class AvailabilityApiServiceTests
         harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
         harness.Calendars[vehicleId].Entries.Single().Type.Should().Be(CalendarEntryType.Booked);
 
+        // Second confirm on already-Booked entry is idempotent
+        var confirmAgain = await harness.Service.ConfirmHoldAsync(vehicleId, bookingId);
+        confirmAgain.IsSuccess.Should().BeTrue();
+        harness.Calendars[vehicleId].Entries.Single().Type.Should().Be(CalendarEntryType.Booked);
+
         // Release removes entry
         var releaseResult = await harness.Service.ReleaseHoldAsync(vehicleId, bookingId);
         releaseResult.IsSuccess.Should().BeTrue();
-        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
+        harness.DbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(4));
         harness.Calendars[vehicleId].Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ConfirmAndExtendHold_WhenLockTimesOut_ShouldReturnConcurrentOperationInsteadOfExpired()
+    {
+        var vehicleId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+
+        var dbContextMock = new Mock<AvailabilityDbContext>(new DbContextOptionsBuilder<AvailabilityDbContext>().Options);
+        var repoMock = new Mock<IVehicleCalendarRepository>();
+        var fleetMock = new Mock<IFleetApi>();
+        var lockMock = new Mock<CarRental.BuildingBlocks.Redis.IDistributedLockProvider>();
+        lockMock.Setup(x => x.TryAcquireAsync(
+                It.IsAny<string>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CarRental.BuildingBlocks.Redis.IDistributedLockHandle?)null);
+
+        var service = new AvailabilityApiService(
+            dbContextMock.Object,
+            repoMock.Object,
+            fleetMock.Object,
+            clockMock.Object,
+            lockMock.Object);
+
+        var confirmResult = await service.ConfirmHoldAsync(vehicleId, bookingId);
+        confirmResult.IsFailure.Should().BeTrue();
+        confirmResult.Error.Code.Should().Be("availability.concurrent_operation");
+        confirmResult.Error.Type.Should().Be(ErrorType.Conflict);
+
+        var extendResult = await service.ExtendHoldAsync(vehicleId, bookingId, Now.AddHours(2));
+        extendResult.IsFailure.Should().BeTrue();
+        extendResult.Error.Code.Should().Be("availability.concurrent_operation");
+        extendResult.Error.Type.Should().Be(ErrorType.Conflict);
+    }
+
+    [Fact]
+    public async Task ConfirmHoldAsync_WhenOccRetriesExhausted_ShouldReturnConcurrentOperationInsteadOfExpired()
+    {
+        var harness = CreateHarness(Guid.NewGuid());
+        var vehicleId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+        var range = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(4)).Value;
+
+        var placeResult = await harness.Service.PlaceHoldAsync(vehicleId, bookingId, range, TimeSpan.FromHours(2));
+        placeResult.IsSuccess.Should().BeTrue();
+
+        harness.DbContextMock
+            .Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateConcurrencyException("Simulated OCC conflict"));
+
+        var confirmResult = await harness.Service.ConfirmHoldAsync(vehicleId, bookingId);
+        confirmResult.IsFailure.Should().BeTrue();
+        confirmResult.Error.Code.Should().Be("availability.concurrent_operation");
+        confirmResult.Error.Type.Should().Be(ErrorType.Conflict);
     }
 
     [Fact]
@@ -301,12 +364,12 @@ public class AvailabilityApiServiceTests
 
         var confirmConcurrency = await harness.Service.ConfirmHoldAsync(vehicleId, bookingId);
         confirmConcurrency.IsFailure.Should().BeTrue();
-        confirmConcurrency.Error.Code.Should().Be("availability.hold_not_found_or_expired");
-        confirmConcurrency.Error.Type.Should().Be(ErrorType.NotFound);
+        confirmConcurrency.Error.Code.Should().Be("availability.concurrent_operation");
+        confirmConcurrency.Error.Type.Should().Be(ErrorType.Conflict);
 
         var releaseConcurrency = await harness.Service.ReleaseHoldAsync(vehicleId, bookingId);
         releaseConcurrency.IsFailure.Should().BeTrue();
-        releaseConcurrency.Error.Code.Should().Be("availability.slot_unavailable");
+        releaseConcurrency.Error.Code.Should().Be("availability.concurrent_operation");
         releaseConcurrency.Error.Type.Should().Be(ErrorType.Conflict);
     }
 

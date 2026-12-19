@@ -24,4 +24,6 @@ internal static class AvailabilityErrors
 
     public static Error NotCalendarOwner => Error.Forbidden("availability.not_calendar_owner", "Only the vehicle owner can manage this calendar.");
 
+    public static Error ConcurrentOperation => Error.Conflict("availability.concurrent_operation", "Vehicle calendar is busy due to a concurrent operation. Please retry.");
+
 }

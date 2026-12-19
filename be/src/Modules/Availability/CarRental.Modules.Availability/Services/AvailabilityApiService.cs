@@ -186,7 +186,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             ct);
 
         if (vehicleLock is null)
-            return AvailabilityErrors.HoldNotFoundOrExpired;
+            return AvailabilityErrors.ConcurrentOperation;
 
         for (var attempt = 0; attempt <= MaxConcurrencyRetries; attempt++)
         {
@@ -201,7 +201,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             var saveOutcome = await TrySaveChangesWithRetryAsync(
                 vehicleId,
                 attempt,
-                AvailabilityErrors.HoldNotFoundOrExpired,
+                AvailabilityErrors.ConcurrentOperation,
                 handleUniqueViolation: false,
                 ct);
 
@@ -214,7 +214,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             return saveOutcome.Result;
         }
 
-        return AvailabilityErrors.HoldNotFoundOrExpired;
+        return AvailabilityErrors.ConcurrentOperation;
     }
 
     public async Task<Result> ConfirmHoldAsync(
@@ -233,7 +233,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             ct);
 
         if (vehicleLock is null)
-            return AvailabilityErrors.HoldNotFoundOrExpired;
+            return AvailabilityErrors.ConcurrentOperation;
 
         for (var attempt = 0; attempt <= MaxConcurrencyRetries; attempt++)
         {
@@ -248,7 +248,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             var saveOutcome = await TrySaveChangesWithRetryAsync(
                 vehicleId,
                 attempt,
-                AvailabilityErrors.HoldNotFoundOrExpired,
+                AvailabilityErrors.ConcurrentOperation,
                 handleUniqueViolation: false,
                 ct);
 
@@ -261,7 +261,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             return saveOutcome.Result;
         }
 
-        return AvailabilityErrors.HoldNotFoundOrExpired;
+        return AvailabilityErrors.ConcurrentOperation;
     }
 
     public async Task<Result> ReleaseHoldAsync(
@@ -295,7 +295,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             var saveOutcome = await TrySaveChangesWithRetryAsync(
                 vehicleId,
                 attempt,
-                AvailabilityErrors.SlotUnavailable,
+                AvailabilityErrors.ConcurrentOperation,
                 handleUniqueViolation: false,
                 ct);
 
@@ -308,7 +308,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             return saveOutcome.Result;
         }
 
-        return AvailabilityErrors.SlotUnavailable;
+        return AvailabilityErrors.ConcurrentOperation;
     }
 
     public async Task<Result<CalendarEntryDto>> BlockAsync(
@@ -427,7 +427,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             var saveOutcome = await TrySaveChangesWithRetryAsync(
                 vehicleId,
                 attempt,
-                AvailabilityErrors.SlotUnavailable,
+                AvailabilityErrors.ConcurrentOperation,
                 handleUniqueViolation: false,
                 ct);
 
@@ -440,7 +440,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             return saveOutcome.Result;
         }
 
-        return AvailabilityErrors.SlotUnavailable;
+        return AvailabilityErrors.ConcurrentOperation;
     }
 
     private async Task<IDbContextTransaction?> BeginRelationalTransactionAsync(CancellationToken ct)
