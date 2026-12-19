@@ -998,6 +998,35 @@ public class BookingsApiServiceTests
         bikeWithIdp.IsSuccess.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task CreateAsync_ShouldSnapshotKmLimitAndOverKmFeeAndExposeInRentalDetails()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        harness.PricingMock
+            .Setup(x => x.GetQuoteAsync(vehicleId, It.IsAny<DateTimeRange>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new QuoteDto(
+                vehicleId,
+                Money.Of(2_000_000),
+                Money.Of(5_000_000),
+                220,
+                Money.Of(6_500),
+                [new QuoteLineDto("BaseRate", "Rent", Money.Of(2_000_000))],
+                null)));
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(2), Now.AddDays(4), "HCMC", false, null));
+        created.IsSuccess.Should().BeTrue();
+
+        var details = await harness.Service.GetRentalDetailsAsync(created.Value.Id);
+        details.IsSuccess.Should().BeTrue();
+        details.Value.KmLimitPerDay.Should().Be(220);
+        details.Value.OverKmFeePerKm.Should().Be(6_500m);
+    }
+
     private static (
         BookingApiService Service,
         Guid OwnerId,

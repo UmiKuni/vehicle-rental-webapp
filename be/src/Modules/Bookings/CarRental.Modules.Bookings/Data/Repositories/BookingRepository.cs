@@ -69,22 +69,28 @@ internal sealed class BookingRepository(BookingDbContext db) : IBookingRepositor
 
     public async Task<IReadOnlyList<BookingId>> GetExpiredPendingIdsAsync(
         DateTimeOffset holdCutoff,
+        int maxBatchSize = 100,
         CancellationToken ct = default) =>
         await db.Bookings
             .AsNoTracking()
             .Where(b => b.Status == BookingStatus.Pending && b.CreatedAt <= holdCutoff)
+            .OrderBy(b => b.CreatedAt)
             .Select(b => b.Id)
+            .Take(maxBatchSize)
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<BookingId>> GetExpiredConfirmedIdsAsync(
         DateTimeOffset now,
+        int maxBatchSize = 100,
         CancellationToken ct = default) =>
         await db.Bookings
             .AsNoTracking()
             .Where(b => b.Status == BookingStatus.Confirmed
                         && b.PaymentDeadline != null
                         && b.PaymentDeadline <= now)
+            .OrderBy(b => b.PaymentDeadline)
             .Select(b => b.Id)
+            .Take(maxBatchSize)
             .ToListAsync(ct);
 
     public void Add(Booking booking) =>

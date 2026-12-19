@@ -25,10 +25,12 @@ internal interface IBookingRepository
 
     Task<IReadOnlyList<BookingId>> GetExpiredPendingIdsAsync(
         DateTimeOffset holdCutoff,
+        int maxBatchSize = 100,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<BookingId>> GetExpiredConfirmedIdsAsync(
         DateTimeOffset now,
+        int maxBatchSize = 100,
         CancellationToken ct = default);
 
     void Add(Booking booking);

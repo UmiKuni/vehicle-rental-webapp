@@ -28,6 +28,8 @@ internal class Booking : AggregateRoot<BookingId>
     public RentalPurpose Purpose { get; private set; }
     public string? PurposeNote { get; private set; }
     public DateTimeOffset? PaymentDeadline { get; private set; }
+    public int? KmLimitPerDay { get; private set; }
+    public Money? OverKmFeePerKm { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -49,7 +51,9 @@ internal class Booking : AggregateRoot<BookingId>
         string? purposeNote,
         IEnumerable<BookingLineItem> lineItems,
         CancellationPolicySnapshot policy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        int? kmLimitPerDay = null,
+        Money? overKmFeePerKm = null)
     {
         Id = id;
         CustomerId = customerId;
@@ -61,6 +65,8 @@ internal class Booking : AggregateRoot<BookingId>
         PickupLocation = pickupLocation.Trim();
         Purpose = purpose;
         PurposeNote = purposeNote;
+        KmLimitPerDay = kmLimitPerDay;
+        OverKmFeePerKm = overKmFeePerKm;
         CreatedAt = now;
         UpdatedAt = now;
         PolicySnapshot = policy;
@@ -120,7 +126,9 @@ internal class Booking : AggregateRoot<BookingId>
         DateTimeOffset now,
         BookingId? bookingId = null,
         RentalPurpose purpose = RentalPurpose.Personal,
-        string? purposeNote = null)
+        string? purposeNote = null,
+        int? kmLimitPerDay = null,
+        Money? overKmFeePerKm = null)
     {
         var inputValidation = ValidateCreateInput(customerId, vehicleId);
         if (inputValidation.IsFailure)
@@ -202,7 +210,9 @@ internal class Booking : AggregateRoot<BookingId>
             normalizedNote,
             lineItems,
             policy,
-            now);
+            now,
+            kmLimitPerDay,
+            overKmFeePerKm);
     }
 
     public Result Approve(Guid ownerId, DateTimeOffset now)

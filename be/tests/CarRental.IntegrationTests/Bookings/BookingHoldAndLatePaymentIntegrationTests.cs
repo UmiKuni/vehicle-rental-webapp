@@ -182,6 +182,16 @@ public class BookingHoldAndLatePaymentIntegrationTests : IntegrationTestBase
         created.Status.Should().Be(nameof(BookingStatus.Pending));
         created.HoldExpiresAt.Should().BeCloseTo(t0.AddHours(12), TimeSpan.FromSeconds(2));
 
+        // HND-04: Verify over-km pricing snapshot was persisted in PostgreSQL at booking creation
+        using (var scope = _timedFactory!.Services.CreateScope())
+        {
+            var bookingApi = scope.ServiceProvider.GetRequiredService<IBookingApi>();
+            var detailsResult = await bookingApi.GetRentalDetailsAsync(created.Id);
+            detailsResult.IsSuccess.Should().BeTrue();
+            detailsResult.Value.KmLimitPerDay.Should().Be(300);
+            detailsResult.Value.OverKmFeePerKm.Should().Be(5_000m);
+        }
+
         // 2. T+11h: Owner approves booking -> Confirmed, PaymentDeadline = T+13h, Availability hold extended to T+13h
         _clock.SetUtcNow(t0.AddHours(11));
         var approveResp = await ownerClient.PutAsync($"/api/bookings/{created.Id}/approve", null);
