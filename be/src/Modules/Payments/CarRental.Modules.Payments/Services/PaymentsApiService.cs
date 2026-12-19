@@ -184,31 +184,29 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (request is null)
             return PaymentsErrors.WebhookInvalidOrder;
 
-        if (!_gateway.VerifyWebhookSignature(request))
-            return PaymentsErrors.InvalidSignature;
+        if (!Guid.TryParse(request.OrderId, out var orderGuid) || orderGuid == Guid.Empty)
+            return PaymentsErrors.WebhookInvalidOrder;
 
         if (string.IsNullOrWhiteSpace(request.TransactionId))
             return PaymentsErrors.InvalidTransactionId;
 
         var transactionId = request.TransactionId.Trim();
-        if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
-            return new PaymentWebhookResponseDto(true, "Webhook already processed.");
-
-        if (!Guid.TryParse(request.OrderId, out var orderGuid) || orderGuid == Guid.Empty)
-            return PaymentsErrors.WebhookInvalidOrder;
-
         var bookingId = await ResolveBookingIdForOrderAsync(orderGuid, ct);
         await using var bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
         if (_lockProvider is not null && bookingLock is null)
             return PaymentsErrors.ConcurrentOperation;
 
-        if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
-            return new PaymentWebhookResponseDto(true, "Webhook already processed.");
+        _repository.ClearChangeTracker();
 
         var payment = await LookupPaymentByOrderGuidAsync(orderGuid, ct);
-
         if (payment is null)
             return PaymentsErrors.PaymentNotFound;
+
+        if (!_gateway.VerifyWebhookSignature(payment.Method, request))
+            return PaymentsErrors.InvalidSignature;
+
+        if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
+            return new PaymentWebhookResponseDto(true, "Webhook already processed.");
 
         var amountCheck = payment.EnsureMatchesAmount(request.Amount);
         if (amountCheck.IsFailure)
@@ -218,7 +216,7 @@ internal sealed class PaymentsApiService : IPaymentsApi
         var payloadJson = JsonSerializer.Serialize(request);
 
         return string.Equals(request.ResponseCode?.Trim(), "00", StringComparison.Ordinal)
-            ? await HandleWebhookSuccessAsync(payment, transactionId, payloadJson, now, ct)
+            ? await HandleWebhookSuccessAsync(payment, transactionId, payloadJson, now, ct, actualMethod: payment.Method)
             : await HandleWebhookFailureAsync(payment, transactionId, request.ResponseCode, payloadJson, now, ct);
     }
 
@@ -399,19 +397,23 @@ internal sealed class PaymentsApiService : IPaymentsApi
                 return MapPaymentDetail(payment);
             }
 
-            if (!_gateway.IsWebhookAmountValid(
-                    payment.Method,
-                    payment.Amount.Amount,
-                    payment.Amount.Currency,
-                    notification.Amount,
-                    notification.Currency))
+            if (!IsNotificationAmountValid(payment, notification))
             {
                 return PaymentsErrors.AmountMismatch;
             }
 
             var now = _clock.GetUtcNow();
             var processResult = notification.IsSuccess
-                ? await HandleWebhookSuccessAsync(payment, transactionId, notification.RawPayloadJson, now, ct)
+                ? await HandleWebhookSuccessAsync(
+                    payment,
+                    transactionId,
+                    notification.RawPayloadJson,
+                    now,
+                    ct,
+                    actualMethod: notification.Method,
+                    gatewayPayDate: notification.GatewayPayDate,
+                    gatewayCurrency: notification.Currency,
+                    gatewayAmount: notification.Amount)
                 : await HandleWebhookFailureAsync(payment, transactionId, notification.ResponseCode, notification.RawPayloadJson, now, ct);
 
             if (processResult.IsFailure)
@@ -468,7 +470,11 @@ internal sealed class PaymentsApiService : IPaymentsApi
                 payment.Amount.Amount,
                 payment.Amount.Currency,
                 trimmedReason,
-                payment.CompletedAt),
+                payment.CompletedAt,
+                GatewayPayDate: payment.GatewayPayDate,
+                GatewayCurrency: payment.GatewayCurrency,
+                GatewayAmount: payment.GatewayAmount,
+                ExchangeRateSnapshot: payment.ExchangeRateSnapshot),
             ct);
 
         if (gatewayResult.IsFailure)
@@ -490,29 +496,27 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (refundResult.IsFailure)
             return refundResult.Error;
 
+        var rentRefunded = payment.CalculateManualRentRefundPortion(refundMoneyResult.Value, priorRefunded);
+        var paymentRefundedEvent = new PaymentRefunded(
+            Guid.CreateVersion7(),
+            gatewayResult.Value.ProcessedAt,
+            payment.BookingId,
+            payment.Id.Value,
+            refundMoneyResult.Value,
+            payment.Status == PaymentStatus.Refunded,
+            trimmedReason,
+            RentRefundedAmount: rentRefunded,
+            IsLatePaymentRefund: false);
+
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await _outbox.SaveChangesAndPublishAsync(_dbContext, paymentRefundedEvent, ct);
         }
         catch (DbUpdateConcurrencyException)
         {
             _repository.ClearChangeTracker();
             return PaymentsErrors.ConcurrentOperation;
         }
-
-        var rentRefunded = payment.CalculateManualRentRefundPortion(refundMoneyResult.Value, priorRefunded);
-        await _outbox.PublishAsync(
-            new PaymentRefunded(
-                Guid.CreateVersion7(),
-                gatewayResult.Value.ProcessedAt,
-                payment.BookingId,
-                payment.Id.Value,
-                refundMoneyResult.Value,
-                payment.Status == PaymentStatus.Refunded,
-                trimmedReason,
-                RentRefundedAmount: rentRefunded,
-                IsLatePaymentRefund: false),
-            ct);
 
         var totalRefunded = payment.RefundedAmount.Amount;
         return new PaymentRefundDto(
@@ -580,6 +584,41 @@ internal sealed class PaymentsApiService : IPaymentsApi
 
         await _dbContext.SaveChangesAsync(ct);
         return MapDepositAction(deposit, now);
+    }
+
+    public async Task<Result> DeductDepositForBookingAsync(
+        Guid bookingId,
+        decimal amount,
+        string reason,
+        CancellationToken ct = default)
+    {
+        if (bookingId == Guid.Empty || amount <= 0m)
+            return Result.Success();
+
+        var deposit = await _repository.GetDepositByBookingIdAsync(bookingId, ct);
+        if (deposit is null)
+            return Result.Success();
+
+        var clampedAmount = Math.Min(amount, deposit.Amount.Amount);
+        var deductMoneyResult = ToMoneyResult(clampedAmount, PaymentsErrors.InvalidDeductAmount, allowZero: false, deposit.Amount.Currency);
+        if (deductMoneyResult.IsFailure)
+            return deductMoneyResult.Error;
+
+        var now = _clock.GetUtcNow();
+        var deductResult = deposit.Deduct(deductMoneyResult.Value, now, reason);
+        if (deductResult.IsFailure)
+            return deductResult;
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _repository.ClearChangeTracker();
+            return PaymentsErrors.ConcurrentOperation;
+        }
     }
 
     public async Task<Result> FreezeDepositAsync(Guid bookingId, CancellationToken ct = default)
@@ -676,19 +715,23 @@ internal sealed class PaymentsApiService : IPaymentsApi
             if (payment is null)
                 return PaymentsErrors.PaymentNotFound;
 
-            if (!_gateway.IsWebhookAmountValid(
-                    payment.Method,
-                    payment.Amount.Amount,
-                    payment.Amount.Currency,
-                    notification.Amount,
-                    notification.Currency))
+            if (!IsNotificationAmountValid(payment, notification))
             {
                 return PaymentsErrors.AmountMismatch;
             }
 
             var now = _clock.GetUtcNow();
             return notification.IsSuccess
-                ? await HandleWebhookSuccessAsync(payment, transactionId, notification.RawPayloadJson, now, ct)
+                ? await HandleWebhookSuccessAsync(
+                    payment,
+                    transactionId,
+                    notification.RawPayloadJson,
+                    now,
+                    ct,
+                    actualMethod: notification.Method,
+                    gatewayPayDate: notification.GatewayPayDate,
+                    gatewayCurrency: notification.Currency,
+                    gatewayAmount: notification.Amount)
                 : await HandleWebhookFailureAsync(payment, transactionId, notification.ResponseCode, notification.RawPayloadJson, now, ct);
         }
         finally
@@ -713,7 +756,13 @@ internal sealed class PaymentsApiService : IPaymentsApi
         if (maxExpiresAt.HasValue && now >= maxExpiresAt.Value)
             return PaymentsErrors.PaymentWindowClosingSoon;
 
-        var paymentResult = await GetOrCreatePendingPaymentAsync(
+        await using var bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
+        if (_lockProvider is not null && bookingLock is null)
+            return PaymentsErrors.ConcurrentOperation;
+
+        _repository.ClearChangeTracker();
+
+        var paymentResult = await GetOrCreatePendingPaymentCoreAsync(
             bookingId,
             method,
             now,
@@ -744,10 +793,31 @@ internal sealed class PaymentsApiService : IPaymentsApi
         var trimmedReferenceId = string.IsNullOrWhiteSpace(session.GatewayReferenceId)
             ? null
             : session.GatewayReferenceId.Trim();
+        var needsSave = false;
+
         if (!string.Equals(payment.GatewayReferenceId, trimmedReferenceId, StringComparison.Ordinal))
         {
             payment.SetGatewayReferenceId(trimmedReferenceId);
-            await _dbContext.SaveChangesAsync(ct);
+            needsSave = true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(session.GatewayCurrency) && session.GatewayAmount.HasValue)
+        {
+            payment.SetGatewayQuoteSnapshot(session.GatewayCurrency, session.GatewayAmount, session.ExchangeRateSnapshot);
+            needsSave = true;
+        }
+
+        if (needsSave)
+        {
+            try
+            {
+                await _dbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _repository.ClearChangeTracker();
+                return PaymentsErrors.ConcurrentOperation;
+            }
         }
 
         return new PaymentCheckoutDto(
@@ -760,17 +830,13 @@ internal sealed class PaymentsApiService : IPaymentsApi
             session.ExpiresAt);
     }
 
-    private async Task<Result<Payment>> GetOrCreatePendingPaymentAsync(
+    private async Task<Result<Payment>> GetOrCreatePendingPaymentCoreAsync(
         Guid bookingId,
         PaymentMethod method,
         DateTimeOffset now,
         Func<DateTimeOffset, Result<Payment>> createPayment,
         CancellationToken ct)
     {
-        await using var bookingLock = await TryAcquireBookingLockAsync(bookingId, ct);
-        if (_lockProvider is not null && bookingLock is null)
-            return PaymentsErrors.ConcurrentOperation;
-
         var existing = await _repository.GetPendingPaymentByBookingIdAsync(bookingId, ct);
         if (existing is not null)
         {
@@ -781,7 +847,16 @@ internal sealed class PaymentsApiService : IPaymentsApi
             if (updateMethodResult.IsFailure)
                 return updateMethodResult.Error;
 
-            await _dbContext.SaveChangesAsync(ct);
+            try
+            {
+                await _dbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _repository.ClearChangeTracker();
+                return PaymentsErrors.ConcurrentOperation;
+            }
+
             return existing;
         }
 
@@ -795,7 +870,16 @@ internal sealed class PaymentsApiService : IPaymentsApi
             return setMethodResult.Error;
 
         _repository.AddPayment(payment);
-        await _dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _repository.ClearChangeTracker();
+            return PaymentsErrors.ConcurrentOperation;
+        }
+
         return payment;
     }
 
@@ -804,11 +888,16 @@ internal sealed class PaymentsApiService : IPaymentsApi
         string transactionId,
         string payloadJson,
         DateTimeOffset now,
-        CancellationToken ct)
+        CancellationToken ct,
+        PaymentMethod? actualMethod = null,
+        string? gatewayPayDate = null,
+        string? gatewayCurrency = null,
+        decimal? gatewayAmount = null)
     {
         if (await _repository.HasWebhookBeenProcessedAsync(transactionId, ct))
             return new PaymentWebhookResponseDto(true, "Webhook already processed.");
 
+        var effectiveMethod = actualMethod ?? payment.Method;
         var detailsResult = await _bookingApi.GetRentalDetailsAsync(payment.BookingId, ct);
         if (detailsResult.IsFailure)
             return detailsResult.Error;
@@ -838,7 +927,11 @@ internal sealed class PaymentsApiService : IPaymentsApi
                 payloadJson,
                 lateReason,
                 now,
-                ct);
+                ct,
+                effectiveMethod,
+                gatewayPayDate,
+                gatewayCurrency,
+                gatewayAmount);
         }
 
         if (!isAlreadyPaidByThisPayment)
@@ -859,14 +952,25 @@ internal sealed class PaymentsApiService : IPaymentsApi
                         payloadJson,
                         boundaryReason,
                         now,
-                        ct);
+                        ct,
+                        effectiveMethod,
+                        gatewayPayDate,
+                        gatewayCurrency,
+                        gatewayAmount);
                 }
 
                 return markPaidResult.Error;
             }
         }
 
-        var markResult = payment.MarkSuccess(transactionId, now);
+        if (payment.Method != effectiveMethod)
+        {
+            var alignMethodResult = payment.SetPaymentMethod(effectiveMethod);
+            if (alignMethodResult.IsFailure)
+                return alignMethodResult.Error;
+        }
+
+        var markResult = payment.MarkSuccess(transactionId, now, gatewayPayDate);
         if (markResult.IsFailure)
             return markResult.Error;
 
@@ -875,9 +979,8 @@ internal sealed class PaymentsApiService : IPaymentsApi
             return depositHoldResult.Error;
 
         _repository.AddWebhookInbox(new WebhookInbox(transactionId, now, payloadJson));
-        await _dbContext.SaveChangesAsync(ct);
-
-        await _outbox.PublishAsync(
+        await _outbox.SaveChangesAndPublishAsync(
+            _dbContext,
             new PaymentSucceeded(
                 Guid.CreateVersion7(),
                 now,
@@ -898,8 +1001,21 @@ internal sealed class PaymentsApiService : IPaymentsApi
         string payloadJson,
         string reason,
         DateTimeOffset now,
-        CancellationToken ct)
+        CancellationToken ct,
+        PaymentMethod? actualMethod = null,
+        string? gatewayPayDate = null,
+        string? gatewayCurrency = null,
+        decimal? gatewayAmount = null)
     {
+        var effectiveMethod = actualMethod ?? payment.Method;
+        var effectiveGatewayCurrency = !string.IsNullOrWhiteSpace(gatewayCurrency)
+            ? gatewayCurrency
+            : payment.GatewayCurrency;
+        var effectiveGatewayAmount = gatewayAmount is > 0m
+            ? gatewayAmount
+            : payment.GatewayAmount;
+        var effectiveExchangeRate = payment.ExchangeRateSnapshot;
+
         var existing = await _repository.GetLatePaymentRefundByTransactionIdAsync(transactionId, ct);
         if (existing is null)
         {
@@ -907,12 +1023,16 @@ internal sealed class PaymentsApiService : IPaymentsApi
                 payment.BookingId,
                 payment.Id.Value,
                 customerId,
-                payment.Method,
+                effectiveMethod,
                 transactionId,
                 payment.Amount,
                 originalPaymentCompletedAt: now,
                 recordedAt: now,
-                reason: reason);
+                reason: reason,
+                gatewayPayDate: gatewayPayDate,
+                gatewayCurrency: effectiveGatewayCurrency,
+                gatewayAmount: effectiveGatewayAmount,
+                exchangeRateSnapshot: effectiveExchangeRate);
 
             _repository.AddLatePaymentRefund(latePayment);
         }
@@ -922,11 +1042,10 @@ internal sealed class PaymentsApiService : IPaymentsApi
             _repository.AddWebhookInbox(new WebhookInbox(transactionId, now, payloadJson));
         }
 
-        await _dbContext.SaveChangesAsync(ct);
-
         if (existing is null)
         {
-            await _outbox.PublishAsync(
+            await _outbox.SaveChangesAndPublishAsync(
+                _dbContext,
                 new LatePaymentReceivedForExpiredBooking(
                     Guid.CreateVersion7(),
                     now,
@@ -934,10 +1053,14 @@ internal sealed class PaymentsApiService : IPaymentsApi
                     payment.Id.Value,
                     customerId,
                     payment.Amount,
-                    payment.Method,
+                    effectiveMethod,
                     transactionId,
                     reason),
                 ct);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(ct);
         }
 
         _logger.LogWarning(
@@ -945,12 +1068,29 @@ internal sealed class PaymentsApiService : IPaymentsApi
             transactionId,
             payment.Amount.Amount,
             payment.Amount.Currency,
-            payment.Method,
+            effectiveMethod,
             payment.BookingId,
             payment.Id.Value,
             reason);
 
         return new PaymentWebhookResponseDto(true, "Late payment recorded for automatic refund.");
+    }
+
+    private bool IsNotificationAmountValid(Payment payment, GatewayWebhookNotification notification)
+    {
+        if (!string.IsNullOrWhiteSpace(payment.GatewayCurrency)
+            && payment.GatewayAmount.HasValue
+            && string.Equals(notification.Currency, payment.GatewayCurrency, StringComparison.OrdinalIgnoreCase))
+        {
+            return notification.Amount == payment.GatewayAmount.Value;
+        }
+
+        return _gateway.IsWebhookAmountValid(
+            notification.Method,
+            payment.Amount.Amount,
+            payment.Amount.Currency,
+            notification.Amount,
+            notification.Currency);
     }
 
     private async Task<Result<PaymentWebhookResponseDto>> HandleWebhookFailureAsync(
@@ -967,9 +1107,8 @@ internal sealed class PaymentsApiService : IPaymentsApi
             return markFailedResult.Error;
 
         _repository.AddWebhookInbox(new WebhookInbox(transactionId, now, payloadJson));
-        await _dbContext.SaveChangesAsync(ct);
-
-        await _outbox.PublishAsync(
+        await _outbox.SaveChangesAndPublishAsync(
+            _dbContext,
             new PaymentFailed(Guid.CreateVersion7(), now, payment.BookingId, payment.Id.Value, failureReason),
             ct);
 
@@ -1050,19 +1189,8 @@ internal sealed class PaymentsApiService : IPaymentsApi
             : PaymentsErrors.NotOwner;
     }
 
-    private static string? ExtractClientIp(HttpContext? httpContext)
-    {
-        if (httpContext is null)
-            return null;
-
-        if (httpContext.Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor)
-            && !string.IsNullOrWhiteSpace(forwardedFor))
-        {
-            return forwardedFor.ToString();
-        }
-
-        return httpContext.Connection.RemoteIpAddress?.ToString();
-    }
+    private static string? ExtractClientIp(HttpContext? httpContext) =>
+        httpContext?.Connection.RemoteIpAddress?.ToString();
 
     private static Result<Money> ToMoneyResult(
         decimal amount,

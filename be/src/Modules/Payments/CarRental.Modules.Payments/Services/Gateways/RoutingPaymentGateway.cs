@@ -27,7 +27,12 @@ internal sealed class RoutingPaymentGateway(
     }
 
     public bool VerifyWebhookSignature(PaymentWebhookRequest request) =>
-        _providers.Values.Any(p => p.VerifyWebhookSignature(request));
+        // Require explicit payment method so signatures cannot be forged across providers.
+        false;
+
+    public bool VerifyWebhookSignature(PaymentMethod method, PaymentWebhookRequest request) =>
+        _providers.TryGetValue(method, out var provider)
+        && provider.VerifyWebhookSignature(request);
 
     public Task<Result<GatewayWebhookNotification>> ParseAndVerifyWebhookAsync(
         GatewayRawWebhook webhook,

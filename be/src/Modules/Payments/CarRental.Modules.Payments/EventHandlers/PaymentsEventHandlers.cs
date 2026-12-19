@@ -191,11 +191,14 @@ public sealed class PaymentsEventHandlers
         if (deposit is not null && deposit.Release(now).IsSuccess)
             changed = true;
 
-        if (changed)
-            await dbContext.SaveChangesAsync(ct);
-
         if (refundedEvent is not null && outbox is not null)
-            await outbox.PublishAsync(refundedEvent, ct);
+        {
+            await outbox.SaveChangesAndPublishAsync(dbContext, refundedEvent, ct);
+        }
+        else if (changed)
+        {
+            await dbContext.SaveChangesAsync(ct);
+        }
     }
 
     internal async Task Handle(

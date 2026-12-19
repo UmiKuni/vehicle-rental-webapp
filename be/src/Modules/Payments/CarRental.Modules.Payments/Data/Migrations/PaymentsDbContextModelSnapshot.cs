@@ -89,6 +89,24 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
 
+                    b.Property<decimal?>("ExchangeRateSnapshot")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate_snapshot");
+
+                    b.Property<decimal?>("GatewayAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gateway_amount");
+
+                    b.Property<string>("GatewayCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("gateway_currency");
+
+                    b.Property<string>("GatewayPayDate")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("gateway_pay_date");
+
                     b.Property<string>("GatewayTransactionId")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -143,6 +161,12 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("status");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
@@ -175,10 +199,28 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<decimal?>("ExchangeRateSnapshot")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate_snapshot");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("failure_reason");
+
+                    b.Property<decimal?>("GatewayAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gateway_amount");
+
+                    b.Property<string>("GatewayCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("gateway_currency");
+
+                    b.Property<string>("GatewayPayDate")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("gateway_pay_date");
 
                     b.Property<string>("GatewayReferenceId")
                         .HasMaxLength(128)

@@ -19,7 +19,10 @@ internal sealed record GatewayCheckoutResult(
     string PaymentUrl,
     string QrCodeUrl,
     DateTimeOffset ExpiresAt,
-    string? GatewayReferenceId = null);
+    string? GatewayReferenceId = null,
+    string? GatewayCurrency = null,
+    decimal? GatewayAmount = null,
+    decimal? ExchangeRateSnapshot = null);
 
 internal sealed record GatewayRefundRequest(
     Guid PaymentId,
@@ -29,7 +32,12 @@ internal sealed record GatewayRefundRequest(
     decimal OriginalAmount,
     string Currency,
     string Reason,
-    DateTimeOffset? PaymentCompletedAt = null);
+    DateTimeOffset? PaymentCompletedAt = null,
+    string? IdempotencyKey = null,
+    string? GatewayPayDate = null,
+    string? GatewayCurrency = null,
+    decimal? GatewayAmount = null,
+    decimal? ExchangeRateSnapshot = null);
 
 internal sealed record GatewayRefundResult(
     string RefundTransactionId,
@@ -60,7 +68,8 @@ internal sealed record GatewayWebhookNotification(
     string RawPayloadJson,
     bool IsIgnored = false,
     string? IgnoredReason = null,
-    string? OrderIdToCapture = null);
+    string? OrderIdToCapture = null,
+    string? GatewayPayDate = null);
 
 internal interface IPaymentGateway
 {
@@ -69,6 +78,9 @@ internal interface IPaymentGateway
         CancellationToken ct = default);
 
     bool VerifyWebhookSignature(PaymentWebhookRequest request);
+
+    bool VerifyWebhookSignature(PaymentMethod method, PaymentWebhookRequest request) =>
+        VerifyWebhookSignature(request);
 
     Task<Result<GatewayWebhookNotification>> ParseAndVerifyWebhookAsync(
         GatewayRawWebhook webhook,

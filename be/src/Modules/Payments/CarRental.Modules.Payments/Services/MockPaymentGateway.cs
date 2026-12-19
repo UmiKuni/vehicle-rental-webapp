@@ -8,13 +8,15 @@ using CarRental.Modules.Payments.Entities;
 using CarRental.Modules.Payments.Errors;
 using CarRental.Modules.Payments.Services.Gateways;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace CarRental.Modules.Payments.Services;
 
 internal sealed class MockPaymentGateway(
     IConfiguration configuration,
     TimeProvider clock,
-    IPaymentsRepository? repository = null) : IPaymentGateway
+    IPaymentsRepository? repository = null,
+    IHostEnvironment? environment = null) : IPaymentGateway
 {
     private static readonly TimeSpan CheckoutTtl = TimeSpan.FromMinutes(15);
 
@@ -59,10 +61,16 @@ internal sealed class MockPaymentGateway(
 
         var configuredSecret = configuration["Payments:WebhookSecret"];
         if (!string.IsNullOrWhiteSpace(configuredSecret))
-            return string.Equals(request.Signature.Trim(), configuredSecret.Trim(), StringComparison.Ordinal);
+            return GatewayCrypto.FixedTimeEquals(request.Signature.Trim(), configuredSecret.Trim());
+
+        if (environment is not null && !environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
+            return false;
 
         return !string.Equals(request.Signature.Trim(), "INVALID", StringComparison.OrdinalIgnoreCase);
     }
+
+    public bool VerifyWebhookSignature(PaymentMethod method, PaymentWebhookRequest request) =>
+        VerifyWebhookSignature(request);
 
     public Task<Result<GatewayWebhookNotification>> ParseAndVerifyWebhookAsync(
         GatewayRawWebhook webhook,

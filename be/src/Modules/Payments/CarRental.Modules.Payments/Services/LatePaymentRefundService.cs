@@ -6,6 +6,7 @@ using CarRental.Modules.Payments.Contracts.Events;
 using CarRental.Modules.Payments.Data;
 using CarRental.Modules.Payments.Data.Repositories;
 using CarRental.Modules.Payments.Options;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -41,17 +42,32 @@ internal sealed class LatePaymentRefundService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var initialDelaySeconds = _options.LatePaymentRefundInitialDelaySeconds >= 0
+            ? _options.LatePaymentRefundInitialDelaySeconds
+            : 60;
         var intervalHours = _options.LatePaymentRefundIntervalHours > 0
             ? _options.LatePaymentRefundIntervalHours
             : 24;
         var interval = TimeSpan.FromHours(intervalHours);
 
+        if (initialDelaySeconds > 0)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(initialDelaySeconds), _clock, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(interval, _clock, stoppingToken);
                 await ProcessPendingRefundsOnceAsync(stoppingToken);
+                await Task.Delay(interval, _clock, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -85,21 +101,28 @@ internal sealed class LatePaymentRefundService : BackgroundService
             ? _options.LatePaymentRefundMaxAttempts
             : 5;
 
-        var pendingRecords = await repository.GetPendingLatePaymentRefundsAsync(maxAttempts, ct);
-        if (pendingRecords.Count == 0)
+        var pendingIds = (await repository.GetPendingLatePaymentRefundsAsync(maxAttempts, ct))
+            .Select(r => r.Id)
+            .ToList();
+        if (pendingIds.Count == 0)
             return 0;
 
         var refundedCount = 0;
 
-        foreach (var record in pendingRecords)
+        foreach (var recordId in pendingIds)
         {
             await using var recordLock = await _lockProvider.TryAcquireAsync(
-                $"lock:payments:late-refund:{record.Id:N}",
+                $"lock:payments:late-refund:{recordId:N}",
                 RecordLockTtl,
                 TimeSpan.Zero,
                 ct);
 
             if (recordLock is null)
+                continue;
+
+            repository.ClearChangeTracker();
+            var record = await repository.GetLatePaymentRefundByIdAsync(recordId, ct);
+            if (record is null || record.Status != LatePaymentRefundStatus.Pending || record.AttemptCount >= maxAttempts)
                 continue;
 
             var now = _clock.GetUtcNow();
@@ -111,7 +134,12 @@ internal sealed class LatePaymentRefundService : BackgroundService
                 record.Amount.Amount,
                 record.Amount.Currency,
                 RefundReason,
-                record.OriginalPaymentCompletedAt);
+                record.OriginalPaymentCompletedAt,
+                IdempotencyKey: $"late-refund-{record.Id:N}",
+                GatewayPayDate: record.GatewayPayDate,
+                GatewayCurrency: record.GatewayCurrency,
+                GatewayAmount: record.GatewayAmount,
+                ExchangeRateSnapshot: record.ExchangeRateSnapshot);
 
             if (record.Method == PaymentMethod.Transfer)
             {
@@ -125,7 +153,8 @@ internal sealed class LatePaymentRefundService : BackgroundService
                     "Manual bank/Napas disbursement required for late bank transfer payment.",
                     now);
 
-                await dbContext.SaveChangesAsync(ct);
+                if (!await TrySaveRecordAsync(dbContext, repository, record.Id, ct))
+                    continue;
 
                 _logger.LogWarning(
                     "ALERT [Admin Manual Review Required]: Late bank transfer payment {GatewayTransactionId} ({Amount} {Currency}) for Booking {BookingId} / Payment {PaymentId} requires manual bank refund disbursement (Reference: {RefundReference}).",
@@ -149,7 +178,8 @@ internal sealed class LatePaymentRefundService : BackgroundService
                         refundResult.Value.RefundTransactionId,
                         pendingReason,
                         now);
-                    await dbContext.SaveChangesAsync(ct);
+                    if (!await TrySaveRecordAsync(dbContext, repository, record.Id, ct))
+                        continue;
 
                     _logger.LogWarning(
                         "ALERT [Admin Manual Review Required]: Late payment refund {LatePaymentRefundId} for Booking {BookingId} / Payment {PaymentId} is pending at the gateway (RefundTxn={RefundTransactionId}); no completed-refund notification was sent.",
@@ -161,20 +191,19 @@ internal sealed class LatePaymentRefundService : BackgroundService
                 }
 
                 record.MarkRefunded(refundResult.Value.RefundTransactionId, refundResult.Value.ProcessedAt);
-                await dbContext.SaveChangesAsync(ct);
+                var refundedEvent = new PaymentRefunded(
+                    Guid.CreateVersion7(),
+                    refundResult.Value.ProcessedAt,
+                    record.BookingId,
+                    record.PaymentId,
+                    record.Amount,
+                    IsFullRefund: true,
+                    RefundReason,
+                    RentRefundedAmount: Money.Zero(record.Amount.Currency),
+                    IsLatePaymentRefund: true);
 
-                await outbox.PublishAsync(
-                    new PaymentRefunded(
-                        Guid.CreateVersion7(),
-                        refundResult.Value.ProcessedAt,
-                        record.BookingId,
-                        record.PaymentId,
-                        record.Amount,
-                        IsFullRefund: true,
-                        RefundReason,
-                        RentRefundedAmount: Money.Zero(record.Amount.Currency),
-                        IsLatePaymentRefund: true),
-                    ct);
+                if (!await TrySaveRecordAndPublishAsync(dbContext, repository, outbox, record.Id, refundedEvent, ct))
+                    continue;
 
                 refundedCount++;
                 _logger.LogInformation(
@@ -191,7 +220,8 @@ internal sealed class LatePaymentRefundService : BackgroundService
             {
                 var errorSummary = $"{refundResult.Error.Code}: {refundResult.Error.Message}";
                 record.RecordFailedAttempt(errorSummary, now, maxAttempts);
-                await dbContext.SaveChangesAsync(ct);
+                if (!await TrySaveRecordAsync(dbContext, repository, record.Id, ct))
+                    continue;
 
                 if (record.Status == LatePaymentRefundStatus.ManualReviewRequired)
                 {
@@ -220,5 +250,46 @@ internal sealed class LatePaymentRefundService : BackgroundService
         }
 
         return refundedCount;
+    }
+
+    private async Task<bool> TrySaveRecordAsync(
+        PaymentsDbContext dbContext,
+        IPaymentsRepository repository,
+        Guid recordId,
+        CancellationToken ct)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogWarning(ex, "Concurrency conflict updating LatePaymentRefund {LatePaymentRefundId}; skipping.", recordId);
+            repository.ClearChangeTracker();
+            return false;
+        }
+    }
+
+    private async Task<bool> TrySaveRecordAndPublishAsync<TEvent>(
+        PaymentsDbContext dbContext,
+        IPaymentsRepository repository,
+        IEventOutbox outbox,
+        Guid recordId,
+        TEvent integrationEvent,
+        CancellationToken ct)
+        where TEvent : class, IIntegrationEvent
+    {
+        try
+        {
+            await outbox.SaveChangesAndPublishAsync(dbContext, integrationEvent, ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogWarning(ex, "Concurrency conflict updating LatePaymentRefund {LatePaymentRefundId}; skipping.", recordId);
+            repository.ClearChangeTracker();
+            return false;
+        }
     }
 }

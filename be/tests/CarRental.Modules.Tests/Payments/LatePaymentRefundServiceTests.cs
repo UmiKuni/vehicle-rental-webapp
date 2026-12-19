@@ -44,7 +44,8 @@ public class LatePaymentRefundServiceTests
                 It.Is<GatewayRefundRequest>(r =>
                     r.GatewayTransactionId == "VNP-LATE-001"
                     && r.Amount == 4_500_000m
-                    && r.Method == PaymentMethod.VNPay),
+                    && r.Method == PaymentMethod.VNPay
+                    && r.IdempotencyKey == $"late-refund-{record.Id:N}"),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(new GatewayRefundResult("VNP-REF-999", 4_500_000m, Now)));
 
@@ -156,6 +157,8 @@ public class LatePaymentRefundServiceTests
         repoMock.Setup(r => r.GetPendingLatePaymentRefundsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int max, CancellationToken _) =>
                 records.Where(r => r.Status == LatePaymentRefundStatus.Pending && r.AttemptCount < max).ToList());
+        repoMock.Setup(r => r.GetLatePaymentRefundByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => records.SingleOrDefault(r => r.Id == id));
 
         var gatewayMock = new Mock<IPaymentGateway>();
         var outboxMock = new Mock<IEventOutbox>();

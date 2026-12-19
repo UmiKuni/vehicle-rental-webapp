@@ -13,6 +13,10 @@ internal class Payment : AggregateRoot<PaymentId>
     public PaymentStatus Status { get; private set; }
     public string? GatewayReferenceId { get; private set; }
     public string? GatewayTransactionId { get; private set; }
+    public string? GatewayCurrency { get; private set; }
+    public decimal? GatewayAmount { get; private set; }
+    public decimal? ExchangeRateSnapshot { get; private set; }
+    public string? GatewayPayDate { get; private set; }
     public PaymentMethod Method { get; private set; }
     public string? FailureReason { get; private set; }
     public Money DepositPortion { get; private set; } = null!;
@@ -119,7 +123,14 @@ internal class Payment : AggregateRoot<PaymentId>
         GatewayReferenceId = string.IsNullOrWhiteSpace(referenceId) ? null : referenceId.Trim();
     }
 
-    public Result MarkSuccess(string gatewayTransactionId, DateTimeOffset now)
+    public void SetGatewayQuoteSnapshot(string? currency, decimal? amount, decimal? exchangeRate)
+    {
+        GatewayCurrency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        GatewayAmount = amount;
+        ExchangeRateSnapshot = exchangeRate;
+    }
+
+    public Result MarkSuccess(string gatewayTransactionId, DateTimeOffset now, string? gatewayPayDate = null)
     {
         if (Status != PaymentStatus.Pending)
             return Result.Failure(PaymentsErrors.InvalidState("Pending", Status));
@@ -129,6 +140,7 @@ internal class Payment : AggregateRoot<PaymentId>
 
         Status = PaymentStatus.Success;
         GatewayTransactionId = gatewayTransactionId.Trim();
+        GatewayPayDate = string.IsNullOrWhiteSpace(gatewayPayDate) ? null : gatewayPayDate.Trim();
         CompletedAt = now;
 
         return Result.Success();

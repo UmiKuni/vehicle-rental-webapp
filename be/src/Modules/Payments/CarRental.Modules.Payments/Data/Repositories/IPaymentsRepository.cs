@@ -20,6 +20,8 @@ internal interface IPaymentsRepository
 
     Task<IReadOnlyList<Deposit>> GetDueDepositsForReleaseAsync(DateTimeOffset now, CancellationToken ct = default);
 
+    Task<LatePaymentRefund?> GetLatePaymentRefundByIdAsync(Guid id, CancellationToken ct = default);
+
     Task<LatePaymentRefund?> GetLatePaymentRefundByTransactionIdAsync(string gatewayTransactionId, CancellationToken ct = default);
 
     Task<IReadOnlyList<LatePaymentRefund>> GetPendingLatePaymentRefundsAsync(int maxAttempts, CancellationToken ct = default);

@@ -115,7 +115,18 @@ internal sealed class PayPalPaymentGateway(
             if (string.IsNullOrWhiteSpace(orderId) || string.IsNullOrWhiteSpace(approveUrl))
                 return PaymentsErrors.GatewayRequestFailed("PayPal", "PayPal order response did not include id or approval link.");
 
-            return new GatewayCheckoutResult(approveUrl, string.Empty, expiresAt, orderId);
+            var exchangeRateSnapshot = string.Equals(targetCurrency, "VND", StringComparison.OrdinalIgnoreCase)
+                ? 1m
+                : opts.ExchangeRate;
+
+            return new GatewayCheckoutResult(
+                approveUrl,
+                string.Empty,
+                expiresAt,
+                orderId,
+                targetCurrency,
+                convertedAmount,
+                exchangeRateSnapshot);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -189,19 +200,9 @@ internal sealed class PayPalPaymentGateway(
         }
     }
 
-    public bool VerifyWebhookSignature(PaymentWebhookRequest request)
-    {
-        if (request is null || string.IsNullOrWhiteSpace(request.Signature))
-            return false;
-
-        var secret = options.Value.ClientSecret;
-        if (string.IsNullOrWhiteSpace(secret))
-            return false;
-
-        var payload = GatewayCrypto.BuildUnifiedWebhookCanonicalPayload(request);
-        var expected = GatewayCrypto.ComputeHmacSha256Hex(secret.Trim(), payload);
-        return GatewayCrypto.FixedTimeEqualsHex(request.Signature, expected);
-    }
+    public bool VerifyWebhookSignature(PaymentWebhookRequest request) =>
+        // PayPal does not support static HMAC verification using ClientSecret; use /api/payments/webhooks/paypal.
+        false;
 
     public async Task<Result<GatewayWebhookNotification>> ParseAndVerifyWebhookAsync(
         GatewayRawWebhook webhook,
@@ -319,8 +320,43 @@ internal sealed class PayPalPaymentGateway(
             return PaymentsErrors.GatewayNotConfigured("PayPal");
         }
 
-        if (!TryConvertAmount(request.Amount, opts, out var targetCurrency, out var convertedAmount, out var formattedValue))
+        string targetCurrency;
+        decimal convertedAmount;
+        string formattedValue;
+        var isFullRefund = request.Amount >= request.OriginalAmount;
+
+        if (!string.IsNullOrWhiteSpace(request.GatewayCurrency) && request.GatewayAmount.HasValue && request.GatewayAmount.Value > 0m)
+        {
+            targetCurrency = request.GatewayCurrency.Trim().ToUpperInvariant();
+            if (isFullRefund)
+            {
+                convertedAmount = request.GatewayAmount.Value;
+            }
+            else if (string.Equals(targetCurrency, "VND", StringComparison.OrdinalIgnoreCase))
+            {
+                convertedAmount = Math.Min(
+                    request.GatewayAmount.Value,
+                    Math.Round(request.Amount, 0, MidpointRounding.AwayFromZero));
+            }
+            else if (request.ExchangeRateSnapshot.HasValue && request.ExchangeRateSnapshot.Value > 0m)
+            {
+                convertedAmount = Math.Min(
+                    request.GatewayAmount.Value,
+                    Math.Round(request.Amount / request.ExchangeRateSnapshot.Value, 2, MidpointRounding.AwayFromZero));
+            }
+            else if (!TryConvertAmount(request.Amount, opts, out targetCurrency, out convertedAmount, out _))
+            {
+                return PaymentsErrors.GatewayNotConfigured("PayPal");
+            }
+
+            formattedValue = string.Equals(targetCurrency, "VND", StringComparison.OrdinalIgnoreCase)
+                ? convertedAmount.ToString("0", CultureInfo.InvariantCulture)
+                : convertedAmount.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+        else if (!TryConvertAmount(request.Amount, opts, out targetCurrency, out convertedAmount, out formattedValue))
+        {
             return PaymentsErrors.GatewayNotConfigured("PayPal");
+        }
 
         if (convertedAmount < 0.01m)
             return PaymentsErrors.InvalidRefundAmount;
@@ -354,7 +390,9 @@ internal sealed class PayPalPaymentGateway(
             httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenResult.Value);
             httpRequest.Headers.TryAddWithoutValidation(
                 "PayPal-Request-Id",
-                $"{request.PaymentId:N}-{Guid.CreateVersion7():N}");
+                !string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                    ? request.IdempotencyKey.Trim()
+                    : $"{request.PaymentId:N}-{Guid.CreateVersion7():N}");
             httpRequest.Content = new StringContent(
                 JsonSerializer.Serialize(refundPayload),
                 Encoding.UTF8,

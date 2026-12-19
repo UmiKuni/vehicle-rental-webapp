@@ -45,6 +45,22 @@ internal sealed class LatePaymentRefundConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => x.GatewayTransactionId)
             .IsUnique();
 
+        builder.Property(x => x.GatewayPayDate)
+            .HasMaxLength(32)
+            .HasColumnName("gateway_pay_date");
+
+        builder.Property(x => x.GatewayCurrency)
+            .HasMaxLength(8)
+            .HasColumnName("gateway_currency");
+
+        builder.Property(x => x.GatewayAmount)
+            .HasColumnType("numeric(18,2)")
+            .HasColumnName("gateway_amount");
+
+        builder.Property(x => x.ExchangeRateSnapshot)
+            .HasColumnType("numeric(18,6)")
+            .HasColumnName("exchange_rate_snapshot");
+
         builder.OwnsOne(x => x.Amount, nav =>
         {
             nav.Property(m => m.Amount)
@@ -95,5 +111,9 @@ internal sealed class LatePaymentRefundConfiguration : IEntityTypeConfiguration<
 
         builder.Property(x => x.RefundedAt)
             .HasColumnName("refunded_at");
+
+        builder.Property(x => x.Version)
+            .IsRowVersion()
+            .HasColumnName("xmin");
     }
 }

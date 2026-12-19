@@ -238,7 +238,9 @@ internal sealed class StripePaymentGateway(
             httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.SecretKey.Trim());
             httpRequest.Headers.TryAddWithoutValidation(
                 "Idempotency-Key",
-                $"refund-{request.PaymentId:N}-{Guid.CreateVersion7():N}");
+                !string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                    ? request.IdempotencyKey.Trim()
+                    : $"refund-{request.PaymentId:N}-{Guid.CreateVersion7():N}");
             httpRequest.Content = new FormUrlEncodedContent(form);
 
             using var response = await client.SendAsync(httpRequest, ct);

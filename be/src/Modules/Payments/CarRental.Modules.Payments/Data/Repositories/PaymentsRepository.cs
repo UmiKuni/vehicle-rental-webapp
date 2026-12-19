@@ -46,6 +46,10 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
                         && d.ReleaseAfter <= now)
             .ToListAsync(ct);
 
+    public Task<LatePaymentRefund?> GetLatePaymentRefundByIdAsync(Guid id, CancellationToken ct = default) =>
+        db.LatePaymentRefunds
+            .SingleOrDefaultAsync(r => r.Id == id, ct);
+
     public Task<LatePaymentRefund?> GetLatePaymentRefundByTransactionIdAsync(
         string gatewayTransactionId,
         CancellationToken ct = default) =>

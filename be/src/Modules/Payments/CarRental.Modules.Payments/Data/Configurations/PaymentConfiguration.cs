@@ -77,6 +77,22 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .IsUnique()
             .HasFilter("gateway_transaction_id IS NOT NULL");
 
+        builder.Property(p => p.GatewayCurrency)
+            .HasMaxLength(8)
+            .HasColumnName("gateway_currency");
+
+        builder.Property(p => p.GatewayAmount)
+            .HasColumnType("numeric(18,2)")
+            .HasColumnName("gateway_amount");
+
+        builder.Property(p => p.ExchangeRateSnapshot)
+            .HasColumnType("numeric(18,6)")
+            .HasColumnName("exchange_rate_snapshot");
+
+        builder.Property(p => p.GatewayPayDate)
+            .HasMaxLength(32)
+            .HasColumnName("gateway_pay_date");
+
         builder.Property(p => p.Method)
             .HasConversion<string>()
             .HasMaxLength(32)

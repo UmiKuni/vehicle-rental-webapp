@@ -1002,6 +1002,8 @@ public class PaymentsApiServiceTests
                     req.PaymentId.ToString("N"))));
         gatewayMock.Setup(g => g.VerifyWebhookSignature(It.IsAny<PaymentWebhookRequest>()))
             .Returns((PaymentWebhookRequest req) => !string.IsNullOrWhiteSpace(req.Signature) && req.Signature != "INVALID");
+        gatewayMock.Setup(g => g.VerifyWebhookSignature(It.IsAny<PaymentMethod>(), It.IsAny<PaymentWebhookRequest>()))
+            .Returns((PaymentMethod _, PaymentWebhookRequest req) => !string.IsNullOrWhiteSpace(req.Signature) && req.Signature != "INVALID");
         gatewayMock.Setup(g => g.IsWebhookAmountValid(
                 It.IsAny<PaymentMethod>(),
                 It.IsAny<decimal>(),
