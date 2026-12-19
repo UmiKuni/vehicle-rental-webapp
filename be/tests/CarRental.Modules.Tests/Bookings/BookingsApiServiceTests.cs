@@ -270,6 +270,97 @@ public class BookingsApiServiceTests
     }
 
     [Fact]
+    public async Task ApproveAsync_WhenSaveChangesFails_ShouldRestoreOriginalPendingHoldExpiry()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        created.IsSuccess.Should().BeTrue();
+        var originalHoldExpiry = Now.Add(Booking.PendingHoldDuration);
+
+        harness.DbContextMock
+            .Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateConcurrencyException("Concurrent edit during approve"));
+
+        var approveResult = await harness.Service.ApproveAsync(created.Value.Id, harness.OwnerId);
+        approveResult.IsFailure.Should().BeTrue();
+        approveResult.Error.Code.Should().Be("booking.concurrent_modification");
+
+        harness.AvailabilityMock.Verify(
+            x => x.ExtendHoldAsync(vehicleId, created.Value.Id, Now.AddHours(2), It.IsAny<CancellationToken>()),
+            Times.Once);
+        harness.AvailabilityMock.Verify(
+            x => x.ExtendHoldAsync(vehicleId, created.Value.Id, originalHoldExpiry, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task MarkPaidAsync_WhenSaveFailsAndReloadedBookingIsCancelled_ShouldReleaseStrandedBookedSlot()
+    {
+        var harness = CreateHarness();
+        var customerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+        var paymentId = Guid.NewGuid();
+
+        var created = await harness.Service.CreateAsync(
+            customerId,
+            new CreateBookingRequest(vehicleId, Now.AddDays(3), Now.AddDays(5), "HCMC", false, null));
+        created.IsSuccess.Should().BeTrue();
+        (await harness.Service.ApproveAsync(created.Value.Id, harness.OwnerId)).IsSuccess.Should().BeTrue();
+
+        var cancelledInDb = harness.Bookings[created.Value.Id];
+        cancelledInDb.Cancel(customerId, "Customer cancelled concurrently", Now).IsSuccess.Should().BeTrue();
+
+        var staleConfirmed = Booking.Request(
+            customerId,
+            harness.OwnerId,
+            vehicleId,
+            DateTimeRange.Create(Now.AddDays(3), Now.AddDays(5)).Value,
+            "HCMC",
+            Money.Of(2_000_000),
+            null,
+            Money.Of(5_000_000),
+            null,
+            Now,
+            bookingId: BookingId.From(created.Value.Id)).Value;
+        staleConfirmed.Approve(harness.OwnerId, Now).IsSuccess.Should().BeTrue();
+
+        var repoMock = new Mock<IBookingRepository>();
+        repoMock.Setup(x => x.GetByIdAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(staleConfirmed);
+        repoMock.Setup(x => x.GetByIdReadOnlyAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cancelledInDb);
+
+        var dbMock = new Mock<BookingDbContext>(new DbContextOptionsBuilder<BookingDbContext>().Options);
+        dbMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateConcurrencyException("Booking cancelled concurrently"));
+
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+
+        var service = new BookingApiService(
+            dbMock.Object,
+            repoMock.Object,
+            harness.UsersMock.Object,
+            harness.FleetMock.Object,
+            harness.PricingMock.Object,
+            harness.AvailabilityMock.Object,
+            harness.OutboxMock.Object,
+            clockMock.Object);
+
+        var result = await service.MarkPaidAsync(staleConfirmed.Id.Value, paymentId, Now);
+        result.IsFailure.Should().BeTrue();
+        repoMock.Verify(x => x.ClearChangeTracker(), Times.Once);
+        harness.AvailabilityMock.Verify(
+            x => x.ReleaseHoldAsync(vehicleId, staleConfirmed.Id.Value, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task CancelAsync_WhenPaidWithPolicy_ShouldCalculatePenaltyRefundReleaseHoldAndPublishEvent()
     {
         var harness = CreateHarness();

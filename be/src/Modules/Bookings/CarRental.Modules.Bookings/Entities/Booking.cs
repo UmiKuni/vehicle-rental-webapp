@@ -261,6 +261,31 @@ internal class Booking : AggregateRoot<BookingId>
         return Result.Success();
     }
 
+    public Guid? GetPaidPaymentId()
+    {
+        const string marker = "Payment ID: ";
+        var paidEntry = _statusHistory
+            .Where(h => h.Status == BookingStatus.Paid && !string.IsNullOrWhiteSpace(h.Reason))
+            .OrderByDescending(h => h.ChangedAt)
+            .FirstOrDefault();
+
+        if (paidEntry?.Reason is null)
+            return null;
+
+        var startIndex = paidEntry.Reason.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (startIndex < 0)
+            return null;
+
+        var candidate = paidEntry.Reason[(startIndex + marker.Length)..].Trim();
+        var endIndex = candidate.IndexOf(')');
+        if (endIndex >= 0)
+            candidate = candidate[..endIndex].Trim();
+
+        return Guid.TryParse(candidate, out var paymentId) && paymentId != Guid.Empty
+            ? paymentId
+            : null;
+    }
+
     public bool IsExpiredAt(DateTimeOffset now) => Status switch
     {
         BookingStatus.Pending => CreatedAt.Add(PendingHoldDuration) <= now,

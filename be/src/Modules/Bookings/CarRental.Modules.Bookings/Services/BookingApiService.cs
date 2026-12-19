@@ -184,6 +184,7 @@ internal sealed class BookingApiService : IBookingApi
 
         var booking = bookingResult.Value;
         var now = _clock.GetUtcNow();
+        var originalHoldExpiresAt = booking.CreatedAt.Add(Booking.PendingHoldDuration);
         var approveResult = booking.Approve(ownerId, now);
         if (approveResult.IsFailure)
             return approveResult.Error;
@@ -196,9 +197,26 @@ internal sealed class BookingApiService : IBookingApi
         if (extendHoldResult.IsFailure)
             return extendHoldResult.Error;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        Result saveResult;
+        try
+        {
+            saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Unexpected exception saving approved Booking {BookingId}; attempting hold restoration.",
+                booking.Id.Value);
+            await TryRestorePendingHoldAsync(booking.VehicleId, booking.Id.Value, originalHoldExpiresAt);
+            throw;
+        }
+
         if (saveResult.IsFailure)
+        {
+            await TryRestorePendingHoldAsync(booking.VehicleId, booking.Id.Value, originalHoldExpiresAt);
             return saveResult.Error;
+        }
 
         var payableAmount = booking.GetPayableAmount();
         var depositPortion = booking.GetDepositAmount();
@@ -420,7 +438,35 @@ internal sealed class BookingApiService : IBookingApi
 
         var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
         if (saveResult.IsFailure)
+        {
+            _repository.ClearChangeTracker();
+            var reloadedResult = await GetBookingOrFailAsync(bookingId, readOnly: true, ct);
+            if (reloadedResult.IsSuccess)
+            {
+                var reloaded = reloadedResult.Value;
+                if (reloaded.Status == BookingStatus.Paid && reloaded.GetPaidPaymentId() == paymentId)
+                    return Result.Success();
+
+                if (reloaded.Status is BookingStatus.Cancelled or BookingStatus.Rejected or BookingStatus.Expired)
+                {
+                    var compensateResult = await _availabilityApi.ReleaseHoldAsync(
+                        booking.VehicleId,
+                        booking.Id.Value,
+                        CancellationToken.None);
+                    if (compensateResult.IsFailure)
+                    {
+                        _logger.LogWarning(
+                            "Failed to release stranded availability booking for terminal Booking {BookingId} ({Status}): {ErrorCode} {ErrorMessage}",
+                            booking.Id.Value,
+                            reloaded.Status,
+                            compensateResult.Error.Code,
+                            compensateResult.Error.Message);
+                    }
+                }
+            }
+
             return saveResult;
+        }
 
         await _eventOutbox.PublishAsync(
             new BookingPaid(
@@ -463,7 +509,41 @@ internal sealed class BookingApiService : IBookingApi
             booking.Purpose.ToString(),
             booking.PurposeNote,
             vehicleType,
-            booking.PaymentDeadline);
+            booking.PaymentDeadline,
+            booking.GetPaidPaymentId());
+    }
+
+    private async Task TryRestorePendingHoldAsync(Guid vehicleId, Guid bookingId, DateTimeOffset originalHoldExpiresAt)
+    {
+        if (originalHoldExpiresAt <= _clock.GetUtcNow())
+            return;
+
+        try
+        {
+            var restoreResult = await _availabilityApi.ExtendHoldAsync(
+                vehicleId,
+                bookingId,
+                originalHoldExpiresAt,
+                CancellationToken.None);
+
+            if (restoreResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to restore original pending hold expiry for Booking {BookingId} on Vehicle {VehicleId}: {ErrorCode} {ErrorMessage}",
+                    bookingId,
+                    vehicleId,
+                    restoreResult.Error.Code,
+                    restoreResult.Error.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Exception while restoring original pending hold expiry for Booking {BookingId} on Vehicle {VehicleId}.",
+                bookingId,
+                vehicleId);
+        }
     }
 
     public async Task<Result> StartTripAsync(

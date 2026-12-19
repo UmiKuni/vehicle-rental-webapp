@@ -89,4 +89,7 @@ internal sealed class BookingRepository(BookingDbContext db) : IBookingRepositor
 
     public void Add(Booking booking) =>
         db.Bookings.Add(booking);
+
+    public void ClearChangeTracker() =>
+        db.ChangeTracker.Clear();
 }

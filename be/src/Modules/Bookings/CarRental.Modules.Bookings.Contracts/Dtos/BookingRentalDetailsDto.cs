@@ -15,5 +15,6 @@ public sealed record BookingRentalDetailsDto(
     string Purpose = nameof(RentalPurpose.Personal),
     string? PurposeNote = null,
     string VehicleType = "Car",
-    DateTimeOffset? PaymentDeadline = null);
+    DateTimeOffset? PaymentDeadline = null,
+    Guid? PaidPaymentId = null);
 

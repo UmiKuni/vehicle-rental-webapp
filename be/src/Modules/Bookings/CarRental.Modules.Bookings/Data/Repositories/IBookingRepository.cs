@@ -32,4 +32,6 @@ internal interface IBookingRepository
         CancellationToken ct = default);
 
     void Add(Booking booking);
+
+    void ClearChangeTracker();
 }
