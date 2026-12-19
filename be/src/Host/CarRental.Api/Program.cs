@@ -30,7 +30,9 @@ using CarRental.Modules.Support;
 using CarRental.Modules.Support.Endpoints;
 using CarRental.Modules.Users;
 using CarRental.Modules.Users.Endpoints;
+using Microsoft.AspNetCore.HttpOverrides;
 using Scalar.AspNetCore;
+using System.Net;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -38,7 +40,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddImageStorage(builder.Configuration, builder.Environment);
 builder.Services.AddRedisInfrastructure(builder.Configuration, builder.Environment);
-builder.Services.AddDistributedRateLimiting(builder.Configuration);
+builder.Services.AddDistributedRateLimiting(builder.Configuration, builder.Environment);
 
 // Register modular monolith modules
 builder.Services
@@ -85,10 +87,22 @@ builder.Services.Configure<RouteHandlerOptions>(options =>
 
 builder.Services.AddCarRentalOpenApi();
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("100.64.0.0"), 10));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("192.168.0.0"), 16));
+});
+
 // Liveness endpoint for Azure Container Apps probes (GET /health).
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 if (app.Environment.IsDevelopment() && allowedOrigins.Length == 0)

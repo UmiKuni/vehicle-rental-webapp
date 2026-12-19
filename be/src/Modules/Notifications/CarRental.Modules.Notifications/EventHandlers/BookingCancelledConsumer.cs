@@ -1,12 +1,14 @@
 using CarRental.Modules.Bookings.Contracts.Events;
 using CarRental.Modules.Notifications.Contracts.Enums;
 using CarRental.Modules.Notifications.Services;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="BookingCancelled"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class BookingCancelledConsumer(NotificationDeliveryService notifications)
 {
     public async Task Consume(BookingCancelled @event, CancellationToken cancellationToken = default)

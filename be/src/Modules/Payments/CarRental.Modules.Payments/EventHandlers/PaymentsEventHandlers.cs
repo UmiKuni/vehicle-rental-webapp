@@ -17,6 +17,7 @@ using Wolverine.Attributes;
 namespace CarRental.Modules.Payments.EventHandlers;
 
 [WolverineHandler]
+[StickyHandler("payments-events")]
 public sealed class PaymentsEventHandlers
 {
     public Task Handle(BookingCancelled message, IServiceProvider services, CancellationToken ct = default) =>

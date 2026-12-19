@@ -10,6 +10,7 @@ using Wolverine.Attributes;
 namespace CarRental.Modules.Reporting.EventHandlers;
 
 [WolverineHandler]
+[StickyHandler("reporting-events")]
 public sealed class ReportingBookingLifecycleHandlers
 {
     public Task Handle(BookingConfirmed message, IServiceProvider services, CancellationToken ct = default) =>

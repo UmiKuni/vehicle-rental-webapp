@@ -7,6 +7,7 @@ using Wolverine.Attributes;
 namespace CarRental.Modules.Availability.EventHandlers;
 
 [WolverineHandler]
+[StickyHandler("availability-events")]
 public sealed class AvailabilityEventHandlers
 {
     public Task Handle(BookingCancelled message, IServiceProvider services, CancellationToken ct = default) =>

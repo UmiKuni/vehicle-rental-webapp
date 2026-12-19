@@ -1,5 +1,7 @@
 using System.Text.Json;
+using CarRental.BuildingBlocks.Results;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 
 namespace CarRental.Api.Infrastructure.ExceptionHandling;
 
@@ -44,6 +46,20 @@ internal sealed class ApiExceptionHandlingMiddleware
                 throw;
 
             await HandleUnauthorizedAsync(context, ex);
+        }
+        catch (DomainException ex)
+        {
+            if (context.Response.HasStarted)
+                throw;
+
+            await HandleDomainExceptionAsync(context, ex);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            if (context.Response.HasStarted)
+                throw;
+
+            await HandleConcurrencyExceptionAsync(context, ex);
         }
         catch (Exception ex)
         {
@@ -117,6 +133,52 @@ internal sealed class ApiExceptionHandlingMiddleware
                 status = StatusCodes.Status401Unauthorized,
                 detail = "Authentication is required or invalid.",
                 errorCode = "auth.unauthorized"
+            });
+    }
+
+    private Task HandleDomainExceptionAsync(HttpContext context, DomainException ex)
+    {
+        var errorCode = string.IsNullOrWhiteSpace(ex.Code) ? "domain.error" : ex.Code;
+
+        _logger.LogWarning(
+            ex,
+            "Domain exception processing {Method} {Path} ({ErrorCode}): {Message}",
+            context.Request.Method,
+            context.Request.Path,
+            errorCode,
+            ex.Message);
+
+        return WriteProblemResponseAsync(
+            context,
+            StatusCodes.Status400BadRequest,
+            new
+            {
+                type = "about:blank",
+                title = "Bad Request",
+                status = StatusCodes.Status400BadRequest,
+                detail = ex.Message,
+                errorCode
+            });
+    }
+
+    private Task HandleConcurrencyExceptionAsync(HttpContext context, DbUpdateConcurrencyException ex)
+    {
+        _logger.LogWarning(
+            ex,
+            "Concurrency conflict processing {Method} {Path}",
+            context.Request.Method,
+            context.Request.Path);
+
+        return WriteProblemResponseAsync(
+            context,
+            StatusCodes.Status409Conflict,
+            new
+            {
+                type = "about:blank",
+                title = "Conflict",
+                status = StatusCodes.Status409Conflict,
+                detail = "The resource was modified by another request. Please retry.",
+                errorCode = "concurrency.conflict"
             });
     }
 

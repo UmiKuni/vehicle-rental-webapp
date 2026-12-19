@@ -53,7 +53,6 @@ internal sealed class RateLimitingMiddleware
         {
             context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
             context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
-            context.Response.ContentType = "application/problem+json";
             await context.Response.WriteAsJsonAsync(new
             {
                 type = "about:blank",
@@ -61,7 +60,7 @@ internal sealed class RateLimitingMiddleware
                 status = StatusCodes.Status429TooManyRequests,
                 detail = "Rate limit exceeded. Please retry later.",
                 errorCode = "rate_limit.exceeded"
-            }, context.RequestAborted);
+            }, options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
             return;
         }
 
@@ -129,15 +128,6 @@ internal sealed class RateLimitingMiddleware
             : $"ip:{ResolveClientIp(context)}";
     }
 
-    private static string ResolveClientIp(HttpContext context)
-    {
-        if (context.Request.Headers.TryGetValue("X-Forwarded-For", out var forwarded))
-        {
-            var first = forwarded.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(first))
-                return first;
-        }
-
-        return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    }
+    private static string ResolveClientIp(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }

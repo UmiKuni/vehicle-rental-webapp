@@ -11,6 +11,7 @@ using CarRental.Modules.Pricing.Contracts.Events;
 using CarRental.Modules.Reporting.EventHandlers;
 using CarRental.Modules.Search.EventHandlers;
 using Wolverine;
+using Wolverine.Configuration;
 using Wolverine.ErrorHandling;
 using Wolverine.Postgresql;
 
@@ -57,6 +58,8 @@ public static class WolverineExtensions
                 opts.AutoBuildMessageStorageOnStartup = true;
             }
 
+            opts.MultipleHandlerBehavior = MultipleHandlerBehavior.Separated;
+
             // Discover handlers in all module assemblies (CarRental.Modules.*)
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()
                          .Where(a => a.GetName().Name?.StartsWith("CarRental.Modules.") == true))
@@ -72,25 +75,12 @@ public static class WolverineExtensions
             opts.Discovery.IncludeType<PaymentSucceededConsumer>();
             opts.Discovery.IncludeType<PaymentRefundedConsumer>();
             opts.Discovery.IncludeType<ReportingBookingLifecycleHandlers>();
-            opts.LocalQueue("search-events");
-            opts.PublishMessage<VehiclePublished>().ToLocalQueue("search-events");
-            opts.PublishMessage<PricingUpdated>().ToLocalQueue("search-events");
+            opts.LocalQueue("search-events").MaximumParallelMessages(1);
             opts.LocalQueue("availability-events");
-            opts.PublishMessage<BookingCancelled>().ToLocalQueue("availability-events");
-            opts.PublishMessage<BookingRejected>().ToLocalQueue("availability-events");
-            opts.PublishMessage<BookingExpired>().ToLocalQueue("availability-events");
             opts.LocalQueue("payments-events");
-            opts.PublishMessage<BookingConfirmed>().ToLocalQueue("payments-events");
-            opts.PublishMessage<HandoverConfirmed>().ToLocalQueue("payments-events");
-            opts.PublishMessage<PaymentSucceeded>().ToLocalQueue("payments-events");
-            opts.PublishMessage<PaymentFailed>().ToLocalQueue("payments-events");
-            opts.LocalQueue("reporting-events");
-            opts.PublishMessage<BookingRequested>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<BookingPaid>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<BookingCompleted>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<PaymentRefunded>().ToLocalQueue("reporting-events");
+            opts.LocalQueue("reporting-events").MaximumParallelMessages(1);
+            opts.LocalQueue("notifications-events");
             opts.LocalQueue("audit-events");
-            opts.PublishMessage<RecordAuditEntry>().ToLocalQueue("audit-events");
 
             // Retry policy for transient failures
             opts.OnException<Exception>()

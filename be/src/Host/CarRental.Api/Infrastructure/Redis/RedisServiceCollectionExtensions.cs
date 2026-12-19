@@ -47,10 +47,23 @@ public static class RedisServiceCollectionExtensions
             services.AddSingleton<IDistributedLockProvider, RedisDistributedLockProvider>();
             services.AddSingleton<ITokenRevocationStore, RedisTokenRevocationStore>();
         }
+        else if (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
+        {
+            throw new InvalidOperationException(
+                "Redis configuration (ConnectionStrings:Redis with Redis:Enabled=true) is required outside Development/Testing.");
+        }
         else
         {
             services.TryAddSingleton<ICacheService>(sp =>
-                new InMemoryCacheService(sp.GetService<TimeProvider>()));
+            {
+                if (!environment.IsEnvironment("Testing"))
+                {
+                    var logger = sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(RedisServiceCollectionExtensions).FullName!);
+                    logger?.LogWarning("Redis is disabled or not configured; falling back to process-local InMemory cache/lock/revocation stores for {Environment}.", environment.EnvironmentName);
+                }
+
+                return new InMemoryCacheService(sp.GetService<TimeProvider>());
+            });
             services.TryAddSingleton<IDistributedLockProvider, InMemoryDistributedLockProvider>();
             services.TryAddSingleton<ITokenRevocationStore>(sp =>
                 new InMemoryTokenRevocationStore(sp.GetService<TimeProvider>()));

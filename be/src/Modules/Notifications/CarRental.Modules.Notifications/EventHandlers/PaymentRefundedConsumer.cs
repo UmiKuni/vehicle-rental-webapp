@@ -2,12 +2,14 @@ using CarRental.Modules.Bookings.Contracts;
 using CarRental.Modules.Notifications.Contracts.Enums;
 using CarRental.Modules.Notifications.Services;
 using CarRental.Modules.Payments.Contracts.Events;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="PaymentRefunded"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class PaymentRefundedConsumer(
     NotificationDeliveryService notifications,
     IBookingApi bookings)

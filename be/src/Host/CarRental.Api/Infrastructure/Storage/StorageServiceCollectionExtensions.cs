@@ -24,6 +24,11 @@ public static class StorageServiceCollectionExtensions
         {
             services.AddSingleton<IImageStorage, CloudinaryImageStorage>();
         }
+        else if (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
+        {
+            throw new InvalidOperationException(
+                "Cloudinary storage configuration (Cloudinary:CloudName, ApiKey, ApiSecret) is required outside Development/Testing.");
+        }
         else
         {
             var maxSize = options.MaxFileSizeBytes > 0
@@ -31,7 +36,15 @@ public static class StorageServiceCollectionExtensions
                 : StorageValidation.DefaultMaxFileSizeBytes;
 
             services.TryAddSingleton<IImageStorage>(sp =>
-                new InMemoryImageStorage(sp.GetService<TimeProvider>(), maxSize));
+            {
+                if (!environment.IsEnvironment("Testing"))
+                {
+                    var logger = sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(StorageServiceCollectionExtensions).FullName!);
+                    logger?.LogWarning("Cloudinary is not configured; falling back to process-local InMemoryImageStorage for {Environment}.", environment.EnvironmentName);
+                }
+
+                return new InMemoryImageStorage(sp.GetService<TimeProvider>(), maxSize);
+            });
         }
 
         return services;

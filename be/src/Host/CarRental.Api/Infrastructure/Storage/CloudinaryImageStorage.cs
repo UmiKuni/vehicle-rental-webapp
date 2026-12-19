@@ -164,26 +164,16 @@ internal sealed class CloudinaryImageStorage : IImageStorage
             }
 
             var privateTransformation = BuildTransformation(transform);
-            if (privateTransformation is null && !string.IsNullOrWhiteSpace(parsed.Format))
-            {
-                return _cloudinary.DownloadPrivate(
-                    parsed.KeyWithoutImageExtension,
-                    attachment: false,
-                    format: parsed.Format,
-                    type: "authenticated",
-                    expiresAt: expiresUnix,
-                    resourceType: "image");
-            }
-
-            var fallbackUrl = _cloudinary.Api.UrlImgUp
-                .Secure(true)
-                .Action("authenticated")
-                .Signed(true);
-
             if (privateTransformation is not null)
-                fallbackUrl = fallbackUrl.Transform(privateTransformation);
+                return StorageErrors.PrivateTransformNotSupported;
 
-            return fallbackUrl.BuildUrl(parsed.NormalizedKey);
+            return _cloudinary.DownloadPrivate(
+                parsed.KeyWithoutImageExtension,
+                attachment: false,
+                format: parsed.Format,
+                type: "authenticated",
+                expiresAt: expiresUnix,
+                resourceType: "image");
         }
         catch (Exception ex)
         {

@@ -36,4 +36,9 @@ public static class StorageErrors
 
     public static Error UrlGenerationFailed(string detail) =>
         Error.Failure("storage.url_generation_failed", $"Could not generate file URL: {detail}");
+
+    public static Error PrivateTransformNotSupported =>
+        Error.Validation(
+            "storage.private_transform_not_supported",
+            "Image transformations are not supported for private assets.");
 }

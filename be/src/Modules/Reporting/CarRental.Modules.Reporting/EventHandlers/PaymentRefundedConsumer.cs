@@ -11,6 +11,7 @@ namespace CarRental.Modules.Reporting.EventHandlers;
 /// Wolverine consumer for <see cref="PaymentRefunded"/>.
 /// </summary>
 [WolverineHandler]
+[StickyHandler("reporting-events")]
 public sealed class PaymentRefundedConsumer
 {
     public Task Handle(PaymentRefunded message, IServiceProvider services, CancellationToken ct = default) =>

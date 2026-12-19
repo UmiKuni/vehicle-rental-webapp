@@ -1,12 +1,14 @@
 using CarRental.Modules.Notifications.Services;
 using CarRental.Modules.Users.Contracts.Events;
 using Microsoft.Extensions.Options;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="EmailVerificationRequestedIntegrationEvent"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class EmailVerificationRequestedConsumer(
     ITransactionalEmailSender emailSender,
     IOptions<NotificationDeliveryOptions> options)
