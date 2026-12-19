@@ -1,6 +1,7 @@
 using CarRental.Modules.Handover.Errors;
 using CarRental.BuildingBlocks.Domain;
 using CarRental.BuildingBlocks.Results;
+using CarRental.BuildingBlocks.Storage;
 using CarRental.Modules.Handover.Contracts.Enums;
 
 namespace CarRental.Modules.Handover.Entities;
@@ -103,8 +104,43 @@ internal class Handover : AggregateRoot<HandoverId>
         return false;
     }
 
+    public const int MaxStorageKeyLength = 500;
+    public const int Sha256HexLength = 64;
+
+    public bool HasAnyConfirmation => ConfirmedByCustomerAt.HasValue || ConfirmedByOwnerAt.HasValue;
+
     public Result EnsureMutable() =>
-        Status == HandoverStatus.Draft ? Result.Success() : HandoverErrors.Immutable;
+        Status == HandoverStatus.Draft && !HasAnyConfirmation
+            ? Result.Success()
+            : HandoverErrors.Immutable;
+
+    public static bool IsValidStorageKeyForBooking(Guid bookingId, string? storageKey)
+    {
+        if (bookingId == Guid.Empty || string.IsNullOrWhiteSpace(storageKey))
+            return false;
+
+        var trimmed = storageKey.Trim();
+        if (trimmed.Length > MaxStorageKeyLength)
+            return false;
+
+        if (trimmed.Any(c => char.IsWhiteSpace(c) || c is '?' or '#' or '%'))
+            return false;
+
+        if (StorageValidation.ValidateStorageKey(trimmed).IsFailure)
+            return false;
+
+        var expectedPrefix = $"handover/{bookingId:N}/";
+        return trimmed.StartsWith(expectedPrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsValidSha256Hex(string? fileHash)
+    {
+        if (string.IsNullOrWhiteSpace(fileHash))
+            return false;
+
+        var trimmed = fileHash.Trim();
+        return trimmed.Length == Sha256HexLength && trimmed.All(Uri.IsHexDigit);
+    }
 
     public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt)
     {
@@ -112,10 +148,10 @@ internal class Handover : AggregateRoot<HandoverId>
         if (mutableResult.IsFailure)
             return mutableResult.Error;
 
-        if (string.IsNullOrWhiteSpace(storageKey))
+        if (!IsValidStorageKeyForBooking(BookingId, storageKey))
             return HandoverErrors.InvalidPhoto;
 
-        if (string.IsNullOrWhiteSpace(fileHash))
+        if (!IsValidSha256Hex(fileHash))
             return HandoverErrors.MissingHash;
 
         var existing = _photos.FirstOrDefault(p => p.Corner == corner);
@@ -129,7 +165,7 @@ internal class Handover : AggregateRoot<HandoverId>
             Id,
             corner,
             storageKey.Trim(),
-            fileHash.Trim(),
+            fileHash.Trim().ToLowerInvariant(),
             clientCapturedAt));
 
         return Result.Success();

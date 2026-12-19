@@ -178,29 +178,54 @@ public class HandoverApiServiceTests
         var invalidPhoto = await harness.Service.AddPhotoAsync(
             handover.Id,
             harness.CustomerId,
-            new UploadHandoverPhotoRequest("Roof", "photos/roof.jpg", "HASH", Now));
+            new UploadHandoverPhotoRequest("Roof", $"handover/{harness.BookingId:N}/roof.jpg", new string('a', 64), Now));
         invalidPhoto.IsFailure.Should().BeTrue();
         invalidPhoto.Error.Code.Should().Be("handover.invalid_corner");
 
+        // Cross-tenant / foreign storage key rejected
+        var foreignKey = await harness.Service.AddPhotoAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoRequest("FrontLeft", $"identity/{Guid.NewGuid():N}/cccd.pdf", new string('a', 64), Now));
+        foreignKey.IsFailure.Should().BeTrue();
+        foreignKey.Error.Code.Should().Be("handover.invalid_photo");
+
+        var otherBookingKey = await harness.Service.AddPhotoAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{Guid.NewGuid():N}/fl.jpg", new string('a', 64), Now));
+        otherBookingKey.IsFailure.Should().BeTrue();
+        otherBookingKey.Error.Code.Should().Be("handover.invalid_photo");
+
+        // Non-SHA-256 hash rejected
+        var badHash = await harness.Service.AddPhotoAsync(
+            handover.Id,
+            harness.CustomerId,
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{harness.BookingId:N}/fl.jpg", "SHORT_HASH", Now));
+        badHash.IsFailure.Should().BeTrue();
+        badHash.Error.Code.Should().Be("handover.missing_hash");
+
         // Upload FrontLeft then replace FrontLeft
+        var key1 = $"handover/{harness.BookingId:N}/fl1.jpg";
+        var key2 = $"handover/{harness.BookingId:N}/fl2.jpg";
         var photo1 = await harness.Service.AddPhotoAsync(
             handover.Id,
             harness.CustomerId,
-            new UploadHandoverPhotoRequest("FrontLeft", "photos/fl1.jpg", "HASH1", Now));
+            new UploadHandoverPhotoRequest("FrontLeft", key1, new string('1', 64), Now));
         photo1.IsSuccess.Should().BeTrue();
-        photo1.Value.ViewUrl.Should().StartWith("https://storage.carrental.vn/private/photos/fl1.jpg?exp=")
+        photo1.Value.ViewUrl.Should().StartWith($"https://storage.carrental.vn/private/{key1}?exp=")
             .And.Contain("&sig=");
 
         var photo2 = await harness.Service.AddPhotoAsync(
             handover.Id,
             harness.OwnerId,
-            new UploadHandoverPhotoRequest("FrontLeft", "photos/fl2.jpg", "HASH2", Now.AddMinutes(1)));
+            new UploadHandoverPhotoRequest("FrontLeft", key2, new string('2', 64), Now.AddMinutes(1)));
         photo2.IsSuccess.Should().BeTrue();
-        photo2.Value.StorageKey.Should().Be("photos/fl2.jpg");
+        photo2.Value.StorageKey.Should().Be(key2);
 
         var detail = await harness.Service.GetByIdAsync(handover.Id, harness.CustomerId);
         detail.IsSuccess.Should().BeTrue();
-        detail.Value.Photos.Should().ContainSingle(p => p.Corner == "FrontLeft" && p.StorageKey == "photos/fl2.jpg");
+        detail.Value.Photos.Should().ContainSingle(p => p.Corner == "FrontLeft" && p.StorageKey == key2);
     }
 
     [Fact]
@@ -429,7 +454,9 @@ public class HandoverApiServiceTests
         badPhoto.Errors.Should().Contain(e => e.ErrorCode == "handover.invalid_photo");
         badPhoto.Errors.Should().Contain(e => e.ErrorCode == "handover.missing_hash");
 
-        photoValidator.Validate(new UploadHandoverPhotoRequest("FrontLeft", "photos/fl.jpg", "HASH", Now)).IsValid.Should().BeTrue();
+        photoValidator.Validate(new UploadHandoverPhotoRequest("FrontLeft", $"handover/{Guid.NewGuid():N}/fl.jpg", new string('a', 64), Now)).IsValid.Should().BeTrue();
+        photoValidator.Validate(new UploadHandoverPhotoRequest("FrontLeft", $"handover/{Guid.NewGuid():N}/../fl.jpg", new string('a', 64), Now)).IsValid.Should().BeFalse();
+        photoValidator.Validate(new UploadHandoverPhotoRequest("FrontLeft", $"handover/{Guid.NewGuid():N}/fl.jpg", "NOT_SHA256", Now)).IsValid.Should().BeFalse();
 
         var confirmValidator = new ConfirmHandoverRequestValidator();
         var badConfirm = confirmValidator.Validate(new ConfirmHandoverRequest("Admin", null));
@@ -440,14 +467,46 @@ public class HandoverApiServiceTests
         confirmValidator.Validate(new ConfirmHandoverRequest("Owner", null)).IsValid.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ConfirmAsync_WhenStartTripFails_ShouldNotPersistConfirmedOrPublishEvent()
+    {
+        var harness = CreateHarness();
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 90, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+
+        // First party confirms -> Draft
+        var first = await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        first.IsSuccess.Should().BeTrue();
+        first.Value.Status.Should().Be("Draft");
+
+        // Second party tries to tamper after first party signed -> Conflict
+        var tamper = await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(99_999, 10, "Tampered"));
+        tamper.IsFailure.Should().BeTrue();
+        tamper.Error.Code.Should().Be("handover.immutable");
+
+        // Booking.StartTripAsync fails -> ConfirmAsync must NOT leave Handover stuck Confirmed or publish event
+        harness.BookingApiMock
+            .Setup(x => x.StartTripAsync(harness.BookingId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure(Error.Conflict("booking.window_expired", "Booking window expired")));
+
+        var second = await harness.Service.ConfirmAsync(pickup.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+        second.IsFailure.Should().BeTrue();
+        second.Error.Code.Should().Be("booking.window_expired");
+        harness.OutboxMock.Verify(
+            x => x.PublishAsync(It.IsAny<HandoverConfirmed>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static async Task UploadAllMandatoryPhotosAsync(HandoverApiService service, Guid handoverId, Guid actorId)
     {
+        var detail = (await service.GetByIdAsync(handoverId, actorId)).Value;
         foreach (var corner in Enum.GetValues<PhotoCorner>())
         {
             var result = await service.AddPhotoAsync(
                 handoverId,
                 actorId,
-                new UploadHandoverPhotoRequest(corner.ToString(), $"photos/{corner}.jpg", $"HASH_{corner}", Now));
+                new UploadHandoverPhotoRequest(corner.ToString(), $"handover/{detail.BookingId:N}/{corner}.jpg", new string('a', 64), Now));
             result.IsSuccess.Should().BeTrue();
         }
     }

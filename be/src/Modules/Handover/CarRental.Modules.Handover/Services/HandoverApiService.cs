@@ -172,6 +172,8 @@ internal sealed class HandoverApiService : IHandoverApi
         if (authResult.IsFailure)
             return authResult.Error;
 
+        var previousStorageKey = handover.Photos.FirstOrDefault(p => p.Corner == corner)?.StorageKey;
+
         var result = handover.AddPhoto(corner, request.StorageKey, request.FileHash, request.ClientCapturedAt);
         if (result.IsFailure)
             return result.Error;
@@ -179,6 +181,12 @@ internal sealed class HandoverApiService : IHandoverApi
         await _dbContext.SaveChangesAsync(ct);
 
         var photo = handover.Photos.Single(p => p.Corner == corner);
+        if (!string.IsNullOrWhiteSpace(previousStorageKey)
+            && !string.Equals(previousStorageKey, photo.StorageKey, StringComparison.Ordinal))
+        {
+            _ = await _imageStorage.DeleteAsync(previousStorageKey, StorageVisibility.Private, CancellationToken.None);
+        }
+
         return ToPhotoDto(photo);
     }
 
@@ -270,13 +278,43 @@ internal sealed class HandoverApiService : IHandoverApi
         if (confirmResult.IsFailure)
             return confirmResult.Error;
 
-        await _dbContext.SaveChangesAsync(ct);
+        int? distanceKm = null;
+        if (handover.Status == HandoverStatus.Confirmed)
+        {
+            var syncResult = await SyncBookingOnConfirmedAsync(handover, details, pickupOdometer, now, ct);
+            if (syncResult.IsFailure)
+                return syncResult.Error;
+
+            distanceKm = syncResult.Value;
+        }
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _repository.ClearChangeTracker();
+            var reloaded = await _repository.GetByIdAsync(handover.Id, ct);
+            if (reloaded is not null && reloaded.Status == HandoverStatus.Confirmed)
+                return HandoverErrors.AlreadyConfirmed;
+
+            throw;
+        }
 
         if (handover.Status == HandoverStatus.Confirmed)
         {
-            var sideEffectsResult = await PublishConfirmedSideEffectsAsync(handover, details, pickupOdometer, now, ct);
-            if (sideEffectsResult.IsFailure)
-                return sideEffectsResult.Error;
+            await _eventOutbox.PublishAsync(
+                new HandoverConfirmed(
+                    Guid.CreateVersion7(),
+                    now,
+                    handover.BookingId,
+                    handover.Type.ToString(),
+                    handover.Condition!.Odometer,
+                    handover.Condition.FuelLevel,
+                    now,
+                    distanceKm),
+                ct);
         }
 
         return ToDetailDto(handover);
@@ -303,7 +341,7 @@ internal sealed class HandoverApiService : IHandoverApi
         return HandoverErrors.NotParticipant;
     }
 
-    private async Task<Result> PublishConfirmedSideEffectsAsync(
+    private async Task<Result<int?>> SyncBookingOnConfirmedAsync(
         HandoverEntity handover,
         BookingRentalDetailsDto details,
         int? pickupOdometer,
@@ -344,19 +382,7 @@ internal sealed class HandoverApiService : IHandoverApi
                 return completeResult.Error;
         }
 
-        await _eventOutbox.PublishAsync(
-            new HandoverConfirmed(
-                Guid.CreateVersion7(),
-                now,
-                handover.BookingId,
-                handover.Type.ToString(),
-                handover.Condition!.Odometer,
-                handover.Condition.FuelLevel,
-                now,
-                distanceKm),
-            ct);
-
-        return Result.Success();
+        return Result<int?>.Success(distanceKm);
     }
 
     private async Task<decimal?> CalculateOverKmFeeAsync(

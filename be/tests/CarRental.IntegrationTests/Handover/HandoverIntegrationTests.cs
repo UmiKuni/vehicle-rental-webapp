@@ -162,16 +162,17 @@ public class HandoverIntegrationTests : IntegrationTestBase
 
         // 3. Upload all 5 mandatory photos + replace FrontLeft once
         var capturedAt = DateTimeOffset.UtcNow;
+        var validHash = new string('a', 64);
         var replaceResp = await ownerClient.PostAsJsonAsync(
             $"/api/handovers/{pickup.Id}/photos",
-            new UploadHandoverPhotoRequest("FrontLeft", "seed/fl_old.jpg", "HASH_OLD", capturedAt));
+            new UploadHandoverPhotoRequest("FrontLeft", $"handover/{bookingId:N}/fl_old.jpg", new string('b', 64), capturedAt));
         replaceResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
         foreach (var corner in Enum.GetValues<PhotoCorner>())
         {
             var photoResp = await ownerClient.PostAsJsonAsync(
                 $"/api/handovers/{pickup.Id}/photos",
-                new UploadHandoverPhotoRequest(corner.ToString(), $"seed/{corner}.jpg", $"HASH_{corner}", capturedAt));
+                new UploadHandoverPhotoRequest(corner.ToString(), $"handover/{bookingId:N}/{corner}.jpg", validHash, capturedAt));
             photoResp.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
@@ -206,7 +207,7 @@ public class HandoverIntegrationTests : IntegrationTestBase
         // 6. Immutability after Confirmed -> 409 Conflict
         var postConfirmPhotoResp = await ownerClient.PostAsJsonAsync(
             $"/api/handovers/{pickup.Id}/photos",
-            new UploadHandoverPhotoRequest("Dash", "seed/dash_new.jpg", "HASH_NEW", capturedAt));
+            new UploadHandoverPhotoRequest("Dash", $"handover/{bookingId:N}/dash_new.jpg", new string('c', 64), capturedAt));
         postConfirmPhotoResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         // 7. Create & complete Return handover with 550 km driven (150 km over * 5,000 = 750,000 VND)
@@ -225,7 +226,7 @@ public class HandoverIntegrationTests : IntegrationTestBase
         {
             var photoResp = await customerClient.PostAsJsonAsync(
                 $"/api/handovers/{ret.Id}/photos",
-                new UploadHandoverPhotoRequest(corner.ToString(), $"seed/ret_{corner}.jpg", $"HASH_RET_{corner}", capturedAt));
+                new UploadHandoverPhotoRequest(corner.ToString(), $"handover/{bookingId:N}/ret_{corner}.jpg", new string('d', 64), capturedAt));
             photoResp.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 

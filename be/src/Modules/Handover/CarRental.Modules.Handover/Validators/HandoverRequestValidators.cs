@@ -1,3 +1,4 @@
+using CarRental.BuildingBlocks.Storage;
 using CarRental.Modules.Handover.Contracts.Dtos;
 using CarRental.Modules.Handover.Contracts.Enums;
 using CarRental.Modules.Handover.Errors;
@@ -47,12 +48,15 @@ internal sealed class UploadHandoverPhotoRequestValidator : AbstractValidator<Up
             .WithMessage(HandoverErrors.InvalidCorner.Message);
 
         RuleFor(x => x.StorageKey)
-            .Must(k => !string.IsNullOrWhiteSpace(k))
+            .Must(k => !string.IsNullOrWhiteSpace(k)
+                       && k.Trim().Length <= Entities.Handover.MaxStorageKeyLength
+                       && !k.Trim().Any(c => char.IsWhiteSpace(c) || c is '?' or '#' or '%')
+                       && StorageValidation.ValidateStorageKey(k.Trim()).IsSuccess)
             .WithErrorCode(HandoverErrors.InvalidPhoto.Code)
             .WithMessage(HandoverErrors.InvalidPhoto.Message);
 
         RuleFor(x => x.FileHash)
-            .Must(h => !string.IsNullOrWhiteSpace(h))
+            .Must(Entities.Handover.IsValidSha256Hex)
             .WithErrorCode(HandoverErrors.MissingHash.Code)
             .WithMessage(HandoverErrors.MissingHash.Message);
     }
