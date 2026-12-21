@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CarRental.Api.Infrastructure.ExceptionHandling;
+using CarRental.BuildingBlocks.Results;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -90,6 +92,45 @@ public class ApiExceptionHandlingMiddlewareTests
         using var doc = await ReadResponseJsonAsync(context);
         doc.RootElement.GetProperty("status").GetInt32().Should().Be(401);
         doc.RootElement.GetProperty("errorCode").GetString().Should().Be("auth.unauthorized");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_DomainException_Returns400ProblemDetailsWithErrorCode()
+    {
+        var middleware = CreateMiddleware(
+            _ => throw new DomainException("money.currency_mismatch", "Currencies must match."),
+            Environments.Production);
+
+        var context = CreateHttpContext();
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        context.Response.ContentType.Should().StartWith("application/problem+json");
+
+        using var doc = await ReadResponseJsonAsync(context);
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(400);
+        doc.RootElement.GetProperty("errorCode").GetString().Should().Be("money.currency_mismatch");
+        doc.RootElement.GetProperty("detail").GetString().Should().Be("Currencies must match.");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_DbUpdateConcurrencyException_Returns409ConflictProblemDetails()
+    {
+        var middleware = CreateMiddleware(
+            _ => throw new DbUpdateConcurrencyException("Concurrency failure."),
+            Environments.Production);
+
+        var context = CreateHttpContext();
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        context.Response.ContentType.Should().StartWith("application/problem+json");
+
+        using var doc = await ReadResponseJsonAsync(context);
+        doc.RootElement.GetProperty("status").GetInt32().Should().Be(409);
+        doc.RootElement.GetProperty("errorCode").GetString().Should().Be("concurrency.conflict");
     }
 
     [Fact]

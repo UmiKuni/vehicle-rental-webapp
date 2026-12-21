@@ -41,6 +41,10 @@ namespace CarRental.Modules.Bookings.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("end_time");
 
+                    b.Property<int?>("KmLimitPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("km_limit_per_day");
+
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
@@ -99,6 +103,12 @@ namespace CarRental.Modules.Bookings.Data.Migrations
                     b.HasIndex("OwnerId");
 
                     b.HasIndex("VehicleId");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("IX_bookings_status_created_at");
+
+                    b.HasIndex("Status", "PaymentDeadline")
+                        .HasDatabaseName("IX_bookings_status_payment_deadline");
 
                     b.ToTable("bookings", "booking");
                 });
@@ -172,6 +182,34 @@ namespace CarRental.Modules.Bookings.Data.Migrations
                     b.HasKey("BookingId");
 
                     b.ToTable("cancellation_policy_snapshots", "booking");
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Bookings.Entities.Booking", b =>
+                {
+                    b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "OverKmFeePerKm", b1 =>
+                        {
+                            b1.Property<Guid>("BookingId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("Amount")
+                                .HasColumnType("bigint")
+                                .HasColumnName("over_km_fee_amount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasColumnName("over_km_fee_currency");
+
+                            b1.HasKey("BookingId");
+
+                            b1.ToTable("bookings", "booking");
+
+                            b1.WithOwner()
+                                .HasForeignKey("BookingId");
+                        });
+
+                    b.Navigation("OverKmFeePerKm");
                 });
 
             modelBuilder.Entity("CarRental.Modules.Bookings.Entities.BookingLineItem", b =>

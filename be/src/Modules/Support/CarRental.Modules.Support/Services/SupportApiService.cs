@@ -56,8 +56,7 @@ internal sealed class SupportApiService : ISupportApi
             return Result.Failure<SupportTicketDto>(ticketResult.Error);
 
         _dbContext.SupportTickets.Add(ticketResult.Value);
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishDomainEventsAsync(ticketResult.Value, ct);
+        await SaveChangesAndPublishDomainEventsAsync(ticketResult.Value, ct);
         return Result.Success(ToDto(ticketResult.Value));
     }
 
@@ -177,8 +176,7 @@ internal sealed class SupportApiService : ISupportApi
         if (result.IsFailure)
             return Result.Failure<SupportTicketDto>(result.Error);
 
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishDomainEventsAsync(ticket, ct);
+        await SaveChangesAndPublishDomainEventsAsync(ticket, ct);
         return Result.Success(ToDto(ticket));
     }
 
@@ -198,11 +196,11 @@ internal sealed class SupportApiService : ISupportApi
         return ticket.CanBeAccessedBy(actorId, isAdmin, isBookingParticipant);
     }
 
-    private async Task PublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
+    private async Task SaveChangesAndPublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
     {
         var events = ticket.DomainEvents.OfType<IIntegrationEvent>().ToList();
         ticket.ClearDomainEvents();
-        await _eventOutbox.PublishRangeAsync(events, ct);
+        await _eventOutbox.SaveChangesAndPublishRangeAsync(_dbContext, events, ct);
     }
 
     private static SupportTicketDto ToDto(SupportTicket ticket) =>

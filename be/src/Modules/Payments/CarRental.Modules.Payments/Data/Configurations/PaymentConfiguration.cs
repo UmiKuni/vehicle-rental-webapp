@@ -44,6 +44,19 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
                 .HasColumnName("deposit_portion_currency");
         });
 
+        builder.OwnsOne(p => p.DepositRefundedAmount, nav =>
+        {
+            nav.Property(m => m.Amount)
+                .IsRequired()
+                .HasDefaultValue(0L)
+                .HasColumnName("deposit_refunded_amount");
+            nav.Property(m => m.Currency)
+                .IsRequired()
+                .HasMaxLength(8)
+                .HasDefaultValue("VND")
+                .HasColumnName("deposit_refunded_currency");
+        });
+
         builder.OwnsOne(p => p.RefundedAmount, nav =>
         {
             nav.Property(m => m.Amount)
@@ -76,6 +89,22 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasIndex(p => p.GatewayTransactionId)
             .IsUnique()
             .HasFilter("gateway_transaction_id IS NOT NULL");
+
+        builder.Property(p => p.GatewayCurrency)
+            .HasMaxLength(8)
+            .HasColumnName("gateway_currency");
+
+        builder.Property(p => p.GatewayAmount)
+            .HasColumnType("numeric(18,2)")
+            .HasColumnName("gateway_amount");
+
+        builder.Property(p => p.ExchangeRateSnapshot)
+            .HasColumnType("numeric(18,6)")
+            .HasColumnName("exchange_rate_snapshot");
+
+        builder.Property(p => p.GatewayPayDate)
+            .HasMaxLength(32)
+            .HasColumnName("gateway_pay_date");
 
         builder.Property(p => p.Method)
             .HasConversion<string>()
@@ -110,7 +139,11 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasColumnName("xmin");
 
         builder.Ignore(p => p.HasDeposit);
+        builder.Ignore(p => p.RentPortion);
+        builder.Ignore(p => p.RentRefundedAmount);
         builder.Ignore(p => p.RemainingRefundableAmount);
+        builder.Ignore(p => p.RemainingRentRefundableAmount);
+        builder.Ignore(p => p.RemainingDepositRefundableAmount);
         builder.Ignore(p => p.CanBeRefunded);
     }
 }

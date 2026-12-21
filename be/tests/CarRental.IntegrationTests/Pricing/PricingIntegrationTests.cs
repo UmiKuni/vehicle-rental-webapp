@@ -114,7 +114,7 @@ public class PricingIntegrationTests : IntegrationTestBase
         fetchedPlan!.WeekdayRate.Amount.Should().Be(650_000);
         fetchedPlan.FeeRules.Should().ContainSingle(r => r.Type == "OverKm");
 
-        // 4. POST quote endpoint calculates quote using updated plan (48 started hours * 100,000 VND hourly rate)
+        // 4. POST quote endpoint calculates quote using updated plan (48h Mon-Wed uses 2 daily weekday blocks * 650,000 VND)
         var quoteRequest = new PricingQuoteRequest(
             vehicleId,
             new DateTimeOffset(2026, 11, 16, 9, 0, 0, TimeSpan.Zero), // Monday
@@ -123,7 +123,7 @@ public class PricingIntegrationTests : IntegrationTestBase
         quoteResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var quote = await quoteResponse.Content.ReadFromJsonAsync<QuoteDto>();
         quote.Should().NotBeNull();
-        quote!.Total.Amount.Should().Be(4_800_000);
+        quote!.Total.Amount.Should().Be(1_300_000);
         quote.DepositAmount.Amount.Should().Be(5_000_000);
         quote.OverKmFeePerKm!.Amount.Should().Be(6_000);
 
@@ -175,5 +175,72 @@ public class PricingIntegrationTests : IntegrationTestBase
         var response = await ownerBClient.PutAsJsonAsync($"/api/pricing/vehicles/{vehicleId}", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task CalculateQuote_HourlyShortTerm_Exact24hCrossMidnight_And_Exceeds365Days_ShouldFollowP1Rules()
+    {
+        var (ownerClient, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_pricing_p1@example.com",
+            "0904445566",
+            taxCode: "0102030419");
+        var vehicleId = await SeedVehicleAsync(ownerId, "51A-555.03");
+
+        var configureResponse = await ownerClient.PutAsJsonAsync(
+            $"/api/pricing/vehicles/{vehicleId}",
+            new ConfigurePricingDto(
+                HourlyRate: new Money(100_000, "VND"),
+                WeekdayRate: new Money(600_000, "VND"),
+                WeekendRate: new Money(800_000, "VND"),
+                DepositAmount: new Money(3_000_000, "VND"),
+                KmLimit: 250,
+                OverKmFee: new Money(5_000, "VND"),
+                CleaningFee: null,
+                OwnerId: Guid.Empty));
+        configureResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Sub-case A (PRC-01): 3h weekday rental billed hourly (3 * 100,000 = 300,000)
+        var shortHourlyResponse = await Client.PostAsJsonAsync(
+            "/api/pricing/quotes",
+            new PricingQuoteRequest(
+                vehicleId,
+                new DateTimeOffset(2026, 11, 16, 9, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero)));
+        shortHourlyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var shortHourlyQuote = await shortHourlyResponse.Content.ReadFromJsonAsync<QuoteDto>();
+        shortHourlyQuote!.Total.Amount.Should().Be(300_000);
+
+        // Sub-case B (PRC-01): 10h weekday rental capped at weekday daily rate (600,000, not 1,000,000)
+        var cappedHourlyResponse = await Client.PostAsJsonAsync(
+            "/api/pricing/quotes",
+            new PricingQuoteRequest(
+                vehicleId,
+                new DateTimeOffset(2026, 11, 16, 8, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 16, 18, 0, 0, TimeSpan.Zero)));
+        cappedHourlyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cappedHourlyQuote = await cappedHourlyResponse.Content.ReadFromJsonAsync<QuoteDto>();
+        cappedHourlyQuote!.Total.Amount.Should().Be(600_000);
+
+        // Sub-case C (PRC-02): Exact 24h cross-midnight rental billed as 1 day (600,000, not 2 calendar days)
+        var exact24hResponse = await Client.PostAsJsonAsync(
+            "/api/pricing/quotes",
+            new PricingQuoteRequest(
+                vehicleId,
+                new DateTimeOffset(2026, 11, 16, 18, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 17, 18, 0, 0, TimeSpan.Zero)));
+        exact24hResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var exact24hQuote = await exact24hResponse.Content.ReadFromJsonAsync<QuoteDto>();
+        exact24hQuote!.Total.Amount.Should().Be(600_000);
+
+        // Sub-case D (PRC-04): Rental exceeding 365 days returns 400 BadRequest (pricing.period_too_long)
+        var tooLongResponse = await Client.PostAsJsonAsync(
+            "/api/pricing/quotes",
+            new PricingQuoteRequest(
+                vehicleId,
+                new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2027, 1, 2, 9, 0, 0, TimeSpan.Zero)));
+        tooLongResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var errorDoc = System.Text.Json.JsonDocument.Parse(await tooLongResponse.Content.ReadAsStringAsync());
+        errorDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("pricing.period_too_long");
     }
 }

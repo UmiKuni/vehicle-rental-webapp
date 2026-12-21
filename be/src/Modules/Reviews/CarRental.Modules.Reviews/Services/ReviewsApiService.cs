@@ -57,8 +57,7 @@ internal sealed class ReviewsApiService : IReviewsApi
 
         summary.AddRating(reviewResult.Value.Rating);
         _dbContext.Reviews.Add(reviewResult.Value);
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishSummaryAsync(summary, ct);
+        await SaveChangesAndPublishSummaryAsync(summary, ct);
 
         return Result.Success(ToDto(reviewResult.Value));
     }
@@ -122,9 +121,14 @@ internal sealed class ReviewsApiService : IReviewsApi
             .FirstOrDefaultAsync(item => item.Id == review.VehicleId, ct);
         summary?.RemoveRating(review.Rating);
 
-        await _dbContext.SaveChangesAsync(ct);
         if (summary is not null)
-            await PublishSummaryAsync(summary, ct);
+        {
+            await SaveChangesAndPublishSummaryAsync(summary, ct);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
 
         return Result.Success();
     }
@@ -152,13 +156,13 @@ internal sealed class ReviewsApiService : IReviewsApi
         }
 
         summary.AddRating(review.Rating);
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishSummaryAsync(summary, ct);
+        await SaveChangesAndPublishSummaryAsync(summary, ct);
         return Result.Success();
     }
 
-    private async Task PublishSummaryAsync(RatingSummary summary, CancellationToken ct) =>
-        await _eventOutbox.PublishAsync(
+    private async Task SaveChangesAndPublishSummaryAsync(RatingSummary summary, CancellationToken ct) =>
+        await _eventOutbox.SaveChangesAndPublishAsync(
+            _dbContext,
             new RatingSummaryUpdated(
                 Guid.CreateVersion7(),
                 _clock.GetUtcNow(),

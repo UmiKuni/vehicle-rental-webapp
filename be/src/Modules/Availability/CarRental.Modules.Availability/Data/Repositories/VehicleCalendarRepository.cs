@@ -29,6 +29,13 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
             .Include(c => c.Entries)
             .FirstOrDefaultAsync(c => c.Entries.Any(e => e.BookingId == bookingId), ct);
 
+    public async Task<Guid?> GetVehicleIdByBookingIdAsync(Guid bookingId, CancellationToken ct = default) =>
+        await _dbContext.CalendarEntries
+            .AsNoTracking()
+            .Where(e => e.BookingId == bookingId)
+            .Select(e => (Guid?)e.VehicleId)
+            .FirstOrDefaultAsync(ct);
+
     public Task<bool> HasActiveOverlapAsync(
         Guid vehicleId,
         DateTimeRange range,
@@ -85,6 +92,18 @@ internal sealed class VehicleCalendarRepository : IVehicleCalendarRepository
             .Where(c => c.Entries.Any(e =>
                 e.Type == CalendarEntryType.Hold
                 && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now)))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetVehicleIdsWithExpiredHoldsAsync(
+        DateTimeOffset now,
+        int maxBatchSize = 100,
+        CancellationToken ct = default) =>
+        await _dbContext.CalendarEntries
+            .AsNoTracking()
+            .Where(e => e.Type == CalendarEntryType.Hold && (!e.ExpiresAt.HasValue || e.ExpiresAt.Value <= now))
+            .Select(e => e.VehicleId)
+            .Distinct()
+            .Take(maxBatchSize)
             .ToListAsync(ct);
 
     public void ClearChangeTracker() =>

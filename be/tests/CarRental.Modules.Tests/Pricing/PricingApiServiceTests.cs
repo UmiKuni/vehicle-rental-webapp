@@ -140,6 +140,42 @@ public class PricingApiServiceTests
         var reversedPeriod = validator.Validate(new PricingQuoteRequest(Guid.NewGuid(), Now.AddHours(2), Now));
         reversedPeriod.IsValid.Should().BeFalse();
         reversedPeriod.Errors.Should().Contain(e => e.ErrorCode == "datetime_range.invalid_range");
+
+        var tooLong = validator.Validate(new PricingQuoteRequest(Guid.NewGuid(), Now, Now.AddDays(366)));
+        tooLong.IsValid.Should().BeFalse();
+        tooLong.Errors.Should().Contain(e => e.ErrorCode == "pricing.period_too_long");
+    }
+
+    [Fact]
+    public async Task ConfigurePricingAsync_WhenVehicleLockTimesOut_ShouldReturnConcurrentModification()
+    {
+        var ownerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+        var fleetMock = CreateFleetMockForOwner(ownerId);
+        var outboxMock = new Mock<IEventOutbox>();
+        var lockMock = new Mock<IDistributedLockProvider>();
+        lockMock.Setup(l => l.TryAcquireAsync(
+                $"lock:pricing:vehicle:{vehicleId:N}",
+                It.IsAny<TimeSpan>(),
+                It.IsAny<TimeSpan>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDistributedLockHandle?)null);
+
+        var dbContext = new PricingDbContext(new DbContextOptionsBuilder<PricingDbContext>().Options);
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+        var service = new PricingApiService(
+            dbContext,
+            fleetMock.Object,
+            outboxMock.Object,
+            clockMock.Object,
+            lockProvider: lockMock.Object);
+
+        var result = await service.ConfigurePricingAsync(vehicleId, CreateConfigureDto(ownerId));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("pricing.concurrent_modification");
+        outboxMock.Verify(x => x.PublishRangeAsync(It.IsAny<IEnumerable<IIntegrationEvent>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

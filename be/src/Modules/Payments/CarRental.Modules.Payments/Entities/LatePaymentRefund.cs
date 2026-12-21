@@ -14,6 +14,10 @@ internal sealed class LatePaymentRefund : Entity<Guid>
     public Guid CustomerId { get; private set; }
     public PaymentMethod Method { get; private set; }
     public string GatewayTransactionId { get; private set; } = string.Empty;
+    public string? GatewayPayDate { get; private set; }
+    public string? GatewayCurrency { get; private set; }
+    public decimal? GatewayAmount { get; private set; }
+    public decimal? ExchangeRateSnapshot { get; private set; }
     public Money Amount { get; private set; } = null!;
     public DateTimeOffset OriginalPaymentCompletedAt { get; private set; }
     public DateTimeOffset RecordedAt { get; private set; }
@@ -24,6 +28,7 @@ internal sealed class LatePaymentRefund : Entity<Guid>
     public string? LastError { get; private set; }
     public string? RefundTransactionId { get; private set; }
     public DateTimeOffset? RefundedAt { get; private set; }
+    public uint Version { get; private set; }
 
     private LatePaymentRefund() { }
 
@@ -37,7 +42,11 @@ internal sealed class LatePaymentRefund : Entity<Guid>
         Money amount,
         DateTimeOffset originalPaymentCompletedAt,
         DateTimeOffset recordedAt,
-        string reason)
+        string reason,
+        string? gatewayPayDate = null,
+        string? gatewayCurrency = null,
+        decimal? gatewayAmount = null,
+        decimal? exchangeRateSnapshot = null)
     {
         Id = id;
         BookingId = bookingId;
@@ -45,6 +54,10 @@ internal sealed class LatePaymentRefund : Entity<Guid>
         CustomerId = customerId;
         Method = method;
         GatewayTransactionId = gatewayTransactionId.Trim();
+        GatewayPayDate = string.IsNullOrWhiteSpace(gatewayPayDate) ? null : gatewayPayDate.Trim();
+        GatewayCurrency = string.IsNullOrWhiteSpace(gatewayCurrency) ? null : gatewayCurrency.Trim().ToUpperInvariant();
+        GatewayAmount = gatewayAmount;
+        ExchangeRateSnapshot = exchangeRateSnapshot;
         Amount = amount;
         OriginalPaymentCompletedAt = originalPaymentCompletedAt;
         RecordedAt = recordedAt;
@@ -62,7 +75,11 @@ internal sealed class LatePaymentRefund : Entity<Guid>
         Money amount,
         DateTimeOffset originalPaymentCompletedAt,
         DateTimeOffset recordedAt,
-        string reason) =>
+        string reason,
+        string? gatewayPayDate = null,
+        string? gatewayCurrency = null,
+        decimal? gatewayAmount = null,
+        decimal? exchangeRateSnapshot = null) =>
         new(
             Guid.CreateVersion7(),
             bookingId,
@@ -73,7 +90,11 @@ internal sealed class LatePaymentRefund : Entity<Guid>
             amount,
             originalPaymentCompletedAt,
             recordedAt,
-            reason);
+            reason,
+            gatewayPayDate,
+            gatewayCurrency,
+            gatewayAmount,
+            exchangeRateSnapshot);
 
     public void MarkRefunded(string refundTransactionId, DateTimeOffset refundedAt)
     {

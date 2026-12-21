@@ -170,6 +170,33 @@ public class ImageStorageTests
         storage.Contains(uploaded.Value.StorageKey).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("vehicles/v1/car?x=1.jpg")]
+    [InlineData("vehicles/v1/car#frag.jpg")]
+    [InlineData("vehicles/v1/car%20a.jpg")]
+    [InlineData("vehicles/v1/car name.jpg")]
+    [InlineData("vehicles/v1/car\nname.jpg")]
+    public void ValidateStorageKey_WithInvalidCharacters_ShouldFail(string key)
+    {
+        var result = StorageValidation.ValidateStorageKey(key);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(StorageErrors.InvalidStorageKey.Code);
+    }
+
+    [Theory]
+    [InlineData("vehicles/my folder")]
+    [InlineData("vehicles/a?b")]
+    [InlineData("vehicles/a#b")]
+    [InlineData("vehicles/a%20b")]
+    public void NormalizeFolder_WithInvalidCharacters_ShouldFail(string folder)
+    {
+        var result = StorageValidation.NormalizeFolder(folder);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(StorageErrors.InvalidFolder.Code);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;

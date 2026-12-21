@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -136,30 +137,27 @@ public sealed class AuditRecorder : IAuditRecorder
     {
         if (!string.IsNullOrWhiteSpace(ipAddress))
         {
-            return ipAddress;
+            return NormalizeValidatedIp(ipAddress);
         }
 
-        var httpContext = _httpContextAccessor?.HttpContext;
-        if (httpContext is not null)
+        var remoteIp = _httpContextAccessor?.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        if (!string.IsNullOrWhiteSpace(remoteIp))
         {
-            if (httpContext.Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor)
-                && !string.IsNullOrWhiteSpace(forwardedFor))
-            {
-                var ips = forwardedFor.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (ips.Length > 0 && !string.IsNullOrWhiteSpace(ips[0]))
-                {
-                    return ips[0];
-                }
-            }
-
-            var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString();
-            if (!string.IsNullOrWhiteSpace(remoteIp))
-            {
-                return remoteIp;
-            }
+            return NormalizeValidatedIp(remoteIp);
         }
 
-        return string.Empty;
+        return "0.0.0.0";
+    }
+
+    private static string NormalizeValidatedIp(string candidate)
+    {
+        var trimmed = candidate.Trim();
+        if (trimmed.Length <= 64 && IPAddress.TryParse(trimmed, out var parsed))
+        {
+            return parsed.ToString();
+        }
+
+        return "0.0.0.0";
     }
 
     private static string? SerializeState(object? state)

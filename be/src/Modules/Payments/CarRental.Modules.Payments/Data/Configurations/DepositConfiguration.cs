@@ -20,7 +20,7 @@ internal sealed class DepositConfiguration : IEntityTypeConfiguration<Deposit>
             .IsRequired()
             .HasColumnName("booking_id");
 
-        builder.HasIndex(d => d.BookingId);
+        builder.HasIndex(d => d.BookingId).IsUnique();
 
         builder.OwnsOne(d => d.Amount, nav =>
         {

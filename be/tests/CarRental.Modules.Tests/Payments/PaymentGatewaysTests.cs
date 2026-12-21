@@ -105,6 +105,7 @@ public class PaymentGatewaysTests
         ipnResult.Value.Amount.Should().Be(2_500_000m);
         ipnResult.Value.TransactionId.Should().Be("14455667");
         ipnResult.Value.OrderId.Should().Be(paymentId.ToString("N"));
+        ipnResult.Value.GatewayPayDate.Should().Be("20261119170500");
 
         var tampered = new Dictionary<string, string>(ipnParams) { ["vnp_Amount"] = "100000" };
         var tamperedResult = await gateway.ParseAndVerifyWebhookAsync(
@@ -125,15 +126,16 @@ public class PaymentGatewaysTests
         gateway.VerifyWebhookSignature(new PaymentWebhookRequest("TXN1", paymentId.ToString(), 2_500_000m, "00", unifiedSig)).Should().BeTrue();
         gateway.VerifyWebhookSignature(new PaymentWebhookRequest("TXN1", paymentId.ToString(), 2_500_000m, "00", "wrong")).Should().BeFalse();
 
-        // 4. Refund API call (partial -> 03, full -> 02)
+        // 4. Refund API call (partial -> 03, full -> 02, uses GatewayPayDate when supplied)
         var partialRefund = await gateway.RefundAsync(
-            new GatewayRefundRequest(paymentId, PaymentMethod.VNPay, "14455667", 1_000_000m, 2_500_000m, "VND", "Trả xe sớm", Now));
+            new GatewayRefundRequest(paymentId, PaymentMethod.VNPay, "14455667", 1_000_000m, 2_500_000m, "VND", "Trả xe sớm", Now, GatewayPayDate: "20261119170500"));
         partialRefund.IsSuccess.Should().BeTrue();
         partialRefund.Value.RefundTransactionId.Should().Be("VNP_REF_9988");
 
         var sentBody = JsonDocument.Parse(handler.Requests.Single().Body).RootElement;
         sentBody.GetProperty("vnp_TransactionType").GetString().Should().Be("03");
         sentBody.GetProperty("vnp_Amount").GetString().Should().Be("100000000");
+        sentBody.GetProperty("vnp_TransactionDate").GetString().Should().Be("20261119170500");
         sentBody.GetProperty("vnp_OrderInfo").GetString().Should().Contain("Tra xe som");
     }
 
@@ -490,6 +492,7 @@ public class PaymentGatewaysTests
             new GatewayRefundRequest(paymentId, PaymentMethod.Transfer, "FT263231234", 500_000m, 4_200_000m, "VND", "Deposit return", Now));
         refund.IsSuccess.Should().BeTrue();
         refund.Value.RefundTransactionId.Should().StartWith("TRF-REF-");
+        refund.Value.Status.Should().Be(GatewayRefundStatus.Pending);
     }
 
     [Fact]
@@ -505,10 +508,79 @@ public class PaymentGatewaysTests
         router.VerifyWebhookSignature(new PaymentWebhookRequest("TXN", Guid.NewGuid().ToString(), 1000m, "00", "any"))
             .Should().BeFalse();
 
+        router.VerifyWebhookSignature(PaymentMethod.Stripe, new PaymentWebhookRequest("TXN", Guid.NewGuid().ToString(), 1000m, "00", "any"))
+            .Should().BeFalse();
+
         var missingProvider = await router.CreateCheckoutSessionAsync(
             new GatewayCheckoutRequest(Guid.NewGuid(), Guid.NewGuid(), 1000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now));
         missingProvider.IsFailure.Should().BeTrue();
         missingProvider.Error.Code.Should().Be("payment.invalid_method");
+    }
+
+    [Fact]
+    public async Task PayPalGateway_ShouldRejectStaticHmac_AndUseSnapshotAndIdempotencyKeyOnRefund()
+    {
+        var opts = new PayPalOptions
+        {
+            ClientId = "cid",
+            ClientSecret = "secret",
+            BaseUrl = "https://api-m.sandbox.paypal.test",
+            Currency = "USD",
+            ExchangeRate = 30_000m // Live rate changed after checkout!
+        };
+
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/v1/oauth2/token")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"access_token":"tok_1","expires_in":3600}""", Encoding.UTF8, "application/json")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"id":"PP-REF-SNAP","status":"COMPLETED"}""", Encoding.UTF8, "application/json")
+            };
+        });
+
+        var gateway = CreatePayPalGateway(opts, handler);
+        gateway.VerifyWebhookSignature(new PaymentWebhookRequest("TXN", Guid.NewGuid().ToString(), 1000m, "00", "sig"))
+            .Should().BeFalse();
+
+        var paymentId = Guid.NewGuid();
+        var refundResult = await gateway.RefundAsync(
+            new GatewayRefundRequest(
+                paymentId,
+                PaymentMethod.Paypal,
+                "CAP-SNAP",
+                2_500_000m,
+                2_500_000m,
+                "VND",
+                "Late refund",
+                Now,
+                IdempotencyKey: "late-refund-123",
+                GatewayCurrency: "USD",
+                GatewayAmount: 100.00m,
+                ExchangeRateSnapshot: 25_000m));
+
+        refundResult.IsSuccess.Should().BeTrue();
+        var refundReq = handler.Requests.Last();
+        refundReq.Headers["PayPal-Request-Id"].Should().Be("late-refund-123");
+        refundReq.Body.Should().Contain("\"value\":\"100.00\"");
+        refundReq.Body.Should().Contain("\"currency_code\":\"USD\"");
+    }
+
+    [Fact]
+    public void MockPaymentGateway_WithoutSecretInProduction_ShouldFailClosed()
+    {
+        var config = new ConfigurationBuilder().Build();
+        var prodEnv = new Mock<Microsoft.Extensions.Hosting.IHostEnvironment>();
+        prodEnv.SetupGet(e => e.EnvironmentName).Returns("Production");
+
+        var gateway = new MockPaymentGateway(config, new FixedTimeProvider(Now), environment: prodEnv.Object);
+
+        gateway.VerifyWebhookSignature(new PaymentWebhookRequest("TXN", Guid.NewGuid().ToString(), 1000m, "00", "anything"))
+            .Should().BeFalse();
     }
 
     [Fact]
@@ -641,10 +713,12 @@ public class PaymentGatewaysTests
         trfSession.IsSuccess.Should().BeTrue();
         trfSession.Value.ExpiresAt.Should().Be(maxExpiresAt);
 
-        // 3. Stripe Option B: when MaxExpiresAt < Now + 30m, keeps Now + 30m floor; when MaxExpiresAt > Now + 30m, caps to MaxExpiresAt
+        // 3. PAY-12: when MaxExpiresAt < Now + 30m, reject without calling Stripe; when >= Now + 30m, cap to MaxExpiresAt
         string? capturedForm = null;
+        var stripeCallCount = 0;
         var stripeHandler = new FakeHttpMessageHandler((_, body) =>
         {
+            stripeCallCount++;
             capturedForm = body;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -657,9 +731,9 @@ public class PaymentGatewaysTests
 
         var stripeFloorSession = await stripe.CreateCheckoutSessionAsync(
             new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(10)));
-        stripeFloorSession.IsSuccess.Should().BeTrue();
-        stripeFloorSession.Value.ExpiresAt.Should().Be(Now.AddMinutes(30));
-        capturedForm.Should().Contain($"expires_at={Now.AddMinutes(30).ToUnixTimeSeconds()}");
+        stripeFloorSession.IsFailure.Should().BeTrue();
+        stripeFloorSession.Error.Code.Should().Be("payment.stripe_deadline_too_short");
+        stripeCallCount.Should().Be(0);
 
         var stripeCappedSession = await stripe.CreateCheckoutSessionAsync(
             new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(45)));
@@ -694,6 +768,16 @@ public class PaymentGatewaysTests
             tokenProvider,
             clock,
             NullLogger<PayPalPaymentGateway>.Instance);
+    }
+
+    [Fact]
+    public void VnPayIpnResponseDto_WithWebJsonDefaults_ShouldSerializePascalCaseKeys()
+    {
+        var json = JsonSerializer.Serialize(
+            new VnPayIpnResponseDto("00", "Confirm Success"),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        json.Should().Be("""{"RspCode":"00","Message":"Confirm Success"}""");
     }
 
     private static string BuildUrlEncodedQuery(SortedDictionary<string, string> parameters) =>

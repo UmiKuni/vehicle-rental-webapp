@@ -11,6 +11,7 @@ namespace CarRental.Modules.Reporting.EventHandlers;
 /// Wolverine consumer for <see cref="PaymentSucceeded"/>.
 /// </summary>
 [WolverineHandler]
+[StickyHandler("reporting-events")]
 public sealed class PaymentSucceededConsumer
 {
     public Task Handle(PaymentSucceeded message, IServiceProvider services, CancellationToken ct = default) =>
@@ -36,8 +37,8 @@ public sealed class PaymentSucceededConsumer
             repository,
             dbContext,
             clock,
-            stats => stats.ApplyPaymentSucceeded(message.Amount.Amount, message.OccurredAt),
-            projection => projection.RecordPayment(message.Amount.Amount, message.OccurredAt),
+            stats => stats.ApplyPaymentSucceeded(message.EffectiveRentAmount.Amount, message.OccurredAt),
+            projection => projection.RecordPayment(message.EffectiveRentAmount.Amount, message.OccurredAt),
             ct,
             cacheService);
 }

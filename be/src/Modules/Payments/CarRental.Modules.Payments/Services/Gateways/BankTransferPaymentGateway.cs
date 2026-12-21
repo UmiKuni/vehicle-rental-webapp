@@ -186,7 +186,8 @@ internal sealed partial class BankTransferPaymentGateway(
         return Task.FromResult(Result.Success(new GatewayRefundResult(
             refundTxnId,
             request.Amount,
-            clock.GetUtcNow())));
+            clock.GetUtcNow(),
+            GatewayRefundStatus.Pending)));
     }
 
     private static bool IsWebhookAuthorized(

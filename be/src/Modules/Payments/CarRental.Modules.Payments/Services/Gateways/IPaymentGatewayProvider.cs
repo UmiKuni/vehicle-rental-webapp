@@ -30,6 +30,15 @@ internal interface IPaymentGatewayProvider
     Task<Result<GatewayRefundResult>> RefundAsync(
         GatewayRefundRequest request,
         CancellationToken ct = default);
+
+    Task<Result<GatewayRefundResult>> GetRefundStatusAsync(
+        string refundTransactionId,
+        CancellationToken ct = default) =>
+        Task.FromResult(Result.Success(new GatewayRefundResult(
+            refundTransactionId,
+            0m,
+            DateTimeOffset.UtcNow,
+            GatewayRefundStatus.Pending)));
 }
 
 internal interface IPayPalOrderCaptureProvider

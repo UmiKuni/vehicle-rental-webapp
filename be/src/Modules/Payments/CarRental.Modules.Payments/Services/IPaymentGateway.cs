@@ -19,7 +19,10 @@ internal sealed record GatewayCheckoutResult(
     string PaymentUrl,
     string QrCodeUrl,
     DateTimeOffset ExpiresAt,
-    string? GatewayReferenceId = null);
+    string? GatewayReferenceId = null,
+    string? GatewayCurrency = null,
+    decimal? GatewayAmount = null,
+    decimal? ExchangeRateSnapshot = null);
 
 internal sealed record GatewayRefundRequest(
     Guid PaymentId,
@@ -29,12 +32,24 @@ internal sealed record GatewayRefundRequest(
     decimal OriginalAmount,
     string Currency,
     string Reason,
-    DateTimeOffset? PaymentCompletedAt = null);
+    DateTimeOffset? PaymentCompletedAt = null,
+    string? IdempotencyKey = null,
+    string? GatewayPayDate = null,
+    string? GatewayCurrency = null,
+    decimal? GatewayAmount = null,
+    decimal? ExchangeRateSnapshot = null);
 
 internal sealed record GatewayRefundResult(
     string RefundTransactionId,
     decimal RefundedAmount,
-    DateTimeOffset ProcessedAt);
+    DateTimeOffset ProcessedAt,
+    GatewayRefundStatus Status = GatewayRefundStatus.Completed);
+
+internal enum GatewayRefundStatus
+{
+    Completed,
+    Pending
+}
 
 internal sealed record GatewayRawWebhook(
     PaymentMethod Method,
@@ -53,7 +68,9 @@ internal sealed record GatewayWebhookNotification(
     string RawPayloadJson,
     bool IsIgnored = false,
     string? IgnoredReason = null,
-    string? OrderIdToCapture = null);
+    string? OrderIdToCapture = null,
+    string? GatewayPayDate = null,
+    bool IsRefundCompleted = false);
 
 internal interface IPaymentGateway
 {
@@ -62,6 +79,9 @@ internal interface IPaymentGateway
         CancellationToken ct = default);
 
     bool VerifyWebhookSignature(PaymentWebhookRequest request);
+
+    bool VerifyWebhookSignature(PaymentMethod method, PaymentWebhookRequest request) =>
+        VerifyWebhookSignature(request);
 
     Task<Result<GatewayWebhookNotification>> ParseAndVerifyWebhookAsync(
         GatewayRawWebhook webhook,
@@ -81,4 +101,14 @@ internal interface IPaymentGateway
     Task<Result<GatewayRefundResult>> RefundAsync(
         GatewayRefundRequest request,
         CancellationToken ct = default);
+
+    Task<Result<GatewayRefundResult>> GetRefundStatusAsync(
+        PaymentMethod method,
+        string refundTransactionId,
+        CancellationToken ct = default) =>
+        Task.FromResult(Result.Success(new GatewayRefundResult(
+            refundTransactionId,
+            0m,
+            DateTimeOffset.UtcNow,
+            GatewayRefundStatus.Pending)));
 }

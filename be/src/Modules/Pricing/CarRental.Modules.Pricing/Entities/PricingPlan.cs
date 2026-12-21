@@ -11,6 +11,9 @@ namespace CarRental.Modules.Pricing.Entities;
 
 internal class PricingPlan : AggregateRoot<Guid>
 {
+    public const int MaxQuoteDurationDays = 365;
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+
     private readonly List<FeeRule> _feeRules = new();
 
     public Guid VehicleId { get; private set; }
@@ -115,6 +118,9 @@ internal class PricingPlan : AggregateRoot<Guid>
         if (amount is null || amount.Amount < 0)
             return PricingErrors.InvalidFeeAmount;
 
+        if (!string.Equals(amount.Currency, WeekdayRate.Currency, StringComparison.OrdinalIgnoreCase))
+            return PricingErrors.CurrencyMismatch;
+
         var existing = _feeRules.FirstOrDefault(f => f.Type == type);
         if (existing is null)
         {
@@ -139,15 +145,16 @@ internal class PricingPlan : AggregateRoot<Guid>
         var configObj = new
         {
             VehicleId,
+            Currency = WeekdayRate.Currency,
             HourlyRate = HourlyRate?.Amount,
             WeekdayRate = WeekdayRate.Amount,
             WeekendRate = WeekendRate.Amount,
             DepositAmount = DepositAmount.Amount,
             KmLimit,
-            FeeRules = _feeRules.Select(f => new { Type = f.Type.ToString(), Amount = f.Amount.Amount })
+            FeeRules = _feeRules.Select(f => new { Type = f.Type.ToString(), Amount = f.Amount.Amount, Currency = f.Amount.Currency })
         };
         var json = JsonSerializer.Serialize(configObj);
-        return new PricingPlanVersion(Guid.CreateVersion7(), VehicleId, json, now);
+        return new PricingPlanVersion(Guid.CreateVersion7(), VehicleId, json, now, WeekdayRate.Currency);
     }
 
     public Result<Quote> CalculateQuote(DateTimeRange period)
@@ -155,11 +162,29 @@ internal class PricingPlan : AggregateRoot<Guid>
         if (period is null)
             return PricingErrors.InvalidPeriod;
 
-        var (baseDescription, baseAmount, currency) = HourlyRate is not null
-            ? CalculateHourlyBase(period)
-            : CalculateDailyBase(period);
+        if (period.Duration > TimeSpan.FromDays(MaxQuoteDurationDays))
+            return PricingErrors.PeriodTooLong;
 
-        return BuildQuote(baseDescription, baseAmount, currency);
+        try
+        {
+            var dailyBase = CalculateDailyBase(period);
+            var (baseDescription, baseAmount, currency) = dailyBase;
+
+            if (HourlyRate is not null && period.Duration < TimeSpan.FromHours(24))
+            {
+                var hourlyBase = CalculateHourlyBase(period);
+                if (hourlyBase.Amount < dailyBase.Amount)
+                {
+                    (baseDescription, baseAmount, currency) = hourlyBase;
+                }
+            }
+
+            return BuildQuote(baseDescription, baseAmount, currency);
+        }
+        catch (OverflowException)
+        {
+            return PricingErrors.AmountOverflow;
+        }
     }
 
     private static Result ValidateRatesAndLimits(
@@ -184,12 +209,23 @@ internal class PricingPlan : AggregateRoot<Guid>
         if (kmLimit <= 0)
             return PricingErrors.InvalidKmLimit;
 
+        var currency = weekdayRate.Currency;
+        if (!string.Equals(weekendRate.Currency, currency, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(depositAmount.Currency, currency, StringComparison.OrdinalIgnoreCase)
+            || (hourlyRate is not null && !string.Equals(hourlyRate.Currency, currency, StringComparison.OrdinalIgnoreCase)))
+        {
+            return PricingErrors.CurrencyMismatch;
+        }
+
         return Result.Success();
     }
 
     private void RaisePricingUpdated(DateTimeOffset now)
     {
-        var minPrice = Math.Min(WeekdayRate.Amount, WeekendRate.Amount);
+        var dailyMin = Math.Min(WeekdayRate.Amount, WeekendRate.Amount);
+        var minPrice = HourlyRate is not null
+            ? Math.Min(dailyMin, HourlyRate.Amount <= long.MaxValue / 24 ? HourlyRate.Amount * 24 : dailyMin)
+            : dailyMin;
         Raise(new PricingUpdated(Guid.CreateVersion7(), now, VehicleId, minPrice));
     }
 
@@ -202,41 +238,32 @@ internal class PricingPlan : AggregateRoot<Guid>
 
     private (string Description, long Amount, string Currency) CalculateDailyBase(DateTimeRange period)
     {
-        // Calculate days in UTC+7 (Vietnam Time)
-        var vnOffset = TimeSpan.FromHours(7);
-        var startVn = period.Start.ToOffset(vnOffset);
-        var endVn = period.End.ToOffset(vnOffset);
+        // Bill in 24-hour blocks matching HandoverContext.GetBillableDays(), classified in UTC+7 (Vietnam Time).
+        var billableDays = Math.Max(1, (int)Math.Ceiling(period.Duration.TotalDays));
+        var startDateVn = period.Start.ToOffset(VietnamOffset).Date;
 
-        long totalRent = 0;
-        var currentDate = startVn.Date;
-        var endDate = endVn.Date;
-        if (endVn > startVn && endVn.TimeOfDay == TimeSpan.Zero)
+        var fullWeeks = billableDays / 7;
+        var remainingDays = billableDays % 7;
+        var weekdayCount = fullWeeks * 5;
+        var weekendCount = fullWeeks * 2;
+        var startDow = (int)startDateVn.DayOfWeek;
+
+        for (var i = 0; i < remainingDays; i++)
         {
-            endDate = endDate.AddDays(-1);
-        }
-
-        int weekdayCount = 0;
-        int weekendCount = 0;
-
-        for (var d = currentDate; d <= endDate; d = d.AddDays(1))
-        {
-            if (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+            var dow = (DayOfWeek)((startDow + i) % 7);
+            if (dow is DayOfWeek.Saturday or DayOfWeek.Sunday)
             {
                 weekendCount++;
-                totalRent += WeekendRate.Amount;
             }
             else
             {
                 weekdayCount++;
-                totalRent += WeekdayRate.Amount;
             }
         }
 
-        if (weekdayCount == 0 && weekendCount == 0)
-        {
-            weekdayCount = 1;
-            totalRent = WeekdayRate.Amount;
-        }
+        var weekdayTotal = checked(weekdayCount * WeekdayRate.Amount);
+        var weekendTotal = checked(weekendCount * WeekendRate.Amount);
+        var totalRent = checked(weekdayTotal + weekendTotal);
 
         return ($"Rent ({weekdayCount} weekdays, {weekendCount} weekend days)", totalRent, WeekdayRate.Currency);
     }
