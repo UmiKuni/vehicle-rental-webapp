@@ -539,11 +539,17 @@ public static class DevelopmentDataSeeder
         if (reviewResult.IsFailure)
             throw new InvalidOperationException($"Could not create seed review: {reviewResult.Error.Message}");
 
-        var summary = RatingSummary.Create(vehicleId);
+        var summary = await db.RatingSummaries
+            .FirstOrDefaultAsync(item => item.Id == vehicleId);
+        if (summary is null)
+        {
+            summary = RatingSummary.Create(vehicleId);
+            db.RatingSummaries.Add(summary);
+        }
+
         summary.AddRating(reviewResult.Value.Rating);
         db.ReviewableBookings.Add(reviewable);
         db.Reviews.Add(reviewResult.Value);
-        db.RatingSummaries.Add(summary);
         await db.SaveChangesAsync();
     }
 
