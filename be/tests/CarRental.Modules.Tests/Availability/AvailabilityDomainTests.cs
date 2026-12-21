@@ -323,4 +323,20 @@ public class AvailabilityDomainTests
         pastInstant.IsFailure.Should().BeTrue();
         pastInstant.Error.Code.Should().Be("availability.invalid_range");
     }
+
+    [Fact]
+    public void Block_WithPastEndOrReasonTooLong_ShouldFail()
+    {
+        var calendar = VehicleCalendar.Create(Guid.NewGuid(), Now).Value;
+        var pastRange = DateTimeRange.Create(Now.AddHours(-5), Now.AddHours(-1)).Value;
+
+        var pastResult = calendar.Block(CalendarEntryType.Maintenance, pastRange, Now, "Oil change");
+        pastResult.IsFailure.Should().BeTrue();
+        pastResult.Error.Code.Should().Be("availability.past_date");
+
+        var futureRange = DateTimeRange.Create(Now.AddDays(2), Now.AddDays(3)).Value;
+        var longReasonResult = calendar.Block(CalendarEntryType.OwnerBlocked, futureRange, Now, new string('x', 501));
+        longReasonResult.IsFailure.Should().BeTrue();
+        longReasonResult.Error.Code.Should().Be("availability.reason_too_long");
+    }
 }

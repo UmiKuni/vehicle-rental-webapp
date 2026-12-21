@@ -59,6 +59,7 @@ internal sealed class ExpiredHoldCleanupService : BackgroundService
             "lock:job:expired-holds",
             LeaderLockTtl,
             TimeSpan.Zero,
+            failOpen: false,
             ct);
 
         if (leaderLock is null)

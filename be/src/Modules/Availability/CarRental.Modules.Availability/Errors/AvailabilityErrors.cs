@@ -28,4 +28,6 @@ internal static class AvailabilityErrors
 
     public static Error RangeTooLarge => Error.Validation("availability.range_too_large", "Calendar query date range cannot exceed 180 days.");
 
+    public static Error ReasonTooLong => Error.Validation("availability.reason_too_long", "Reason must not exceed 500 characters.");
+
 }

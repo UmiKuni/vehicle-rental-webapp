@@ -138,6 +138,13 @@ internal class VehicleCalendar : AggregateRoot<Guid>
         if (range is null)
             return AvailabilityErrors.InvalidRange;
 
+        if (range.End <= now)
+            return AvailabilityErrors.PastDate;
+
+        var normalizedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (normalizedReason is not null && normalizedReason.Length > 500)
+            return AvailabilityErrors.ReasonTooLong;
+
         ExpireHolds(now);
 
         if (!IsAvailable(range, now))
@@ -150,7 +157,7 @@ internal class VehicleCalendar : AggregateRoot<Guid>
             range,
             null,
             null,
-            reason);
+            normalizedReason);
 
         _entries.Add(entry);
         Touch(now);

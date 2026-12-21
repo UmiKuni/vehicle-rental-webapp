@@ -194,10 +194,18 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return AvailabilityErrors.SlotUnavailable;
     }
 
+    public Task<Result> ExtendHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        DateTimeOffset newExpiresAt,
+        CancellationToken ct = default) =>
+        ExtendHoldAsync(vehicleId, bookingId, newExpiresAt, asOf: null, ct);
+
     public async Task<Result> ExtendHoldAsync(
         Guid vehicleId,
         Guid bookingId,
         DateTimeOffset newExpiresAt,
+        DateTimeOffset? asOf,
         CancellationToken ct = default)
     {
         var validation = ValidateVehicleAndBooking(vehicleId, bookingId);
@@ -219,7 +227,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             if (calendar is null)
                 return AvailabilityErrors.HoldNotFoundOrExpired;
 
-            var result = calendar.ExtendHold(bookingId, newExpiresAt, _clock.GetUtcNow());
+            var result = calendar.ExtendHold(bookingId, newExpiresAt, asOf ?? _clock.GetUtcNow());
             if (result.IsFailure)
                 return result;
 
@@ -242,9 +250,16 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return AvailabilityErrors.ConcurrentOperation;
     }
 
+    public Task<Result> ConfirmHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        CancellationToken ct = default) =>
+        ConfirmHoldAsync(vehicleId, bookingId, asOf: null, ct);
+
     public async Task<Result> ConfirmHoldAsync(
         Guid vehicleId,
         Guid bookingId,
+        DateTimeOffset? asOf,
         CancellationToken ct = default)
     {
         var validation = ValidateVehicleAndBooking(vehicleId, bookingId);
@@ -266,7 +281,7 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
             if (calendar is null)
                 return AvailabilityErrors.HoldNotFoundOrExpired;
 
-            var result = calendar.ConfirmHold(bookingId, _clock.GetUtcNow());
+            var result = calendar.ConfirmHold(bookingId, asOf ?? _clock.GetUtcNow());
             if (result.IsFailure)
                 return result;
 
