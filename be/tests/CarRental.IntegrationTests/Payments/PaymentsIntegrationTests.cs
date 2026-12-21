@@ -663,7 +663,7 @@ public class PaymentsIntegrationTests : IntegrationTestBase
         public Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(Guid bookingId, Guid ownerId, string reason, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<Result<BookingDetailDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
+        public Task<Result<BookingCancellationResultDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<Result> StartTripAsync(Guid bookingId, DateTimeOffset startedAt, CancellationToken ct = default) =>

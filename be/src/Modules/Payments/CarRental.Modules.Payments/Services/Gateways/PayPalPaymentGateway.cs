@@ -357,6 +357,13 @@ internal sealed class PayPalPaymentGateway(
         {
             return PaymentsErrors.GatewayNotConfigured("PayPal");
         }
+        else if (request.GatewayAmount.HasValue
+                 && string.Equals(request.GatewayCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase)
+                 && convertedAmount > request.GatewayAmount.Value)
+        {
+            convertedAmount = request.GatewayAmount.Value;
+            formattedValue = convertedAmount.ToString("0.00", CultureInfo.InvariantCulture);
+        }
 
         if (convertedAmount < 0.01m)
             return PaymentsErrors.InvalidRefundAmount;
@@ -438,6 +445,62 @@ internal sealed class PayPalPaymentGateway(
         }
     }
 
+    public async Task<Result<GatewayRefundResult>> GetRefundStatusAsync(
+        string refundTransactionId,
+        CancellationToken ct = default)
+    {
+        var opts = options.Value;
+        if (string.IsNullOrWhiteSpace(opts.ClientId) || string.IsNullOrWhiteSpace(opts.ClientSecret))
+            return PaymentsErrors.GatewayNotConfigured("PayPal");
+
+        if (string.IsNullOrWhiteSpace(refundTransactionId))
+            return PaymentsErrors.InvalidTransactionId;
+
+        var tokenResult = await tokenProvider.GetAccessTokenAsync(ct);
+        if (tokenResult.IsFailure)
+            return tokenResult.Error;
+
+        var baseUrl = opts.BaseUrl.Trim().TrimEnd('/');
+        try
+        {
+            var client = httpClientFactory.CreateClient(PaymentGatewayHttpClients.PayPal);
+            using var httpRequest = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"{baseUrl}/v2/payments/refunds/{Uri.EscapeDataString(refundTransactionId.Trim())}");
+            httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenResult.Value);
+
+            using var response = await client.SendAsync(httpRequest, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var detail = ExtractPayPalError(body, (int)response.StatusCode);
+                return PaymentsErrors.GatewayRequestFailed("PayPal", detail);
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var status = GetStringProperty(root, "status") ?? string.Empty;
+            var refundId = GetStringProperty(root, "id") ?? refundTransactionId.Trim();
+
+            if (string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                return new GatewayRefundResult(refundId, 0m, clock.GetUtcNow(), GatewayRefundStatus.Completed);
+
+            if (string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase))
+                return new GatewayRefundResult(refundId, 0m, clock.GetUtcNow(), GatewayRefundStatus.Pending);
+
+            return PaymentsErrors.GatewayRequestFailed("PayPal", $"PayPal refund ended with status '{status}'.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            logger.LogError(ex, "PayPal refund status check errored for Refund {RefundId}", refundTransactionId);
+            return PaymentsErrors.GatewayRequestFailed("PayPal", ex.Message);
+        }
+    }
+
     private static Result<GatewayWebhookNotification> ParseCapturedOrderBody(string body)
     {
         using var doc = JsonDocument.Parse(body);
@@ -495,6 +558,22 @@ internal sealed class PayPalPaymentGateway(
         {
             case "PAYMENT.CAPTURE.COMPLETED":
                 return ParseCaptureWebhookResource(resource, eventType, isSuccess: true, rawBody);
+
+            case "PAYMENT.CAPTURE.REFUNDED":
+                var refundedId = GetStringProperty(resource, "id");
+                if (string.IsNullOrWhiteSpace(refundedId))
+                    return PaymentsErrors.InvalidTransactionId;
+
+                return new GatewayWebhookNotification(
+                    PaymentMethod.Paypal,
+                    refundedId,
+                    GetStringProperty(resource, "custom_id") ?? string.Empty,
+                    0m,
+                    string.Empty,
+                    true,
+                    "00",
+                    rawBody,
+                    IsRefundCompleted: true);
 
             case "PAYMENT.CAPTURE.DENIED":
             case "PAYMENT.CAPTURE.DECLINED":

@@ -86,6 +86,7 @@ internal sealed class LatePaymentRefundService : BackgroundService
             "lock:job:late-payment-refund",
             LeaderLockTtl,
             TimeSpan.Zero,
+            failOpen: false,
             ct);
 
         if (leaderLock is null)
@@ -115,6 +116,7 @@ internal sealed class LatePaymentRefundService : BackgroundService
                 $"lock:payments:late-refund:{recordId:N}",
                 RecordLockTtl,
                 TimeSpan.Zero,
+                failOpen: false,
                 ct);
 
             if (recordLock is null)

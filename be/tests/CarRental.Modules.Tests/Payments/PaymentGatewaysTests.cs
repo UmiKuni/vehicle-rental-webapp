@@ -713,10 +713,12 @@ public class PaymentGatewaysTests
         trfSession.IsSuccess.Should().BeTrue();
         trfSession.Value.ExpiresAt.Should().Be(maxExpiresAt);
 
-        // 3. Stripe Option B: when MaxExpiresAt < Now + 30m, keeps Now + 30m floor; when MaxExpiresAt > Now + 30m, caps to MaxExpiresAt
+        // 3. PAY-12: when MaxExpiresAt < Now + 30m, reject without calling Stripe; when >= Now + 30m, cap to MaxExpiresAt
         string? capturedForm = null;
+        var stripeCallCount = 0;
         var stripeHandler = new FakeHttpMessageHandler((_, body) =>
         {
+            stripeCallCount++;
             capturedForm = body;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -729,9 +731,9 @@ public class PaymentGatewaysTests
 
         var stripeFloorSession = await stripe.CreateCheckoutSessionAsync(
             new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(10)));
-        stripeFloorSession.IsSuccess.Should().BeTrue();
-        stripeFloorSession.Value.ExpiresAt.Should().Be(Now.AddMinutes(30));
-        capturedForm.Should().Contain($"expires_at={Now.AddMinutes(30).ToUnixTimeSeconds()}");
+        stripeFloorSession.IsFailure.Should().BeTrue();
+        stripeFloorSession.Error.Code.Should().Be("payment.stripe_deadline_too_short");
+        stripeCallCount.Should().Be(0);
 
         var stripeCappedSession = await stripe.CreateCheckoutSessionAsync(
             new GatewayCheckoutRequest(paymentId, bookingId, 1_000_000m, "VND", PaymentMethod.Stripe, "https://app.test/return", Now, null, Now.AddMinutes(45)));

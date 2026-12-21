@@ -30,6 +30,13 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
             .OrderByDescending(p => p.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
+    public Task<PaymentAttempt?> GetPaymentAttemptByReferenceIdReadOnlyAsync(string gatewayReferenceId, CancellationToken ct = default) =>
+        db.PaymentAttempts
+            .AsNoTracking()
+            .Where(a => a.GatewayReferenceId == gatewayReferenceId)
+            .OrderByDescending(a => a.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
     public Task<Deposit?> GetDepositByIdAsync(DepositId id, CancellationToken ct = default) =>
         db.Deposits.SingleOrDefaultAsync(d => d.Id == id, ct);
 
@@ -44,6 +51,21 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
                         && !d.IsFrozen
                         && d.ReleaseAfter != null
                         && d.ReleaseAfter <= now)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetDueDepositIdsForReleaseAsync(
+        DateTimeOffset now,
+        int maxBatchSize = 50,
+        CancellationToken ct = default) =>
+        await db.Deposits
+            .AsNoTracking()
+            .Where(d => d.Status == DepositStatus.Held
+                        && !d.IsFrozen
+                        && d.ReleaseAfter != null
+                        && d.ReleaseAfter <= now)
+            .OrderBy(d => d.ReleaseAfter)
+            .Take(maxBatchSize)
+            .Select(d => d.Id.Value)
             .ToListAsync(ct);
 
     public Task<LatePaymentRefund?> GetLatePaymentRefundByIdAsync(Guid id, CancellationToken ct = default) =>
@@ -64,11 +86,36 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
             .OrderBy(r => r.RecordedAt)
             .ToListAsync(ct);
 
+    public Task<PendingRefund?> GetPendingRefundByIdAsync(Guid id, CancellationToken ct = default) =>
+        db.PendingRefunds.SingleOrDefaultAsync(r => r.Id == id, ct);
+
+    public Task<PendingRefund?> GetPendingRefundByGatewayTransactionIdAsync(string refundTransactionId, CancellationToken ct = default) =>
+        db.PendingRefunds.FirstOrDefaultAsync(r => r.GatewayRefundTransactionId == refundTransactionId, ct);
+
+    public async Task<IReadOnlyList<PendingRefund>> GetPendingRefundsForPaymentAsync(Guid paymentId, CancellationToken ct = default) =>
+        await db.PendingRefunds
+            .Where(r => r.PaymentId == paymentId && r.Status == PendingRefundStatus.Pending)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetPendingRefundIdsForReconciliationAsync(int maxBatchSize = 50, CancellationToken ct = default) =>
+        await db.PendingRefunds
+            .AsNoTracking()
+            .Where(r => r.Status == PendingRefundStatus.Pending
+                        && r.Method != PaymentMethod.Transfer
+                        && r.GatewayRefundTransactionId != null)
+            .OrderBy(r => r.CreatedAt)
+            .Take(maxBatchSize)
+            .Select(r => r.Id)
+            .ToListAsync(ct);
+
     public Task<bool> HasWebhookBeenProcessedAsync(string transactionId, CancellationToken ct = default) =>
         db.WebhookInboxes.AnyAsync(w => w.Id == transactionId, ct);
 
     public void AddPayment(Payment payment) =>
         db.Payments.Add(payment);
+
+    public void AddPaymentAttempt(PaymentAttempt attempt) =>
+        db.PaymentAttempts.Add(attempt);
 
     public void AddDeposit(Deposit deposit) =>
         db.Deposits.Add(deposit);
@@ -78,6 +125,9 @@ internal sealed class PaymentsRepository(PaymentsDbContext db) : IPaymentsReposi
 
     public void AddLatePaymentRefund(LatePaymentRefund record) =>
         db.LatePaymentRefunds.Add(record);
+
+    public void AddPendingRefund(PendingRefund pendingRefund) =>
+        db.PendingRefunds.Add(pendingRefund);
 
     public void ClearChangeTracker() =>
         db.ChangeTracker.Clear();

@@ -44,6 +44,19 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
                 .HasColumnName("deposit_portion_currency");
         });
 
+        builder.OwnsOne(p => p.DepositRefundedAmount, nav =>
+        {
+            nav.Property(m => m.Amount)
+                .IsRequired()
+                .HasDefaultValue(0L)
+                .HasColumnName("deposit_refunded_amount");
+            nav.Property(m => m.Currency)
+                .IsRequired()
+                .HasMaxLength(8)
+                .HasDefaultValue("VND")
+                .HasColumnName("deposit_refunded_currency");
+        });
+
         builder.OwnsOne(p => p.RefundedAmount, nav =>
         {
             nav.Property(m => m.Amount)
@@ -126,7 +139,11 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasColumnName("xmin");
 
         builder.Ignore(p => p.HasDeposit);
+        builder.Ignore(p => p.RentPortion);
+        builder.Ignore(p => p.RentRefundedAmount);
         builder.Ignore(p => p.RemainingRefundableAmount);
+        builder.Ignore(p => p.RemainingRentRefundableAmount);
+        builder.Ignore(p => p.RemainingDepositRefundableAmount);
         builder.Ignore(p => p.CanBeRefunded);
     }
 }

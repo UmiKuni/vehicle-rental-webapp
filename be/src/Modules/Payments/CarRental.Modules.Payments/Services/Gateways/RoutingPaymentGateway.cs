@@ -69,4 +69,15 @@ internal sealed class RoutingPaymentGateway(
 
         return provider.RefundAsync(request, ct);
     }
+
+    public Task<Result<GatewayRefundResult>> GetRefundStatusAsync(
+        PaymentMethod method,
+        string refundTransactionId,
+        CancellationToken ct = default)
+    {
+        if (!_providers.TryGetValue(method, out var provider))
+            return Task.FromResult(Result.Failure<GatewayRefundResult>(PaymentsErrors.InvalidMethod));
+
+        return provider.GetRefundStatusAsync(refundTransactionId, ct);
+    }
 }

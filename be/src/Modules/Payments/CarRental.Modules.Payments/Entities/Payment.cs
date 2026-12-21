@@ -20,6 +20,7 @@ internal class Payment : AggregateRoot<PaymentId>
     public PaymentMethod Method { get; private set; }
     public string? FailureReason { get; private set; }
     public Money DepositPortion { get; private set; } = null!;
+    public Money DepositRefundedAmount { get; private set; } = null!;
     public Money RefundedAmount { get; private set; } = null!;
     public string? RefundTransactionId { get; private set; }
     public string? RefundReason { get; private set; }
@@ -29,7 +30,10 @@ internal class Payment : AggregateRoot<PaymentId>
 
     public bool HasDeposit => DepositPortion.Amount > 0;
     public Money RentPortion => Money.Of(Math.Max(0L, Amount.Amount - DepositPortion.Amount), Amount.Currency);
+    public Money RentRefundedAmount => Money.Of(Math.Max(0L, (RefundedAmount?.Amount ?? 0L) - (DepositRefundedAmount?.Amount ?? 0L)), Amount.Currency);
     public Money RemainingRefundableAmount => Money.Of(Math.Max(0L, Amount.Amount - (RefundedAmount?.Amount ?? 0L)), Amount.Currency);
+    public Money RemainingRentRefundableAmount => Money.Of(Math.Max(0L, RentPortion.Amount - RentRefundedAmount.Amount), Amount.Currency);
+    public Money RemainingDepositRefundableAmount => Money.Of(Math.Max(0L, DepositPortion.Amount - (DepositRefundedAmount?.Amount ?? 0L)), Amount.Currency);
 
     public Money CalculateCancellationRentRefundPortion(Money refundAmount)
     {
@@ -61,6 +65,7 @@ internal class Payment : AggregateRoot<PaymentId>
         BookingId = bookingId;
         Amount = amount;
         DepositPortion = depositPortion;
+        DepositRefundedAmount = Money.Zero(amount.Currency);
         RefundedAmount = Money.Zero(amount.Currency);
         Status = PaymentStatus.Pending;
         Method = PaymentMethod.Transfer;
@@ -180,7 +185,11 @@ internal class Payment : AggregateRoot<PaymentId>
         return Money.Of(clamped, Amount.Currency);
     }
 
-    public Result ValidateRefund(Money refundAmount, string reason)
+    public Result ValidateRefund(
+        Money refundAmount,
+        string reason,
+        long? maxRefundableCap = null,
+        long reservedPendingAmount = 0)
     {
         if (Status != PaymentStatus.Success && Status != PaymentStatus.PartiallyRefunded)
             return PaymentsErrors.InvalidState("Success or PartiallyRefunded", Status);
@@ -194,14 +203,23 @@ internal class Payment : AggregateRoot<PaymentId>
         if (string.IsNullOrWhiteSpace(reason))
             return PaymentsErrors.RefundReasonRequired;
 
-        var currentRefunded = RefundedAmount?.Amount ?? 0;
-        if (currentRefunded + refundAmount.Amount > Amount.Amount)
+        if (reason.Trim().Length > 500)
+            return PaymentsErrors.RefundReasonTooLong;
+
+        var baseRemaining = maxRefundableCap ?? RemainingRefundableAmount.Amount;
+        var effectiveRemaining = Math.Max(0L, baseRemaining - Math.Max(0L, reservedPendingAmount));
+        if (refundAmount.Amount > effectiveRemaining)
             return PaymentsErrors.RefundExceedsAmount;
 
         return Result.Success();
     }
 
-    public Result Refund(Money refundAmount, string refundTransactionId, string reason, DateTimeOffset now)
+    public Result Refund(
+        Money refundAmount,
+        string refundTransactionId,
+        string reason,
+        DateTimeOffset now,
+        bool isDepositRefund = false)
     {
         var validation = ValidateRefund(refundAmount, reason);
         if (validation.IsFailure)
@@ -213,6 +231,13 @@ internal class Payment : AggregateRoot<PaymentId>
         var currentRefunded = RefundedAmount?.Amount ?? 0;
         var totalRefunded = currentRefunded + refundAmount.Amount;
         RefundedAmount = Money.Of(totalRefunded, Amount.Currency);
+
+        if (isDepositRefund)
+        {
+            var currentDepositRefunded = DepositRefundedAmount?.Amount ?? 0;
+            DepositRefundedAmount = Money.Of(Math.Min(DepositPortion.Amount, currentDepositRefunded + refundAmount.Amount), Amount.Currency);
+        }
+
         RefundTransactionId = refundTransactionId.Trim();
         RefundReason = reason.Trim();
         RefundedAt = now;

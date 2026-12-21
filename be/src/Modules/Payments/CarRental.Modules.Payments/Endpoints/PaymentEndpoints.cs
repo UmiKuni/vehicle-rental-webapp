@@ -234,8 +234,16 @@ public static class PaymentEndpoints
             ClaimsPrincipal principal,
             IPaymentsApi api,
             IAuditRecorder auditRecorder,
+            FluentValidation.IValidator<ReleaseDepositRequest> validator,
             CancellationToken ct) =>
         {
+            if (request is not null)
+            {
+                var validation = await validator.ValidateAsync(request, ct);
+                if (!validation.IsValid)
+                    return Results.ValidationProblem(validation.ToDictionary());
+            }
+
             var actorId = GetUserId(principal);
             var isAdmin = principal.IsInRole("Admin");
             var result = await auditRecorder.ExecuteWithAuditAsync(

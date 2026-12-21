@@ -1,6 +1,7 @@
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.BuildingBlocks.Results;
+using CarRental.Modules.Bookings.Contracts;
 using CarRental.Modules.Bookings.Contracts.Events;
 using CarRental.Modules.Handover.Contracts.Events;
 using CarRental.Modules.Payments.Contracts.Enums;
@@ -226,15 +227,34 @@ public class PaymentsEventHandlerTests
     public async Task DepositAutoReleaseService_ShouldReleaseDueUnfrozenDeposits()
     {
         var currentTime = Now.AddHours(49);
+        var bookingId = Guid.NewGuid();
         var clockMock = new Mock<TimeProvider>();
         clockMock.Setup(x => x.GetUtcNow()).Returns(currentTime);
 
-        var dueDeposit = Deposit.Hold(Guid.NewGuid(), Money.Of(5_000_000), Now).Value;
+        var dueDeposit = Deposit.Hold(bookingId, Money.Of(5_000_000), Now).Value;
         dueDeposit.SetReleaseAfter(Now.AddHours(48));
 
+        var paidPayment = Payment.CreatePending(bookingId, Money.Of(7_000_000), Money.Of(5_000_000), Now).Value;
+        paidPayment.SetPaymentMethod(PaymentMethod.VNPay);
+        paidPayment.MarkSuccess("VNP-TXN-AUTO", Now.AddMinutes(5));
+
         var repoMock = new Mock<IPaymentsRepository>();
-        repoMock.Setup(r => r.GetDueDepositsForReleaseAsync(currentTime, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([dueDeposit]);
+        repoMock.Setup(r => r.GetDueDepositIdsForReleaseAsync(currentTime, 50, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([dueDeposit.Id.Value]);
+        repoMock.Setup(r => r.GetDepositByIdAsync(dueDeposit.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(dueDeposit);
+        repoMock.Setup(r => r.GetLatestPaymentByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(paidPayment);
+        repoMock.Setup(r => r.GetPendingRefundsForPaymentAsync(paidPayment.Id.Value, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var gatewayMock = new Mock<IPaymentGateway>();
+        gatewayMock.Setup(g => g.RefundAsync(It.IsAny<GatewayRefundRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new GatewayRefundResult("REF-AUTO-1", 5_000_000m, currentTime)));
+
+        var outboxMock = new Mock<IEventOutbox>();
+        outboxMock.Setup(o => o.PublishAsync(It.IsAny<PaymentRefunded>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
 
         var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
         dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
@@ -242,6 +262,13 @@ public class PaymentsEventHandlerTests
         var services = new ServiceCollection();
         services.AddScoped<IPaymentsRepository>(_ => repoMock.Object);
         services.AddScoped<PaymentsDbContext>(_ => dbContextMock.Object);
+        services.AddScoped(_ => new PaymentsApiService(
+            dbContextMock.Object,
+            repoMock.Object,
+            Mock.Of<IBookingApi>(),
+            gatewayMock.Object,
+            outboxMock.Object,
+            clockMock.Object));
         using var provider = services.BuildServiceProvider();
 
         var backgroundService = new DepositAutoReleaseService(
@@ -254,6 +281,9 @@ public class PaymentsEventHandlerTests
         releasedCount.Should().Be(1);
         dueDeposit.Status.Should().Be(DepositStatus.Released);
         dueDeposit.SettledAt.Should().Be(currentTime);
+        gatewayMock.Verify(
+            g => g.RefundAsync(It.Is<GatewayRefundRequest>(r => r.Amount == 5_000_000m), It.IsAny<CancellationToken>()),
+            Times.Once);
         dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -268,14 +298,21 @@ public class PaymentsEventHandlerTests
         notDueDeposit.ScheduleAutoReleaseAfterReturn(Now).IsSuccess.Should().BeTrue();
 
         var repoMock = new Mock<IPaymentsRepository>();
-        repoMock.Setup(r => r.GetDueDepositsForReleaseAsync(currentTime, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([notDueDeposit]);
+        repoMock.Setup(r => r.GetDueDepositIdsForReleaseAsync(currentTime, 50, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
 
         var services = new ServiceCollection();
         services.AddScoped<IPaymentsRepository>(_ => repoMock.Object);
         services.AddScoped<PaymentsDbContext>(_ => dbContextMock.Object);
+        services.AddScoped(_ => new PaymentsApiService(
+            dbContextMock.Object,
+            repoMock.Object,
+            Mock.Of<IBookingApi>(),
+            Mock.Of<IPaymentGateway>(),
+            Mock.Of<IEventOutbox>(),
+            clockMock.Object));
         using var provider = services.BuildServiceProvider();
 
         var backgroundService = new DepositAutoReleaseService(
@@ -360,5 +397,97 @@ public class PaymentsEventHandlerTests
                     && e.IsFullRefund),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleBookingCancelled_WhenGatewayFails_ShouldThrowForRetry()
+    {
+        var bookingId = Guid.NewGuid();
+        var paidPayment = Payment.CreatePending(bookingId, Money.Of(5_000_000), Money.Of(2_000_000), Now).Value;
+        paidPayment.SetPaymentMethod(PaymentMethod.VNPay);
+        paidPayment.MarkSuccess("VNP-TXN-ERR", Now.AddMinutes(5));
+
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now.AddMinutes(10));
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetLatestPaymentByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(paidPayment);
+        repoMock.Setup(r => r.GetPendingRefundsForPaymentAsync(paidPayment.Id.Value, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var gatewayMock = new Mock<IPaymentGateway>();
+        gatewayMock.Setup(g => g.RefundAsync(It.IsAny<GatewayRefundRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Failure<GatewayRefundResult>(Error.ExternalFailure("payment.gateway_request_failed", "Timeout")));
+
+        var message = new BookingCancelled(
+            Guid.NewGuid(), Now.AddMinutes(10), bookingId, Guid.NewGuid(), Money.Zero(), Money.Of(5_000_000), "Cancel");
+
+        var handler = new PaymentsEventHandlers();
+        var act = () => handler.Handle(
+            message, repoMock.Object, dbContextMock.Object, gatewayMock.Object, Mock.Of<IEventOutbox>(), clockMock.Object, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task HandleBookingCancelled_WhenGatewayReturnsPending_ShouldPersistPendingRefund()
+    {
+        var bookingId = Guid.NewGuid();
+        var cancelTime = Now.AddMinutes(15);
+        var paidPayment = Payment.CreatePending(bookingId, Money.Of(5_000_000), Money.Of(2_000_000), Now).Value;
+        paidPayment.SetPaymentMethod(PaymentMethod.Paypal);
+        paidPayment.MarkSuccess("PP-CAP-1", Now.AddMinutes(5));
+
+        PendingRefund? savedPending = null;
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(cancelTime);
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetLatestPaymentByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(paidPayment);
+        repoMock.Setup(r => r.GetPendingRefundsForPaymentAsync(paidPayment.Id.Value, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        repoMock.Setup(r => r.AddPendingRefund(It.IsAny<PendingRefund>()))
+            .Callback<PendingRefund>(p => savedPending = p);
+
+        var gatewayMock = new Mock<IPaymentGateway>();
+        gatewayMock.Setup(g => g.RefundAsync(It.IsAny<GatewayRefundRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new GatewayRefundResult("PP-REF-PEND", 5_000_000m, cancelTime, GatewayRefundStatus.Pending)));
+
+        var message = new BookingCancelled(
+            Guid.NewGuid(), cancelTime, bookingId, Guid.NewGuid(), Money.Zero(), Money.Of(5_000_000), "Cancel");
+
+        var handler = new PaymentsEventHandlers();
+        await handler.Handle(
+            message, repoMock.Object, dbContextMock.Object, gatewayMock.Object, Mock.Of<IEventOutbox>(), clockMock.Object, CancellationToken.None);
+
+        savedPending.Should().NotBeNull();
+        savedPending!.GatewayRefundTransactionId.Should().Be("PP-REF-PEND");
+        paidPayment.Status.Should().Be(PaymentStatus.Success);
+    }
+
+    [Fact]
+    public async Task HandleHandoverConfirmed_Return_ShouldUseMessageConfirmedAtForReleaseWindow()
+    {
+        var bookingId = Guid.NewGuid();
+        var confirmedAt = Now.AddHours(-6);
+        var deposit = Deposit.Hold(bookingId, Money.Of(5_000_000), Now.AddDays(-2)).Value;
+
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+        var dbContextMock = new Mock<PaymentsDbContext>(new DbContextOptionsBuilder<PaymentsDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        var repoMock = new Mock<IPaymentsRepository>();
+        repoMock.Setup(r => r.GetDepositByBookingIdAsync(bookingId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(deposit);
+
+        var handler = new PaymentsEventHandlers();
+        await handler.Handle(
+            new HandoverConfirmed(Guid.NewGuid(), Now, bookingId, "Return", 10200, 80, confirmedAt, 200),
+            repoMock.Object, dbContextMock.Object, clockMock.Object, CancellationToken.None);
+
+        deposit.ReleaseAfter.Should().Be(confirmedAt.AddHours(48));
     }
 }

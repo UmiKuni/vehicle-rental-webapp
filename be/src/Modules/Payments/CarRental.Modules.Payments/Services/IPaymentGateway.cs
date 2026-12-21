@@ -69,7 +69,8 @@ internal sealed record GatewayWebhookNotification(
     bool IsIgnored = false,
     string? IgnoredReason = null,
     string? OrderIdToCapture = null,
-    string? GatewayPayDate = null);
+    string? GatewayPayDate = null,
+    bool IsRefundCompleted = false);
 
 internal interface IPaymentGateway
 {
@@ -100,4 +101,14 @@ internal interface IPaymentGateway
     Task<Result<GatewayRefundResult>> RefundAsync(
         GatewayRefundRequest request,
         CancellationToken ct = default);
+
+    Task<Result<GatewayRefundResult>> GetRefundStatusAsync(
+        PaymentMethod method,
+        string refundTransactionId,
+        CancellationToken ct = default) =>
+        Task.FromResult(Result.Success(new GatewayRefundResult(
+            refundTransactionId,
+            0m,
+            DateTimeOffset.UtcNow,
+            GatewayRefundStatus.Pending)));
 }

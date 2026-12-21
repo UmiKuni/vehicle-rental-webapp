@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Messaging;
+using CarRental.BuildingBlocks.Redis;
 using CarRental.Modules.Bookings.Contracts.Events;
 using CarRental.Modules.Handover.Contracts.Events;
 using CarRental.Modules.Payments.Contracts.Enums;
@@ -20,6 +21,9 @@ namespace CarRental.Modules.Payments.EventHandlers;
 [StickyHandler("payments-events")]
 public sealed class PaymentsEventHandlers
 {
+    private static readonly TimeSpan RefundLockTtl = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RefundLockWait = TimeSpan.FromSeconds(5);
+
     public Task Handle(BookingCancelled message, IServiceProvider services, CancellationToken ct = default) =>
         Handle(
             message,
@@ -29,6 +33,7 @@ public sealed class PaymentsEventHandlers
             services.GetService<IEventOutbox>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<PaymentsEventHandlers>>(),
+            services.GetService<IDistributedLockProvider>(),
             ct);
 
     public Task Handle(BookingExpired message, IServiceProvider services, CancellationToken ct = default) =>
@@ -53,7 +58,7 @@ public sealed class PaymentsEventHandlers
         PaymentsDbContext dbContext,
         TimeProvider clock,
         CancellationToken ct) =>
-        Handle(message, repository, dbContext, gateway: null, outbox: null, clock, ct);
+        Handle(message, repository, dbContext, gateway: null, outbox: null, clock, NullLogger<PaymentsEventHandlers>.Instance, lockProvider: null, ct);
 
     internal Task Handle(
         BookingCancelled message,
@@ -63,7 +68,18 @@ public sealed class PaymentsEventHandlers
         IEventOutbox? outbox,
         TimeProvider clock,
         CancellationToken ct) =>
-        Handle(message, repository, dbContext, gateway, outbox, clock, NullLogger<PaymentsEventHandlers>.Instance, ct);
+        Handle(message, repository, dbContext, gateway, outbox, clock, NullLogger<PaymentsEventHandlers>.Instance, lockProvider: null, ct);
+
+    internal Task Handle(
+        BookingCancelled message,
+        IPaymentsRepository repository,
+        PaymentsDbContext dbContext,
+        IPaymentGateway? gateway,
+        IEventOutbox? outbox,
+        TimeProvider clock,
+        ILogger<PaymentsEventHandlers> logger,
+        CancellationToken ct) =>
+        Handle(message, repository, dbContext, gateway, outbox, clock, logger, lockProvider: null, ct);
 
     internal async Task Handle(
         BookingCancelled message,
@@ -73,6 +89,7 @@ public sealed class PaymentsEventHandlers
         IEventOutbox? outbox,
         TimeProvider clock,
         ILogger<PaymentsEventHandlers> logger,
+        IDistributedLockProvider? lockProvider,
         CancellationToken ct)
     {
         if (message.BookingId == Guid.Empty)
@@ -98,90 +115,159 @@ public sealed class PaymentsEventHandlers
 
             if (!alreadyRefunded)
             {
-                var latestPayment = await repository.GetLatestPaymentByBookingIdAsync(message.BookingId, ct);
-                var refundMoney = latestPayment?.CalculateCancellationRefund(message.RefundableAmount);
-                if (latestPayment is not null && refundMoney is not null && refundMoney.Amount > 0)
+                var preLookup = await repository.GetLatestPaymentByBookingIdAsync(message.BookingId, ct);
+                if (preLookup is not null)
                 {
-                    var refundAmount = refundMoney.Amount;
-                    var refundReason = string.IsNullOrWhiteSpace(message.Reason)
-                        ? "Booking cancelled"
-                        : message.Reason.Trim();
-
-                    var gatewayResult = await gateway.RefundAsync(
-                        new GatewayRefundRequest(
-                            latestPayment.Id.Value,
-                            latestPayment.Method,
-                            latestPayment.GatewayTransactionId!,
-                            refundAmount,
-                            latestPayment.Amount.Amount,
-                            latestPayment.Amount.Currency,
-                            refundReason,
-                            latestPayment.CompletedAt),
-                        ct);
-
-                    if (gatewayResult.IsSuccess)
+                    IDistributedLockHandle? refundLock = null;
+                    try
                     {
-                        if (gatewayResult.Value.Status == GatewayRefundStatus.Pending)
+                        if (lockProvider is not null)
                         {
-                            if (refundInboxKey is not null)
-                            {
-                                var payloadJson = JsonSerializer.Serialize(new
-                                {
-                                    Event = nameof(BookingCancelled),
-                                    message.EventId,
-                                    message.BookingId,
-                                    PaymentId = latestPayment.Id.Value,
-                                    RefundAmount = refundAmount,
-                                    RefundTransactionId = gatewayResult.Value.RefundTransactionId,
-                                    RefundStatus = gatewayResult.Value.Status.ToString()
-                                });
-                                repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                            refundLock = await lockProvider.TryAcquireAsync(
+                                $"lock:payments:refund:{preLookup.Id.Value:N}",
+                                RefundLockTtl,
+                                RefundLockWait,
+                                failOpen: false,
+                                ct);
+                            if (refundLock is null)
+                                throw new InvalidOperationException(
+                                    $"Unable to acquire refund lock for Payment {preLookup.Id.Value} while handling BookingCancelled {message.EventId}.");
+
+                            repository.ClearChangeTracker();
+                            pendingPayment = await repository.GetPendingPaymentByBookingIdAsync(message.BookingId, ct);
+                            if (pendingPayment is not null && pendingPayment.Cancel(message.Reason, now).IsSuccess)
                                 changed = true;
-                            }
-
-                            logger.LogWarning(
-                                "Refund {RefundTransactionId} for Payment {PaymentId} / Booking {BookingId} is pending at the gateway; it was not recorded as completed and no refund notification was sent.",
-                                gatewayResult.Value.RefundTransactionId,
-                                latestPayment.Id.Value,
-                                latestPayment.BookingId);
                         }
-                        else
-                        {
-                            var refundResult = latestPayment.Refund(
-                                refundMoney,
-                                gatewayResult.Value.RefundTransactionId,
-                                refundReason,
-                                gatewayResult.Value.ProcessedAt);
 
-                            if (refundResult.IsSuccess)
+                        var latestPayment = await repository.GetLatestPaymentByBookingIdAsync(message.BookingId, ct);
+                        var refundMoney = latestPayment?.CalculateCancellationRefund(message.RefundableAmount);
+                        if (latestPayment is not null && refundMoney is not null && refundMoney.Amount > 0)
+                        {
+                            var pendingRefunds = await repository.GetPendingRefundsForPaymentAsync(latestPayment.Id.Value, ct);
+                            var reservedAmount = pendingRefunds?.Sum(r => r.Amount.Amount) ?? 0L;
+                            var availableAmount = Math.Max(0L, Math.Min(refundMoney.Amount, latestPayment.RemainingRefundableAmount.Amount) - reservedAmount);
+
+                            if (availableAmount > 0)
                             {
-                                if (refundInboxKey is not null)
+                                var effectiveRefundMoney = Money.Of(availableAmount, latestPayment.Amount.Currency);
+                                var refundReason = string.IsNullOrWhiteSpace(message.Reason)
+                                    ? "Booking cancelled"
+                                    : message.Reason.Trim();
+                                var idempotencyKey = message.EventId != Guid.Empty
+                                    ? $"booking-cancelled-{message.EventId:N}"
+                                    : $"booking-cancelled-{latestPayment.Id.Value:N}-{availableAmount}";
+
+                                var gatewayResult = await gateway.RefundAsync(
+                                    new GatewayRefundRequest(
+                                        latestPayment.Id.Value,
+                                        latestPayment.Method,
+                                        latestPayment.GatewayTransactionId!,
+                                        availableAmount,
+                                        latestPayment.Amount.Amount,
+                                        latestPayment.Amount.Currency,
+                                        refundReason,
+                                        latestPayment.CompletedAt,
+                                        IdempotencyKey: idempotencyKey,
+                                        GatewayPayDate: latestPayment.GatewayPayDate,
+                                        GatewayCurrency: latestPayment.GatewayCurrency,
+                                        GatewayAmount: latestPayment.GatewayAmount,
+                                        ExchangeRateSnapshot: latestPayment.ExchangeRateSnapshot),
+                                    ct);
+
+                                if (gatewayResult.IsFailure)
                                 {
-                                    var payloadJson = JsonSerializer.Serialize(new
-                                    {
-                                        Event = nameof(BookingCancelled),
-                                        message.EventId,
-                                        message.BookingId,
-                                        PaymentId = latestPayment.Id.Value,
-                                        RefundAmount = refundAmount
-                                    });
-                                    repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                                    logger.LogError(
+                                        "Cancellation refund failed for Payment {PaymentId} / Booking {BookingId}: {ErrorCode} {ErrorMessage}. Throwing for Wolverine retry.",
+                                        latestPayment.Id.Value,
+                                        latestPayment.BookingId,
+                                        gatewayResult.Error.Code,
+                                        gatewayResult.Error.Message);
+                                    throw new InvalidOperationException(
+                                        $"Cancellation refund failed for Payment {latestPayment.Id.Value}: {gatewayResult.Error.Code} - {gatewayResult.Error.Message}");
                                 }
 
-                                changed = true;
-                                var rentRefunded = latestPayment.CalculateCancellationRentRefundPortion(refundMoney);
-                                refundedEvent = new PaymentRefunded(
-                                    Guid.CreateVersion7(),
-                                    gatewayResult.Value.ProcessedAt,
-                                    latestPayment.BookingId,
-                                    latestPayment.Id.Value,
-                                    refundMoney,
-                                    latestPayment.Status == PaymentStatus.Refunded,
-                                    refundReason,
-                                    RentRefundedAmount: rentRefunded,
-                                    IsLatePaymentRefund: false);
+                                var rentRefunded = latestPayment.CalculateCancellationRentRefundPortion(effectiveRefundMoney);
+
+                                if (gatewayResult.Value.Status == GatewayRefundStatus.Pending)
+                                {
+                                    repository.AddPendingRefund(new PendingRefund(
+                                        Guid.CreateVersion7(),
+                                        latestPayment.Id.Value,
+                                        latestPayment.BookingId,
+                                        latestPayment.Method,
+                                        effectiveRefundMoney,
+                                        rentRefunded,
+                                        isDepositRefund: false,
+                                        idempotencyKey,
+                                        gatewayResult.Value.RefundTransactionId,
+                                        refundReason,
+                                        now));
+                                    if (refundInboxKey is not null)
+                                    {
+                                        var payloadJson = JsonSerializer.Serialize(new
+                                        {
+                                            Event = nameof(BookingCancelled),
+                                            message.EventId,
+                                            message.BookingId,
+                                            PaymentId = latestPayment.Id.Value,
+                                            RefundAmount = availableAmount,
+                                            RefundTransactionId = gatewayResult.Value.RefundTransactionId,
+                                            RefundStatus = gatewayResult.Value.Status.ToString()
+                                        });
+                                        repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                                    }
+
+                                    changed = true;
+                                    logger.LogWarning(
+                                        "Refund {RefundTransactionId} for Payment {PaymentId} / Booking {BookingId} is pending at the gateway; recorded in pending_refunds for reconciliation.",
+                                        gatewayResult.Value.RefundTransactionId,
+                                        latestPayment.Id.Value,
+                                        latestPayment.BookingId);
+                                }
+                                else
+                                {
+                                    var refundResult = latestPayment.Refund(
+                                        effectiveRefundMoney,
+                                        gatewayResult.Value.RefundTransactionId,
+                                        refundReason,
+                                        gatewayResult.Value.ProcessedAt,
+                                        isDepositRefund: false);
+
+                                    if (refundResult.IsSuccess)
+                                    {
+                                        if (refundInboxKey is not null)
+                                        {
+                                            var payloadJson = JsonSerializer.Serialize(new
+                                            {
+                                                Event = nameof(BookingCancelled),
+                                                message.EventId,
+                                                message.BookingId,
+                                                PaymentId = latestPayment.Id.Value,
+                                                RefundAmount = availableAmount
+                                            });
+                                            repository.AddWebhookInbox(new WebhookInbox(refundInboxKey, now, payloadJson));
+                                        }
+
+                                        changed = true;
+                                        refundedEvent = new PaymentRefunded(
+                                            Guid.CreateVersion7(),
+                                            gatewayResult.Value.ProcessedAt,
+                                            latestPayment.BookingId,
+                                            latestPayment.Id.Value,
+                                            effectiveRefundMoney,
+                                            latestPayment.Status == PaymentStatus.Refunded,
+                                            refundReason,
+                                            RentRefundedAmount: rentRefunded,
+                                            IsLatePaymentRefund: false);
+                                    }
+                                }
                             }
                         }
+                    }
+                    finally
+                    {
+                        if (refundLock is not null)
+                            await refundLock.DisposeAsync();
                     }
                 }
             }
@@ -237,7 +323,7 @@ public sealed class PaymentsEventHandlers
         if (deposit is null)
             return;
 
-        if (deposit.ScheduleAutoReleaseAfterReturn(clock.GetUtcNow()).IsSuccess)
+        if (deposit.ScheduleAutoReleaseAfterReturn(message.ConfirmedAt).IsSuccess)
             await dbContext.SaveChangesAsync(ct);
     }
 }
