@@ -226,6 +226,9 @@ internal class Booking : AggregateRoot<BookingId>
         if (now >= StartTime)
             return BookingsErrors.BookingAlreadyStarted;
 
+        if (now.AddMinutes(1) >= StartTime)
+            return BookingsErrors.BookingAlreadyStarted;
+
         if (IsExpiredAt(now))
             return BookingsErrors.HoldExpired;
 
@@ -248,6 +251,9 @@ internal class Booking : AggregateRoot<BookingId>
 
         if (Status != BookingStatus.Pending)
             return BookingsErrors.InvalidState(nameof(BookingStatus.Pending), Status);
+
+        if (IsExpiredAt(now))
+            return BookingsErrors.HoldExpired;
 
         Status = BookingStatus.Rejected;
         UpdatedAt = now;
@@ -316,10 +322,12 @@ internal class Booking : AggregateRoot<BookingId>
     public Result EnsureCanView(Guid actorId, bool isAdmin) =>
         isAdmin || IsParticipant(actorId) ? Result.Success() : BookingsErrors.NotParticipant;
 
+    private string Currency => _lineItems.FirstOrDefault()?.Amount.Currency ?? Money.DefaultCurrency;
+
     public Money GetTotalRentAmount() =>
         _lineItems
             .Where(l => l.Type != BookingLineItemType.Deposit)
-            .Aggregate(Money.Zero(), (acc, item) => acc.Add(item.Amount));
+            .Aggregate(Money.Zero(Currency), (acc, item) => acc.Add(item.Amount));
 
     public Money GetDepositAmount() => SumLineItems(BookingLineItemType.Deposit);
 
@@ -331,7 +339,7 @@ internal class Booking : AggregateRoot<BookingId>
     public Money GetTotalPaid() =>
         Status is BookingStatus.Paid or BookingStatus.InProgress or BookingStatus.Completed
             ? GetPayableAmount()
-            : Money.Zero();
+            : Money.Zero(Currency);
 
     public Result<CancellationOutcome> Cancel(Guid actorId, string reason, DateTimeOffset now)
     {
@@ -344,12 +352,15 @@ internal class Booking : AggregateRoot<BookingId>
         if (IsTerminalState(Status))
             return BookingsErrors.TerminalState(Status);
 
+        if (IsExpiredAt(now))
+            return BookingsErrors.HoldExpired;
+
         if (Status == BookingStatus.InProgress)
             return BookingsErrors.TripInProgress;
 
         var totalPaid = GetTotalPaid();
-        var penalty = Money.Zero();
-        var refundable = Money.Zero();
+        var penalty = Money.Zero(Currency);
+        var refundable = Money.Zero(Currency);
 
         if (Status == BookingStatus.Paid)
         {
@@ -365,6 +376,7 @@ internal class Booking : AggregateRoot<BookingId>
             }
             else
             {
+                penalty = rentAndFees;
                 refundable = depositTotal;
             }
         }
@@ -388,6 +400,9 @@ internal class Booking : AggregateRoot<BookingId>
         if (IsTerminalState(Status))
             return BookingsErrors.TerminalState(Status);
 
+        if (IsExpiredAt(now))
+            return BookingsErrors.HoldExpired;
+
         if (Status == BookingStatus.InProgress)
             return BookingsErrors.TripInProgress;
 
@@ -395,8 +410,8 @@ internal class Booking : AggregateRoot<BookingId>
             return BookingsErrors.InvalidState($"{nameof(BookingStatus.Confirmed)} or {nameof(BookingStatus.Paid)}", Status);
 
         var totalPaid = GetTotalPaid();
-        var penalty = Money.Zero();
-        var refundable = Status == BookingStatus.Paid ? totalPaid : Money.Zero();
+        var penalty = Money.Zero(Currency);
+        var refundable = Status == BookingStatus.Paid ? totalPaid : Money.Zero(Currency);
 
         var trimmedReason = reason.Trim();
         Status = BookingStatus.Cancelled;
@@ -426,8 +441,8 @@ internal class Booking : AggregateRoot<BookingId>
             return BookingsErrors.TerminalState(Status);
 
         var totalPaid = GetTotalPaid();
-        var penalty = Money.Zero();
-        var refundable = Money.Zero();
+        var penalty = Money.Zero(Currency);
+        var refundable = Money.Zero(Currency);
 
         if (Status is BookingStatus.Paid or BookingStatus.InProgress)
         {
@@ -456,7 +471,7 @@ internal class Booking : AggregateRoot<BookingId>
             }
             else
             {
-                penalty = Money.Zero();
+                penalty = Money.Zero(Currency);
                 refundable = rentAndFees.Add(depositTotal);
             }
         }
@@ -512,13 +527,15 @@ internal class Booking : AggregateRoot<BookingId>
         return Result.Success();
     }
 
-    public Result CompleteTrip(DateTimeOffset now, decimal? overKmFee = null, string currency = Money.DefaultCurrency)
+    public Result CompleteTrip(DateTimeOffset now, decimal? overKmFee = null, string? currency = null, decimal? lateReturnFee = null)
     {
         if (Status != BookingStatus.InProgress)
             return BookingsErrors.InvalidState(nameof(BookingStatus.InProgress), Status);
 
-        if (overKmFee is < 0m)
+        if (overKmFee is < 0m || lateReturnFee is < 0m)
             return BookingsErrors.InvalidFee;
+
+        var effectiveCurrency = string.IsNullOrWhiteSpace(currency) ? Currency : currency;
 
         Status = BookingStatus.Completed;
         UpdatedAt = now;
@@ -534,7 +551,20 @@ internal class Booking : AggregateRoot<BookingId>
                     Guid.CreateVersion7(),
                     Id,
                     BookingLineItemType.OverKmFee,
-                    Money.Of(roundedFee, currency)));
+                    Money.Of(roundedFee, effectiveCurrency)));
+            }
+        }
+
+        if (lateReturnFee is > 0m)
+        {
+            var roundedLateFee = (long)Math.Round(lateReturnFee.Value, MidpointRounding.AwayFromZero);
+            if (roundedLateFee > 0)
+            {
+                _lineItems.Add(new BookingLineItem(
+                    Guid.CreateVersion7(),
+                    Id,
+                    BookingLineItemType.LateReturnFee,
+                    Money.Of(roundedLateFee, effectiveCurrency)));
             }
         }
 
@@ -556,7 +586,7 @@ internal class Booking : AggregateRoot<BookingId>
     private Money SumLineItems(BookingLineItemType type) =>
         _lineItems
             .Where(l => l.Type == type)
-            .Aggregate(Money.Zero(), (acc, item) => acc.Add(item.Amount));
+            .Aggregate(Money.Zero(Currency), (acc, item) => acc.Add(item.Amount));
 
     private static bool IsTerminalState(BookingStatus status) =>
         status is BookingStatus.Completed or BookingStatus.Cancelled or BookingStatus.Rejected or BookingStatus.Expired;

@@ -7,8 +7,6 @@ public sealed record CreateBookingRequest(
     DateTimeOffset StartTime,
     DateTimeOffset EndTime,
     string PickupLocation,
-    bool IncludeInsurance,
-    string? Notes,
     string? Purpose = null,
     string? PurposeNote = null);
 

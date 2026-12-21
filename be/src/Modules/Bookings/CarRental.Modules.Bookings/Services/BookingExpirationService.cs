@@ -60,6 +60,7 @@ internal sealed class BookingExpirationService : BackgroundService
             "lock:job:booking-expiration",
             LeaderLockTtl,
             TimeSpan.Zero,
+            failOpen: false,
             ct);
 
         if (leaderLock is null)

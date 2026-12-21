@@ -110,6 +110,7 @@ export const bookingApi = {
       startTime: new Date(`${payload.startDate.slice(0, 10)}T00:00:00`).toISOString(),
       endTime: new Date(`${payload.endDate.slice(0, 10)}T00:00:00`).toISOString(),
       pickupLocation: payload.pickupLocation.trim(),
+      // Các trường includeInsurance và notes hiện bị backend bỏ qua (không được lưu hoặc xử lý).
       includeInsurance: false,
       notes: payload.note ?? null,
       purpose: payload.purpose,

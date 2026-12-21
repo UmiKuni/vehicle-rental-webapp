@@ -176,7 +176,7 @@ public class BookingHoldAndLatePaymentIntegrationTests : IntegrationTestBase
         // 1. T+0h: Customer 1 creates booking (Pending, Availability hold expires at T+12h)
         var createResp = await customer1Client.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 1, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 1, HCMC"));
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await createResp.Content.ReadFromJsonAsync<BookingDetailDto>())!;
         created.Status.Should().Be(nameof(BookingStatus.Pending));
@@ -218,7 +218,7 @@ public class BookingHoldAndLatePaymentIntegrationTests : IntegrationTestBase
         // Customer 2 cannot steal the slot at T+12h05m
         var stealAttempt = await customer2Client.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 3, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 3, HCMC"));
         stealAttempt.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         // 4. T+12h30m: Customer 1 pays -> Booking transitions to Paid and CalendarEntry becomes Booked
@@ -266,7 +266,7 @@ public class BookingHoldAndLatePaymentIntegrationTests : IntegrationTestBase
         // 1. T+0h: Create booking -> T+11h: Approve (PaymentDeadline = T+13h)
         var createResp = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 1, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, rentalStart, rentalEnd, "District 1, HCMC"));
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await createResp.Content.ReadFromJsonAsync<BookingDetailDto>())!;
 

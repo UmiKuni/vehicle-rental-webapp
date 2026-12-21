@@ -18,6 +18,6 @@ internal class BookingStatusHistory : Entity<Guid>
         BookingId = bookingId;
         Status = status;
         ChangedAt = changedAt;
-        Reason = reason;
+        Reason = reason is { Length: > 500 } ? reason[..500] : reason;
     }
 }

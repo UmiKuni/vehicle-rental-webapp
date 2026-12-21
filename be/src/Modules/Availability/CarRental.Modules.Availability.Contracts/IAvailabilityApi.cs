@@ -20,10 +20,25 @@ public interface IAvailabilityApi
         DateTimeOffset newExpiresAt,
         CancellationToken ct = default);
 
+    Task<Result> ExtendHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        DateTimeOffset newExpiresAt,
+        DateTimeOffset? asOf,
+        CancellationToken ct = default) =>
+        ExtendHoldAsync(vehicleId, bookingId, newExpiresAt, ct);
+
     Task<Result> ConfirmHoldAsync(
         Guid vehicleId,
         Guid bookingId,
         CancellationToken ct = default);
+
+    Task<Result> ConfirmHoldAsync(
+        Guid vehicleId,
+        Guid bookingId,
+        DateTimeOffset? asOf,
+        CancellationToken ct = default) =>
+        ConfirmHoldAsync(vehicleId, bookingId, ct);
 
     Task<Result> ReleaseHoldAsync(
         Guid vehicleId,

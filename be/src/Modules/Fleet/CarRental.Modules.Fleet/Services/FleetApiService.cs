@@ -69,6 +69,30 @@ public sealed class FleetApiService : IFleetApi
         return Result.Success(summary);
     }
 
+    public async Task<Result<IReadOnlyDictionary<Guid, VehicleSummaryDto>>> GetVehicleSummariesAsync(
+        IReadOnlyCollection<Guid> vehicleIds,
+        CancellationToken ct = default)
+    {
+        if (vehicleIds is null || vehicleIds.Count == 0)
+            return Result.Success<IReadOnlyDictionary<Guid, VehicleSummaryDto>>(new Dictionary<Guid, VehicleSummaryDto>());
+
+        var distinctIds = vehicleIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctIds.Count == 0)
+            return Result.Success<IReadOnlyDictionary<Guid, VehicleSummaryDto>>(new Dictionary<Guid, VehicleSummaryDto>());
+
+        var typedIds = distinctIds.Select(VehicleId.From).ToList();
+        var vehicles = await _dbContext.Vehicles.AsNoTracking()
+            .Where(v => typedIds.Contains(v.Id))
+            .ToListAsync(ct);
+
+        var summaries = await ToSummariesAsync(vehicles, ct);
+        return Result.Success<IReadOnlyDictionary<Guid, VehicleSummaryDto>>(
+            summaries.ToDictionary(s => s.VehicleId));
+    }
+
+    public Task<int> GetVehicleCountAsync(CancellationToken ct = default) =>
+        _dbContext.Vehicles.AsNoTracking().CountAsync(ct);
+
     public Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(CancellationToken ct = default) =>
         GetPublishedVehiclesAsync(vehicleType: null, ct);
 

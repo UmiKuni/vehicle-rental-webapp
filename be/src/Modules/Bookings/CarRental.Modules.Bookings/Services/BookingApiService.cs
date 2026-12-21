@@ -193,6 +193,7 @@ internal sealed class BookingApiService : IBookingApi
             booking.VehicleId,
             booking.Id.Value,
             booking.PaymentDeadline!.Value,
+            asOf: now,
             ct);
         if (extendHoldResult.IsFailure)
             return extendHoldResult.Error;
@@ -293,7 +294,8 @@ internal sealed class BookingApiService : IBookingApi
             outcome.RefundableAmount,
             outcome.EffectiveReason,
             cancelledBy: "Customer",
-            ownerId: booking.OwnerId);
+            ownerId: booking.OwnerId,
+            penaltyParty: "Customer");
 
         var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
@@ -339,7 +341,8 @@ internal sealed class BookingApiService : IBookingApi
             outcome.RefundableAmount,
             outcome.EffectiveReason,
             cancelledBy: "Owner",
-            ownerId: booking.OwnerId);
+            ownerId: booking.OwnerId,
+            penaltyParty: "Owner");
 
         var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
@@ -357,7 +360,7 @@ internal sealed class BookingApiService : IBookingApi
             now);
     }
 
-    public async Task<Result<BookingDetailDto>> AdminCancelAsync(
+    public async Task<Result<BookingCancellationResultDto>> AdminCancelAsync(
         Guid bookingId,
         Guid adminId,
         string reason,
@@ -386,7 +389,8 @@ internal sealed class BookingApiService : IBookingApi
             outcome.RefundableAmount,
             outcome.EffectiveReason,
             cancelledBy: "Admin",
-            ownerId: booking.OwnerId);
+            ownerId: booking.OwnerId,
+            penaltyParty: string.IsNullOrWhiteSpace(penaltyParty) ? "None" : penaltyParty.Trim());
 
         var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
@@ -394,7 +398,14 @@ internal sealed class BookingApiService : IBookingApi
 
         await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
 
-        return await MapToDetailDtoAsync(booking, null, ct);
+        return new BookingCancellationResultDto(
+            booking.Id.Value,
+            booking.Status.ToString(),
+            outcome.TotalPaid.Amount,
+            outcome.PenaltyAmount.Amount,
+            outcome.RefundableAmount.Amount,
+            outcome.EffectiveReason,
+            now);
     }
 
     public async Task<bool> IsParticipantAsync(
@@ -421,7 +432,7 @@ internal sealed class BookingApiService : IBookingApi
         if (markPaidResult.IsFailure)
             return markPaidResult;
 
-        var confirmHoldResult = await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, ct);
+        var confirmHoldResult = await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, asOf: paidAt, ct);
         if (confirmHoldResult.IsFailure)
             return confirmHoldResult;
 
@@ -551,9 +562,17 @@ internal sealed class BookingApiService : IBookingApi
         return await SaveBookingChangesAsync(bookingResult.Value.Id.Value, ct);
     }
 
+    public Task<Result> CompleteTripAsync(
+        Guid bookingId,
+        decimal? overKmFee,
+        DateTimeOffset completedAt,
+        CancellationToken ct = default) =>
+        CompleteTripAsync(bookingId, overKmFee, lateReturnFee: null, completedAt, ct);
+
     public async Task<Result> CompleteTripAsync(
         Guid bookingId,
         decimal? overKmFee,
+        decimal? lateReturnFee,
         DateTimeOffset completedAt,
         CancellationToken ct = default)
     {
@@ -562,7 +581,7 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var completeResult = booking.CompleteTrip(completedAt, overKmFee);
+        var completeResult = booking.CompleteTrip(completedAt, overKmFee, lateReturnFee: lateReturnFee);
         if (completeResult.IsFailure)
             return completeResult;
 
@@ -729,6 +748,19 @@ internal sealed class BookingApiService : IBookingApi
         CancellationToken ct)
     {
         var vehicleCache = new Dictionary<Guid, VehicleSummaryDto?>();
+        if (bookings.Count > 0)
+        {
+            var uniqueVehicleIds = bookings.Select(b => b.VehicleId).Distinct().ToList();
+            var batchResult = await _fleetApi.GetVehicleSummariesAsync(uniqueVehicleIds, ct);
+            if (batchResult is { IsSuccess: true, Value: not null })
+            {
+                foreach (var (id, dto) in batchResult.Value)
+                {
+                    vehicleCache[id] = dto;
+                }
+            }
+        }
+
         var summaries = new List<BookingSummaryDto>(bookings.Count);
 
         foreach (var booking in bookings)
@@ -736,7 +768,7 @@ internal sealed class BookingApiService : IBookingApi
             if (!vehicleCache.TryGetValue(booking.VehicleId, out var vehicle))
             {
                 var vehicleResult = await _fleetApi.GetVehicleSummaryAsync(booking.VehicleId, ct);
-                vehicle = vehicleResult.IsSuccess ? vehicleResult.Value : null;
+                vehicle = vehicleResult is { IsSuccess: true } ? vehicleResult.Value : null;
                 vehicleCache[booking.VehicleId] = vehicle;
             }
 

@@ -56,7 +56,7 @@ public interface IBookingApi
         string reason,
         CancellationToken ct = default);
 
-    Task<Result<BookingDetailDto>> AdminCancelAsync(
+    Task<Result<BookingCancellationResultDto>> AdminCancelAsync(
         Guid bookingId,
         Guid adminId,
         string reason,
@@ -84,4 +84,10 @@ public interface IBookingApi
     /// Synchronously completes the rental trip (InProgress -> Completed) when return handover is confirmed.
     /// </summary>
     Task<Result> CompleteTripAsync(Guid bookingId, decimal? overKmFee, DateTimeOffset completedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Synchronously completes the rental trip with optional over-km and late-return fees.
+    /// </summary>
+    Task<Result> CompleteTripAsync(Guid bookingId, decimal? overKmFee, decimal? lateReturnFee, DateTimeOffset completedAt, CancellationToken ct = default) =>
+        CompleteTripAsync(bookingId, overKmFee, completedAt, ct);
 }
