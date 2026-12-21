@@ -10,17 +10,23 @@ internal sealed class ExternalNotificationDeliveryProvider(
     LoggingNotificationDeliveryProvider loggingProvider,
     SignalRNotificationDeliveryProvider signalRProvider) : INotificationDeliveryProvider
 {
-    public Task DeliverAsync(
+    public async Task<bool> DeliverAsync(
         Notification notification,
         UserContactDto? contact,
         CancellationToken ct = default) =>
         notification.Type switch
         {
-            NotificationType.Email => emailProvider.DeliverAsync(notification, contact, ct),
-            NotificationType.SMS   => smsProvider.DeliverAsync(notification, contact, ct),
-            NotificationType.Push  => loggingProvider.DeliverAsync(notification, contact, ct),
-            NotificationType.InApp => signalRProvider.DeliverAsync(notification, contact, ct),
+            NotificationType.Email => await DeliverAndReportAsync(emailProvider.DeliverAsync(notification, contact, ct)),
+            NotificationType.SMS   => await DeliverAndReportAsync(smsProvider.DeliverAsync(notification, contact, ct)),
+            NotificationType.Push  => await DeliverAndReportAsync(loggingProvider.DeliverAsync(notification, contact, ct)),
+            NotificationType.InApp => await signalRProvider.DeliverAsync(notification, contact, ct),
             _ => throw new NotificationDeliveryException(
                 $"Unsupported notification type: {notification.Type}")
         };
+
+    private static async Task<bool> DeliverAndReportAsync(Task delivery)
+    {
+        await delivery;
+        return true;
+    }
 }

@@ -21,6 +21,25 @@ public class NotificationsModuleTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
     [Fact]
+    public void NotificationConnectionTracker_ShouldRemainConnectedUntilAllConnectionsClose()
+    {
+        var tracker = new NotificationConnectionTracker();
+        var firstConnection = "connection-1";
+        var secondConnection = "connection-2";
+
+        tracker.AddConnection(UserId, firstConnection);
+        tracker.AddConnection(UserId, secondConnection);
+
+        tracker.HasConnections(UserId).Should().BeTrue();
+
+        tracker.RemoveConnection(UserId, firstConnection);
+        tracker.HasConnections(UserId).Should().BeTrue();
+
+        tracker.RemoveConnection(UserId, secondConnection);
+        tracker.HasConnections(UserId).Should().BeFalse();
+    }
+
+    [Fact]
     public void Create_WithValidParameters_ShouldSucceed()
     {
         var result = Notification.Create(
