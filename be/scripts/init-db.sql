@@ -7,6 +7,7 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "postgis";
 CREATE EXTENSION IF NOT EXISTS "btree_gist";
+CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 
 -- 2. Module Schemas (Schema-per-Module Modular Monolith Boundary)
 CREATE SCHEMA IF NOT EXISTS "users";
