@@ -5,7 +5,8 @@ namespace CarRental.Modules.Notifications.Services;
 
 public interface INotificationDeliveryProvider
 {
-    Task DeliverAsync(
+    /// <returns>True when the selected channel accepted delivery; otherwise false.</returns>
+    Task<bool> DeliverAsync(
         Notification notification,
         UserContactDto? contact,
         CancellationToken ct = default);

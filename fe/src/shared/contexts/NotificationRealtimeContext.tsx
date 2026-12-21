@@ -4,6 +4,8 @@ import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { toast } from 'sonner'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { TOKEN_KEY } from '@/shared/constants'
+import { getAllNotifications } from '@/features/notifications/api/notification.api'
+import { getErrorMessage } from '@/shared/lib/query-client'
 
 export interface RealtimeNotification {
   notificationId: string
@@ -16,6 +18,9 @@ type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnect
 interface NotificationRealtimeValue {
   notifications: RealtimeNotification[]
   connectionState: ConnectionState
+  isLoadingHistory: boolean
+  historyError: string | null
+  reloadHistory: () => void
   toastAlertsEnabled: boolean
   setToastAlertsEnabled: (enabled: boolean) => void
 }
@@ -23,26 +28,16 @@ interface NotificationRealtimeValue {
 const NotificationRealtimeContext = createContext<NotificationRealtimeValue | null>(null)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api'
 const HUB_URL = `${API_BASE_URL.replace(/\/api\/?$/, '').replace(/\/$/, '')}/hubs/notifications`
-const NOTIFICATION_STORAGE_PREFIX = 'vehicle-rental-notifications'
 const TOAST_PREFERENCE_STORAGE_PREFIX = 'vehicle-rental-notification-toasts'
 
-function readStoredNotifications(ownerId: string): RealtimeNotification[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(`${NOTIFICATION_STORAGE_PREFIX}:${ownerId}`) ?? '[]')
-    return Array.isArray(value) ? value.filter((item): item is RealtimeNotification => (
-      !!item && typeof item.notificationId === 'string' && typeof item.content === 'string' && typeof item.type === 'string' && typeof item.occurredAt === 'string'
-    )).slice(0, 100) : []
-  } catch {
-    return []
+function mergeNotifications(...groups: RealtimeNotification[]): RealtimeNotification[] {
+  const unique = new Map<string, RealtimeNotification>()
+  for (const notification of groups) {
+    if (!unique.has(notification.notificationId)) unique.set(notification.notificationId, notification)
   }
-}
-
-function storeNotifications(ownerId: string, notifications: RealtimeNotification[]) {
-  try {
-    localStorage.setItem(`${NOTIFICATION_STORAGE_PREFIX}:${ownerId}`, JSON.stringify(notifications.slice(0, 100)))
-  } catch {
-    // Storage may be unavailable in private browsing; live delivery still works.
-  }
+  return [...unique.values()].sort((left, right) => (
+    new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime()
+  ))
 }
 
 function readToastPreference(ownerId: string): boolean {
@@ -59,6 +54,12 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
   const ownerId = userId === undefined || userId === null ? null : String(userId)
   const [received, setReceived] = useState<Array<RealtimeNotification & { ownerId: string }>>([])
   const [connection, setConnection] = useState<{ ownerId: string | null; state: ConnectionState }>({ ownerId: null, state: 'disconnected' })
+  const [history, setHistory] = useState<{ ownerId: string | null; isLoading: boolean; error: string | null }>({
+    ownerId: null,
+    isLoading: false,
+    error: null,
+  })
+  const [historyReloadKey, setHistoryReloadKey] = useState(0)
   const [toastPreferences, setToastPreferences] = useState<Record<string, boolean>>({})
   const toastAlertsEnabled = ownerId
     ? (toastPreferences[ownerId] ?? readToastPreference(ownerId))
@@ -88,6 +89,34 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
     if (!ownerId) return
 
     let active = true
+    setHistory({ ownerId, isLoading: true, error: null })
+    getAllNotifications()
+      .then((items) => {
+        if (!active) return
+        const stored = items.map((item) => ({
+          notificationId: item.id,
+          type: item.type,
+          content: item.content,
+          occurredAt: item.createdAt,
+        }))
+        setReceived((current) => {
+          const currentForOwner = current.filter((item) => item.ownerId === ownerId)
+          const merged = mergeNotifications(...currentForOwner, ...stored)
+          return [...merged.map((item) => ({ ...item, ownerId })), ...current.filter((item) => item.ownerId !== ownerId)]
+        })
+        setHistory({ ownerId, isLoading: false, error: null })
+      })
+      .catch((error: unknown) => {
+        if (active) setHistory({ ownerId, isLoading: false, error: getErrorMessage(error) })
+      })
+
+    return () => { active = false }
+  }, [ownerId, historyReloadKey])
+
+  useEffect(() => {
+    if (!ownerId) return
+
+    let active = true
     const connection = new HubConnectionBuilder()
       .withUrl(HUB_URL, { accessTokenFactory: () => localStorage.getItem(TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
@@ -106,12 +135,7 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
       }
       setReceived((current) => {
         const currentForOwner = current.filter((item) => item.ownerId === ownerId)
-        const currentIds = new Set(currentForOwner.map((item) => item.notificationId))
-        const storedForOwner = readStoredNotifications(ownerId).filter((item) => !currentIds.has(item.notificationId))
-        const nextForOwner = [notification, ...currentForOwner, ...storedForOwner].filter((item, index, items) => (
-          items.findIndex((candidate) => candidate.notificationId === item.notificationId) === index
-        )).slice(0, 100)
-        storeNotifications(ownerId, nextForOwner)
+        const nextForOwner = mergeNotifications(notification, ...currentForOwner)
         return [...nextForOwner.map((item) => ({ ...item, ownerId })), ...current.filter((item) => item.ownerId !== ownerId)]
       })
       if (toastAlertsEnabledRef.current) {
@@ -153,12 +177,21 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
 
   const notifications = useMemo(() => {
     if (!ownerId) return []
-    const live = received.filter((item) => item.ownerId === ownerId)
-    const liveIds = new Set(live.map((item) => item.notificationId))
-    return [...live, ...readStoredNotifications(ownerId).filter((item) => !liveIds.has(item.notificationId))].slice(0, 100)
+    return received.filter((item) => item.ownerId === ownerId)
   }, [received, ownerId])
   const connectionState: ConnectionState = !ownerId ? 'disconnected' : connection.ownerId === ownerId ? connection.state : 'connecting'
-  const value = useMemo(() => ({ notifications, connectionState, toastAlertsEnabled, setToastAlertsEnabled }), [notifications, connectionState, toastAlertsEnabled, setToastAlertsEnabled])
+  const isLoadingHistory = !!ownerId && history.ownerId === ownerId && history.isLoading
+  const historyError = ownerId && history.ownerId === ownerId ? history.error : null
+  const reloadHistory = useCallback(() => setHistoryReloadKey((key) => key + 1), [])
+  const value = useMemo(() => ({
+    notifications,
+    connectionState,
+    isLoadingHistory,
+    historyError,
+    reloadHistory,
+    toastAlertsEnabled,
+    setToastAlertsEnabled,
+  }), [notifications, connectionState, isLoadingHistory, historyError, reloadHistory, toastAlertsEnabled, setToastAlertsEnabled])
   return <NotificationRealtimeContext.Provider value={value}>{children}</NotificationRealtimeContext.Provider>
 }
 

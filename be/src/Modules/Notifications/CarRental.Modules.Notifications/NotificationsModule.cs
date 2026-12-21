@@ -35,6 +35,7 @@ public static class NotificationsModule
         services.AddScoped<TwilioSmsDeliveryProvider>();
         services.AddScoped<INotificationDeliveryProvider, ExternalNotificationDeliveryProvider>();
         services.AddScoped<SignalRNotificationDeliveryProvider>();
+        services.AddSingleton<NotificationConnectionTracker>();
         services.AddSignalR();
 
         return services;

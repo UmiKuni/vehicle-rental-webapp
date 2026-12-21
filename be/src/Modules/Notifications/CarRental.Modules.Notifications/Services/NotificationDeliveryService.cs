@@ -91,7 +91,10 @@ public sealed class NotificationDeliveryService(
                 contact = contactResult.Value;
             }
 
-            await provider.DeliverAsync(existing, contact, ct);
+            var wasDelivered = await provider.DeliverAsync(existing, contact, ct);
+            if (!wasDelivered)
+                return Result.Success(existing);
+
             var sentResult = existing.MarkSent(clock.GetUtcNow());
             if (sentResult.IsFailure)
                 return Result.Failure<Notification>(sentResult.Error);
