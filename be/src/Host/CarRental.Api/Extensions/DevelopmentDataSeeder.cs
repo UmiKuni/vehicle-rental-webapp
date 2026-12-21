@@ -44,6 +44,7 @@ public static class DevelopmentDataSeeder
     private const string OwnerEmail = "owner.seed@example.com";
     private const string CustomerEmail = "customer.seed@example.com";
     private const string SeedPassword = "Password123!";
+    private const string SeedVehiclePlateNumber = "51A-100.01";
     private static readonly Guid AdminId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static readonly Guid SeedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000301");
     private static readonly Guid SeedCompletedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000302");
@@ -105,9 +106,11 @@ public static class DevelopmentDataSeeder
         (Guid.Parse("00000000-0000-0000-0000-000000000223"), Brands[10].Id, "Raider R150", VehicleType.Motorbike)
     ];
 
-    public static async Task SeedAsync(this IApplicationBuilder app)
+    public static Task SeedAsync(this IApplicationBuilder app) => SeedAsync(app.ApplicationServices);
+
+    internal static async Task SeedAsync(IServiceProvider applicationServices, TimeProvider? clockOverride = null)
     {
-        using var scope = app.ApplicationServices.CreateScope();
+        using var scope = applicationServices.CreateScope();
         var services = scope.ServiceProvider;
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("DevelopmentDataSeeder");
 
@@ -127,7 +130,7 @@ public static class DevelopmentDataSeeder
             var audit = services.GetRequiredService<AuditDbContext>();
             var reporting = services.GetRequiredService<ReportingDbContext>();
             var passwordHasher = services.GetRequiredService<PasswordHasher<object>>();
-            var clock = services.GetRequiredService<TimeProvider>();
+            var clock = clockOverride ?? services.GetRequiredService<TimeProvider>();
             var imageStorage = services.GetService<IImageStorage>();
 
             await SeedAdminAsync(users, passwordHasher);
@@ -135,18 +138,22 @@ public static class DevelopmentDataSeeder
             var customer = await SeedCustomerAsync(users, passwordHasher);
             await SeedAdditionalCustomersAsync(users, passwordHasher);
             await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock, imageStorage);
-            var vehicle = await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
+            var vehicle = await fleet.Vehicles.FirstOrDefaultAsync(item => item.PlateNumber == SeedVehiclePlateNumber)
+                ?? await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
             var booking = await SeedBookingAsync(bookings, owner.Id.Value, customer.Id.Value, vehicle.Id.Value, clock);
-            var completedBooking = await SeedCompletedBookingAsync(bookings, owner.Id.Value, customer.Id.Value, vehicle.Id.Value, clock);
-            await SeedAvailabilityAsync(availability, booking, vehicle.Id.Value, clock);
+            var bookingVehicle = booking.VehicleId == vehicle.Id.Value
+                ? vehicle
+                : await fleet.Vehicles.FirstOrDefaultAsync(item => item.Id == VehicleId.From(booking.VehicleId)) ?? vehicle;
+            var completedBooking = await SeedCompletedBookingAsync(bookings, owner.Id.Value, customer.Id.Value, bookingVehicle.Id.Value, clock);
+            await SeedAvailabilityAsync(availability, booking, bookingVehicle.Id.Value, clock);
             await SeedPaymentsAsync(payments, bookings, booking, clock);
-            await SeedHandoverAsync(handover, booking, vehicle.Id.Value, customer.Id.Value, owner.Id.Value);
-            await SeedReviewsAsync(reviews, completedBooking, vehicle.Id.Value, customer.Id.Value, clock);
+            await SeedHandoverAsync(handover, booking, bookingVehicle.Id.Value, customer.Id.Value, owner.Id.Value);
+            await SeedReviewsAsync(reviews, completedBooking, completedBooking.VehicleId, customer.Id.Value, clock);
             await RebuildSearchProjectionAsync(fleet, pricing, reviews, search, clock);
             await SeedSupportAsync(support, booking, customer.Id.Value, clock);
             await SeedNotificationsAsync(notifications, customer.Id.Value, clock);
             await SeedAuditAsync(audit, owner.Id.Value, booking.Id.Value, clock);
-            await SeedReportingAsync(reporting, booking, vehicle);
+            await SeedReportingAsync(reporting, booking, bookingVehicle);
 
             logger.LogInformation(
                 "Development data seed completed. Admin login: {AdminEmail}; Owner login: {OwnerEmail}; customer login: {CustomerEmail}",
@@ -451,7 +458,13 @@ public static class DevelopmentDataSeeder
             return;
 
         var now = clock.GetUtcNow();
-        var calendarResult = VehicleCalendar.Create(vehicleId, now);
+        var seedTimestamp = booking.StartTime > now
+            ? now
+            : booking.CreatedAt < booking.StartTime
+                ? booking.CreatedAt
+                : booking.StartTime.AddHours(-1);
+
+        var calendarResult = VehicleCalendar.Create(vehicleId, seedTimestamp);
         if (calendarResult.IsFailure)
             throw new InvalidOperationException($"Could not create seed availability calendar: {calendarResult.Error.Message}");
         calendar = calendarResult.Value;
@@ -459,10 +472,10 @@ public static class DevelopmentDataSeeder
             booking.Id.Value,
             new DateTimeRange(booking.StartTime, booking.EndTime),
             TimeSpan.FromHours(12),
-            now);
+            seedTimestamp);
         if (result.IsFailure)
             throw new InvalidOperationException($"Could not create seed availability: {result.Error.Message}");
-        result = calendar.ConfirmHold(booking.Id.Value, now);
+        result = calendar.ConfirmHold(booking.Id.Value, seedTimestamp);
         if (result.IsFailure)
             throw new InvalidOperationException($"Could not confirm seed availability: {result.Error.Message}");
 
@@ -500,10 +513,16 @@ public static class DevelopmentDataSeeder
 
         db.Deposits.Add(depositResult.Value);
         await db.SaveChangesAsync();
-        var bookingResult = booking.MarkPaid(payment.Id.Value, now);
-        if (bookingResult.IsFailure)
-            throw new InvalidOperationException($"Could not mark seed booking paid: {bookingResult.Error.Message}");
-        await bookingDb.SaveChangesAsync();
+        if (booking.Status == BookingStatus.Confirmed)
+        {
+            var markPaidAt = booking.PaymentDeadline.HasValue && now >= booking.PaymentDeadline.Value
+                ? booking.CreatedAt
+                : now;
+            var bookingResult = booking.MarkPaid(payment.Id.Value, markPaidAt);
+            if (bookingResult.IsFailure)
+                throw new InvalidOperationException($"Could not mark seed booking paid: {bookingResult.Error.Message}");
+            await bookingDb.SaveChangesAsync();
+        }
     }
 
     private static async Task SeedHandoverAsync(
@@ -693,7 +712,7 @@ public static class DevelopmentDataSeeder
             fleet,
             pricing,
             ownerId,
-            "51A-100.01",
+            SeedVehiclePlateNumber,
             Brands[0].Id,
             Models[0].Id,
             TransmissionType.Auto,
