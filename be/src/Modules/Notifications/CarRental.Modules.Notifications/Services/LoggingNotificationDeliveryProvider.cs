@@ -7,18 +7,17 @@ namespace CarRental.Modules.Notifications.Services;
 internal sealed class LoggingNotificationDeliveryProvider(
     ILogger<LoggingNotificationDeliveryProvider> logger) : INotificationDeliveryProvider
 {
-    public Task DeliverAsync(
+    public Task<bool> DeliverAsync(
         Notification notification,
         UserContactDto? contact,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        logger.LogInformation(
-            "Delivered {NotificationType} notification {NotificationId} to user {UserId} ({Email})",
+        logger.LogWarning(
+            "Push delivery is not configured for {NotificationType} notification {NotificationId} to user {UserId}",
             notification.Type,
             notification.Id.Value,
-            notification.UserId,
-            contact?.Email ?? "unavailable");
-        return Task.CompletedTask;
+            notification.UserId);
+        throw new NotificationDeliveryException("Push notification delivery is not configured.");
     }
 }

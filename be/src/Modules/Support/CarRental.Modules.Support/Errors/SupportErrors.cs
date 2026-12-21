@@ -26,4 +26,14 @@ internal static class SupportErrors
 
     public static Error MissingResolutionNote => Error.Validation("support.missing_resolution_note", "Resolution ruling note is required.");
 
+    public static Error MessageTooLong => Error.Validation("support.message_too_long", "Message content must not exceed 4000 characters.");
+
+    public static Error AttachmentKeyTooLong => Error.Validation("support.attachment_key_too_long", "Attachment key must not exceed 500 characters.");
+
+    public static Error InvalidAttachmentKey => Error.Validation("support.invalid_attachment_key", "Attachment key must belong to an evidence upload created by this user.");
+
+    public static Error ResolutionNoteTooLong => Error.Validation("support.resolution_note_too_long", "Resolution ruling note must not exceed 2000 characters.");
+
+    public static Error ConcurrencyConflict => Error.Conflict("support.concurrency_conflict", "The support ticket was modified concurrently. Please reload and try again.");
+
 }

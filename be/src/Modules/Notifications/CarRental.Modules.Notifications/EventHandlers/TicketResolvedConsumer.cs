@@ -2,12 +2,14 @@ using CarRental.Modules.Support.Contracts.Events;
 using CarRental.Modules.Bookings.Contracts;
 using CarRental.Modules.Notifications.Contracts.Enums;
 using CarRental.Modules.Notifications.Services;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="TicketResolved"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class TicketResolvedConsumer(
     NotificationDeliveryService notifications,
     IBookingApi bookings)
@@ -26,13 +28,6 @@ public sealed class TicketResolvedConsumer(
                       $"Deposit returned to customer: {@event.DepositToCustomerPercent}%.";
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            content,
-            $"ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             content,
             $"inapp:ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
@@ -40,16 +35,23 @@ public sealed class TicketResolvedConsumer(
             cancellationToken);
         await notifications.CreateAndDeliverAsync(
             booking.Value.OwnerId,
-            NotificationType.Email,
-            content,
-            $"ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.OwnerId,
             NotificationType.InApp,
             content,
             $"inapp:ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            content,
+            $"ticket-resolved:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.OwnerId,
+            NotificationType.Email,
+            content,
+            $"ticket-resolved:{@event.EventId}:{booking.Value.OwnerId}",
             @event.OccurredAt,
             cancellationToken);
     }

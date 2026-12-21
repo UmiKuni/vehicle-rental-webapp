@@ -46,7 +46,7 @@ public class UsersIntegrationTests : IntegrationTestBase
         var db = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == "renter1@example.com");
         user.Should().NotBeNull();
-        user!.Phone.Should().Be("0901234567");
+        user!.Phone.Should().Be("+84901234567");
         user.Status.Should().Be(UserStatus.Active);
     }
 
@@ -244,7 +244,7 @@ public class UsersIntegrationTests : IntegrationTestBase
         me.Should().NotBeNull();
         me!.UserId.Should().Be(authResult.UserId);
         me.Email.Should().Be("me_unverified@example.com");
-        me.Phone.Should().Be("0905112233");
+        me.Phone.Should().Be("+84905112233");
         me.FullName.Should().BeEmpty();
         me.Address.Should().BeEmpty();
         me.Role.Should().Be(UserRole.Customer.ToString());

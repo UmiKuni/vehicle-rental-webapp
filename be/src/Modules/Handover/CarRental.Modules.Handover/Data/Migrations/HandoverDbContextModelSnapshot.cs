@@ -41,6 +41,16 @@ namespace CarRental.Modules.Handover.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("confirmed_by_owner_at");
 
+                    b.Property<string>("CustomerSignatureToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("customer_signature_token");
+
+                    b.Property<string>("OwnerSignatureToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_signature_token");
+
                     b.Property<DateTimeOffset>("ServerReceivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("server_received_at");
@@ -74,7 +84,6 @@ namespace CarRental.Modules.Handover.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Handover.Entities.HandoverContext", b =>
                 {
                     b.Property<Guid>("BookingId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("booking_id");
 
@@ -89,6 +98,14 @@ namespace CarRental.Modules.Handover.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<int?>("KmLimitPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("km_limit_per_day");
+
+                    b.Property<decimal?>("OverKmFeePerKm")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("over_km_fee_per_km");
 
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
@@ -110,7 +127,6 @@ namespace CarRental.Modules.Handover.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Handover.Entities.HandoverPhoto", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -123,6 +139,10 @@ namespace CarRental.Modules.Handover.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("corner");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("FileHash")
                         .IsRequired()
@@ -142,7 +162,9 @@ namespace CarRental.Modules.Handover.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("HandoverId");
+                    b.HasIndex("HandoverId", "Corner")
+                        .IsUnique()
+                        .HasDatabaseName("IX_handover_photos_handover_id_corner");
 
                     b.ToTable("handover_photos", "handover");
                 });

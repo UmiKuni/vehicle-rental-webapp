@@ -12,4 +12,8 @@ internal static class SearchErrors
 
     public static Error InvalidVehicleType => Error.Validation("search.invalid_vehicle_type", "Vehicle type must be 'Car' or 'Motorbike'.");
 
+    public static Error InvalidTransmission => Error.Validation("search.invalid_transmission", "Transmission must be 'Auto' or 'Manual'.");
+
+    public static Error InvalidDateRange => Error.Validation("search.invalid_date_range", "Both startTime and endTime are required and startTime must be earlier than endTime.");
+
 }

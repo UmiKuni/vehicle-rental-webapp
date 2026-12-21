@@ -13,23 +13,34 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
     private readonly string _prefix;
     private readonly RedisCircuitBreaker _circuitBreaker;
     private readonly ILogger<RedisDistributedLockProvider> _logger;
+    private readonly TimeProvider _clock;
 
     public RedisDistributedLockProvider(
         IConnectionMultiplexer multiplexer,
         IOptions<RedisOptions> options,
         RedisCircuitBreaker circuitBreaker,
-        ILogger<RedisDistributedLockProvider> logger)
+        ILogger<RedisDistributedLockProvider> logger,
+        TimeProvider? clock = null)
     {
         _database = multiplexer.GetDatabase();
         _prefix = RedisCacheService.NormalizePrefix(options.Value.KeyPrefix);
         _circuitBreaker = circuitBreaker;
         _logger = logger;
+        _clock = clock ?? TimeProvider.System;
     }
+
+    public Task<IDistributedLockHandle?> TryAcquireAsync(
+        string key,
+        TimeSpan ttl,
+        TimeSpan waitTimeout,
+        CancellationToken ct = default) =>
+        TryAcquireAsync(key, ttl, waitTimeout, failOpen: true, ct);
 
     public async Task<IDistributedLockHandle?> TryAcquireAsync(
         string key,
         TimeSpan ttl,
         TimeSpan waitTimeout,
+        bool failOpen,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -37,24 +48,27 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
         if (ttl <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(ttl), "Lock TTL must be positive.");
 
-        var fullKey = $"{_prefix}{key}";
+        var normalizedKey = key.StartsWith("lock:", StringComparison.OrdinalIgnoreCase)
+            ? key["lock:".Length..]
+            : key;
+        var fullKey = $"{_prefix}lock:{normalizedKey}";
         var token = Guid.NewGuid().ToString("N");
         var deadline = waitTimeout > TimeSpan.Zero
-            ? DateTimeOffset.UtcNow.Add(waitTimeout)
+            ? _clock.GetUtcNow().Add(waitTimeout)
             : DateTimeOffset.MinValue;
 
         while (true)
         {
             ct.ThrowIfCancellationRequested();
 
-            if (!_circuitBreaker.TryEnter(out var isHalfOpenProbe))
-                return new NoOpLockHandle(key);
+            if (!_circuitBreaker.TryEnter(out var isHalfOpenProbe, out var epoch))
+                return failOpen ? new NoOpLockHandle(key) : null;
 
             var settled = false;
             try
             {
                 var acquired = await _database.StringSetAsync(fullKey, token, ttl, When.NotExists).WaitAsync(ct);
-                _circuitBreaker.RecordSuccess();
+                _circuitBreaker.RecordSuccess(epoch);
                 settled = true;
 
                 if (acquired)
@@ -62,8 +76,14 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
             }
             catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
             {
-                _circuitBreaker.RecordFailure(ex);
+                _circuitBreaker.RecordFailure(ex, epoch);
                 settled = true;
+
+                if (!failOpen)
+                {
+                    _logger.LogWarning(ex, "Redis lock acquisition failed for key {LockKey}; failing closed and skipping protected work.", key);
+                    return null;
+                }
 
                 // Fail open so authoritative PostgreSQL constraints/OCC continue serving requests.
                 _logger.LogWarning(ex, "Redis lock acquisition failed for key {LockKey}; failing open to database concurrency controls.", key);
@@ -72,10 +92,10 @@ internal sealed class RedisDistributedLockProvider : IDistributedLockProvider
             finally
             {
                 if (!settled)
-                    _circuitBreaker.RecordCancellation(isHalfOpenProbe);
+                    _circuitBreaker.RecordCancellation(isHalfOpenProbe, epoch);
             }
 
-            if (waitTimeout <= TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
+            if (waitTimeout <= TimeSpan.Zero || _clock.GetUtcNow() >= deadline)
                 return null;
 
             var delayMs = Random.Shared.Next(40, 91);

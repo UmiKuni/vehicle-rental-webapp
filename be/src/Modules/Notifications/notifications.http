@@ -1,2 +1,34 @@
-# No HTTP endpoints are currently mapped for the Notifications module.
-# Notifications are currently consumed through module services and event handlers.
+@baseUrl = http://localhost:8080
+@accessToken = replace-with-access-token
+@notificationId = replace-with-notification-guid
+
+### List the current user's in-app notifications
+GET {{baseUrl}}/api/notifications/?page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### List unread in-app notifications
+GET {{baseUrl}}/api/notifications/?page=1&pageSize=20&unreadOnly=true
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Get the current user's unread notification count
+GET {{baseUrl}}/api/notifications/unread-count
+Accept: application/json
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Mark one notification as read
+PUT {{baseUrl}}/api/notifications/{{notificationId}}/read
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Mark all current user's in-app notifications as read
+PUT {{baseUrl}}/api/notifications/read-all
+Authorization: Bearer {{accessToken}}

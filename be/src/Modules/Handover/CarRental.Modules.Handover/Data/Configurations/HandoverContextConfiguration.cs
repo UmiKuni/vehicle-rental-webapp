@@ -37,6 +37,13 @@ internal sealed class HandoverContextConfiguration : IEntityTypeConfiguration<Ha
             .IsRequired()
             .HasColumnName("end_time");
 
+        builder.Property(c => c.KmLimitPerDay)
+            .HasColumnName("km_limit_per_day");
+
+        builder.Property(c => c.OverKmFeePerKm)
+            .HasColumnType("numeric(18,2)")
+            .HasColumnName("over_km_fee_per_km");
+
         builder.Property(c => c.IsActive)
             .IsRequired()
             .HasColumnName("is_active");

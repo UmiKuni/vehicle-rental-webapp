@@ -1,7 +1,10 @@
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.BuildingBlocks.Results;
+using CarRental.BuildingBlocks.Storage;
 using CarRental.Modules.Bookings.Contracts;
 using CarRental.Modules.Payments.Contracts;
+using CarRental.Modules.Payments.Contracts.Enums;
+using CarRental.Modules.Support.Contracts.Enums;
 using CarRental.Modules.Support.Contracts;
 using CarRental.Modules.Support.Contracts.Dtos;
 using CarRental.Modules.Support.Data;
@@ -18,19 +21,63 @@ internal sealed class SupportApiService : ISupportApi
     private readonly IPaymentsApi _paymentsApi;
     private readonly IEventOutbox _eventOutbox;
     private readonly TimeProvider _clock;
+    private readonly IImageStorage _imageStorage;
 
     public SupportApiService(
         SupportDbContext dbContext,
         IBookingApi bookingApi,
         IPaymentsApi paymentsApi,
         IEventOutbox eventOutbox,
-        TimeProvider clock)
+        TimeProvider clock,
+        IImageStorage imageStorage)
     {
         _dbContext = dbContext;
         _bookingApi = bookingApi;
         _paymentsApi = paymentsApi;
         _eventOutbox = eventOutbox;
         _clock = clock;
+        _imageStorage = imageStorage;
+    }
+
+    public async Task<Result<SupportEvidenceUploadDto>> UploadEvidenceAsync(
+        Guid userId,
+        Stream content,
+        string fileName,
+        string contentType,
+        CancellationToken ct = default)
+    {
+        if (userId == Guid.Empty)
+            return Result.Failure<SupportEvidenceUploadDto>(SupportErrors.InvalidReporter);
+
+        var uploadResult = await _imageStorage.UploadAsync(
+            new UploadRequest(
+                content,
+                fileName,
+                contentType,
+                $"support/{userId:N}",
+                StorageVisibility.Private,
+                AllowPdf: true),
+            ct);
+        if (uploadResult.IsFailure)
+            return Result.Failure<SupportEvidenceUploadDto>(uploadResult.Error);
+
+        var urlResult = _imageStorage.GetUrl(
+            uploadResult.Value.StorageKey,
+            StorageVisibility.Private,
+            TimeSpan.FromMinutes(15));
+        if (urlResult.IsFailure)
+        {
+            var deleteResult = await _imageStorage.DeleteAsync(
+                uploadResult.Value.StorageKey,
+                StorageVisibility.Private,
+                CancellationToken.None);
+            return Result.Failure<SupportEvidenceUploadDto>(
+                deleteResult.IsFailure ? deleteResult.Error : urlResult.Error);
+        }
+
+        return Result.Success(new SupportEvidenceUploadDto(
+            uploadResult.Value.StorageKey,
+            urlResult.Value));
     }
 
     public async Task<Result<SupportTicketDto>> OpenAsync(
@@ -42,22 +89,42 @@ internal sealed class SupportApiService : ISupportApi
         if (!participant)
             return Result.Failure<SupportTicketDto>(SupportErrors.NotBookingParticipant);
 
-        var freezeResult = await _paymentsApi.FreezeDepositAsync(request.BookingId, ct);
-        if (freezeResult.IsFailure)
-            return Result.Failure<SupportTicketDto>(freezeResult.Error);
+        if (!IsOwnedEvidenceKey(reporterId, request.AttachmentKey))
+            return Result.Failure<SupportTicketDto>(SupportErrors.InvalidAttachmentKey);
+
+        Guid? counterpartyId = null;
+        var bookingResult = await _bookingApi.GetByIdAsync(request.BookingId, Guid.Empty, isAdmin: true, ct);
+        if (bookingResult.IsSuccess)
+        {
+            counterpartyId = bookingResult.Value.CustomerId == reporterId
+                ? bookingResult.Value.OwnerId
+                : bookingResult.Value.CustomerId;
+        }
 
         var ticketResult = SupportTicket.Open(
             request.BookingId,
             reporterId,
             request.Message,
             request.AttachmentKey,
-            _clock.GetUtcNow());
+            _clock.GetUtcNow(),
+            counterpartyId);
         if (ticketResult.IsFailure)
             return Result.Failure<SupportTicketDto>(ticketResult.Error);
 
+        var depositResult = await _paymentsApi.GetDepositAsync(request.BookingId, ct);
+        if (depositResult.IsSuccess && depositResult.Value.Status == DepositStatus.Held)
+        {
+            var freezeResult = await _paymentsApi.FreezeDepositAsync(request.BookingId, ct);
+            if (freezeResult.IsFailure)
+                return Result.Failure<SupportTicketDto>(freezeResult.Error);
+        }
+        else if (depositResult.IsFailure && depositResult.Error.Code != "payment.deposit_not_found")
+        {
+            return Result.Failure<SupportTicketDto>(depositResult.Error);
+        }
+
         _dbContext.SupportTickets.Add(ticketResult.Value);
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishDomainEventsAsync(ticketResult.Value, ct);
+        await SaveChangesAndPublishDomainEventsAsync(ticketResult.Value, ct);
         return Result.Success(ToDto(ticketResult.Value));
     }
 
@@ -72,11 +139,44 @@ internal sealed class SupportApiService : ISupportApi
 
         var query = _dbContext.SupportTickets
             .AsNoTracking()
-            .Where(item => item.ReporterId == userId)
+            .IgnoreAutoIncludes()
+            .Where(item => item.ReporterId == userId || item.CounterpartyId == userId)
             .OrderByDescending(item => item.UpdatedAt);
 
         var totalCount = await query.CountAsync(ct);
         var tickets = await query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        return Result.Success(new PagedResult<SupportTicketDto>(
+            tickets.Select(ToDto).ToList(),
+            totalCount,
+            page,
+            pageSize));
+    }
+
+    public async Task<Result<PagedResult<SupportTicketDto>>> GetAdminTicketsAsync(
+        TicketStatus? status = null,
+        int page = 1,
+        int pageSize = 10,
+        CancellationToken ct = default)
+    {
+        if (page < 1 || pageSize is < 1 or > 100)
+            return Result.Failure<PagedResult<SupportTicketDto>>(SupportErrors.InvalidPaging);
+
+        var query = _dbContext.SupportTickets
+            .AsNoTracking()
+            .IgnoreAutoIncludes();
+
+        if (status.HasValue)
+        {
+            query = query.Where(item => item.Status == status.Value);
+        }
+
+        var ordered = query.OrderByDescending(item => item.UpdatedAt);
+        var totalCount = await ordered.CountAsync(ct);
+        var tickets = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
@@ -121,6 +221,9 @@ internal sealed class SupportApiService : ISupportApi
         if (!ticket.CanBeAccessedBy(senderId, isAdmin, isBookingParticipant))
             return Result.Failure<SupportTicketDto>(SupportErrors.Forbidden);
 
+        if (!IsOwnedEvidenceKey(senderId, request.AttachmentKey))
+            return Result.Failure<SupportTicketDto>(SupportErrors.InvalidAttachmentKey);
+
         var result = ticket.AddMessage(
             senderId,
             request.Content,
@@ -131,7 +234,14 @@ internal sealed class SupportApiService : ISupportApi
         if (result.IsFailure)
             return Result.Failure<SupportTicketDto>(result.Error);
 
-        await _dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure<SupportTicketDto>(SupportErrors.ConcurrencyConflict);
+        }
         return Result.Success(ToDto(ticket));
     }
 
@@ -148,7 +258,14 @@ internal sealed class SupportApiService : ISupportApi
         if (result.IsFailure)
             return result;
 
-        await _dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure(SupportErrors.ConcurrencyConflict);
+        }
         return Result.Success();
     }
 
@@ -162,13 +279,6 @@ internal sealed class SupportApiService : ISupportApi
         if (ticket is null)
             return Result.Failure<SupportTicketDto>(SupportErrors.NotFound);
 
-        var settleResult = await _paymentsApi.SettleDepositAsync(
-            ticket.BookingId,
-            request.DepositToCustomerPercent,
-            ct);
-        if (settleResult.IsFailure)
-            return Result.Failure<SupportTicketDto>(settleResult.Error);
-
         var result = ticket.Resolve(
             adminId,
             request.DepositToCustomerPercent,
@@ -177,8 +287,29 @@ internal sealed class SupportApiService : ISupportApi
         if (result.IsFailure)
             return Result.Failure<SupportTicketDto>(result.Error);
 
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishDomainEventsAsync(ticket, ct);
+        var depositResult = await _paymentsApi.GetDepositAsync(ticket.BookingId, ct);
+        if (depositResult.IsSuccess && depositResult.Value.Status == DepositStatus.Held)
+        {
+            var settleResult = await _paymentsApi.SettleDepositAsync(
+                ticket.BookingId,
+                request.DepositToCustomerPercent,
+                ct);
+            if (settleResult.IsFailure)
+                return Result.Failure<SupportTicketDto>(settleResult.Error);
+        }
+        else if (depositResult.IsFailure && depositResult.Error.Code != "payment.deposit_not_found")
+        {
+            return Result.Failure<SupportTicketDto>(depositResult.Error);
+        }
+
+        try
+        {
+            await SaveChangesAndPublishDomainEventsAsync(ticket, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure<SupportTicketDto>(SupportErrors.ConcurrencyConflict);
+        }
         return Result.Success(ToDto(ticket));
     }
 
@@ -198,11 +329,21 @@ internal sealed class SupportApiService : ISupportApi
         return ticket.CanBeAccessedBy(actorId, isAdmin, isBookingParticipant);
     }
 
-    private async Task PublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
+    private async Task SaveChangesAndPublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
     {
         var events = ticket.DomainEvents.OfType<IIntegrationEvent>().ToList();
         ticket.ClearDomainEvents();
-        await _eventOutbox.PublishRangeAsync(events, ct);
+        await _eventOutbox.SaveChangesAndPublishRangeAsync(_dbContext, events, ct);
+    }
+
+    private static bool IsOwnedEvidenceKey(Guid userId, string? storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+            return true;
+
+        var keyResult = StorageValidation.ValidateStorageKey(storageKey);
+        return keyResult.IsSuccess &&
+            keyResult.Value.StartsWith($"support/{userId:N}/", StringComparison.Ordinal);
     }
 
     private static SupportTicketDto ToDto(SupportTicket ticket) =>

@@ -46,6 +46,10 @@ public class IdentityDocumentConfiguration : IEntityTypeConfiguration<IdentityDo
             .HasMaxLength(16)
             .HasColumnName("license_class");
 
+        builder.Property(d => d.DocumentNumber)
+            .HasMaxLength(64)
+            .HasColumnName("document_number");
+
         builder.HasIndex(d => new { d.UserId, d.Type }, "IX_identity_documents_user_id_type_non_gplx")
             .IsUnique()
             .HasFilter("type <> 'GPLX'");

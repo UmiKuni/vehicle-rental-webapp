@@ -16,6 +16,7 @@ public sealed record VehiclePublished : IIntegrationEvent
     public GeoPoint Location { get; }
     public string Address { get; }
     public string VehicleType { get; }
+    public string? PrimaryImageKey { get; }
 
     public VehiclePublished(
         Guid eventId,
@@ -28,7 +29,8 @@ public sealed record VehiclePublished : IIntegrationEvent
         string transmission,
         GeoPoint location,
         string address,
-        string vehicleType = "Car")
+        string vehicleType = "Car",
+        string? primaryImageKey = null)
     {
         EventId = eventId;
         OccurredAt = occurredAt;
@@ -41,5 +43,6 @@ public sealed record VehiclePublished : IIntegrationEvent
         Location = location;
         Address = address;
         VehicleType = string.IsNullOrWhiteSpace(vehicleType) ? "Car" : vehicleType.Trim();
+        PrimaryImageKey = string.IsNullOrWhiteSpace(primaryImageKey) ? null : primaryImageKey.Trim();
     }
 }

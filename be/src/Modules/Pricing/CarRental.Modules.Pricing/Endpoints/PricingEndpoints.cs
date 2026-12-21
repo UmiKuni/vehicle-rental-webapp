@@ -61,8 +61,34 @@ public static class PricingEndpoints
                 entityName: "VehiclePricing",
                 getEntityId: p => p.VehicleId.ToString(),
                 execute: () => api.ConfigurePricingAsync(vehicleId, dto, ct),
-                captureBeforeState: async () => (await api.GetPricingAsync(vehicleId, ct)).Value,
-                captureAfterState: p => new { p.VehicleId, WeekdayRate = p.WeekdayRate.Amount, DepositAmount = p.DepositAmount.Amount, p.KmLimit },
+                captureBeforeState: async () =>
+                {
+                    var existing = await api.GetPricingAsync(vehicleId, ct);
+                    return existing.IsSuccess
+                        ? new
+                        {
+                            existing.Value.VehicleId,
+                            Currency = existing.Value.WeekdayRate.Currency,
+                            WeekdayRate = existing.Value.WeekdayRate.Amount,
+                            WeekendRate = existing.Value.WeekendRate.Amount,
+                            HourlyRate = existing.Value.HourlyRate?.Amount,
+                            DepositAmount = existing.Value.DepositAmount.Amount,
+                            existing.Value.KmLimit,
+                            FeeRules = existing.Value.FeeRules.Select(f => new { f.Type, Amount = f.Amount.Amount, f.Amount.Currency }).ToArray()
+                        }
+                        : null;
+                },
+                captureAfterState: p => new
+                {
+                    p.VehicleId,
+                    Currency = p.WeekdayRate.Currency,
+                    WeekdayRate = p.WeekdayRate.Amount,
+                    WeekendRate = p.WeekendRate.Amount,
+                    HourlyRate = p.HourlyRate?.Amount,
+                    DepositAmount = p.DepositAmount.Amount,
+                    p.KmLimit,
+                    FeeRules = p.FeeRules.Select(f => new { f.Type, Amount = f.Amount.Amount, f.Amount.Currency }).ToArray()
+                },
                 actorId: ownerId,
                 ct: ct);
             return result.ToHttpResult();

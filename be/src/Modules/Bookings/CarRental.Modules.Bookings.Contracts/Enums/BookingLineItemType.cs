@@ -5,5 +5,6 @@ public enum BookingLineItemType
     Rent,
     Deposit,
     CleaningFee,
-    OverKmFee
+    OverKmFee,
+    LateReturnFee
 }

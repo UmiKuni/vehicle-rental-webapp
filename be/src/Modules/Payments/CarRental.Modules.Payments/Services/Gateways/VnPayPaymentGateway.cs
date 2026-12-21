@@ -173,7 +173,8 @@ internal sealed class VnPayPaymentGateway(
             normalizedCurrency,
             isSuccess,
             responseCode.Trim(),
-            rawPayloadJson)));
+            rawPayloadJson,
+            GatewayPayDate: string.IsNullOrWhiteSpace(payDate) ? null : payDate.Trim())));
     }
 
     public bool IsWebhookAmountValid(
@@ -206,9 +207,11 @@ internal sealed class VnPayPaymentGateway(
         var amountMinor = ((long)Math.Round(request.Amount, MidpointRounding.AwayFromZero) * 100)
             .ToString(CultureInfo.InvariantCulture);
         var transactionNo = request.GatewayTransactionId.Trim();
-        var transactionDate = (request.PaymentCompletedAt ?? now)
-            .ToOffset(VietnamOffset)
-            .ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        var transactionDate = !string.IsNullOrWhiteSpace(request.GatewayPayDate)
+            ? request.GatewayPayDate.Trim()
+            : (request.PaymentCompletedAt ?? now)
+                .ToOffset(VietnamOffset)
+                .ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         const string createBy = "system";
         var createDate = now.ToOffset(VietnamOffset).ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         var ipAddr = string.IsNullOrWhiteSpace(opts.DefaultIpAddress) ? "127.0.0.1" : opts.DefaultIpAddress.Trim();

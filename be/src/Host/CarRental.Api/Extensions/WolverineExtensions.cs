@@ -1,18 +1,20 @@
 using CarRental.BuildingBlocks.Messaging;
-using CarRental.Modules.Audit.Contracts.Commands;
 using CarRental.Modules.Audit.EventHandlers;
 using CarRental.Modules.Availability.EventHandlers;
-using CarRental.Modules.Bookings.Contracts.Events;
 using CarRental.Modules.Fleet.Contracts.Events;
-using CarRental.Modules.Handover.Contracts.Events;
-using CarRental.Modules.Payments.Contracts.Events;
 using CarRental.Modules.Payments.EventHandlers;
 using CarRental.Modules.Pricing.Contracts.Events;
 using CarRental.Modules.Reporting.EventHandlers;
+using CarRental.Modules.Reviews.Contracts.Events;
+using CarRental.Modules.Reviews.EventHandlers;
 using CarRental.Modules.Search.EventHandlers;
+using Microsoft.EntityFrameworkCore;
 using Wolverine;
+using Wolverine.Configuration;
+using Wolverine.EntityFrameworkCore;
 using Wolverine.ErrorHandling;
 using Wolverine.Postgresql;
+using Wolverine.Runtime;
 
 namespace CarRental.Api.Extensions;
 
@@ -33,8 +35,9 @@ public static class WolverineExtensions
         string? connectionString = null;
         if (usePostgresPersistence)
         {
-            connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+            connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+            if (string.IsNullOrWhiteSpace(connectionString))
+                throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
         }
 
         builder.Host.UseWolverine(opts =>
@@ -46,16 +49,24 @@ public static class WolverineExtensions
                 // Durable outbox/inbox storage in PostgreSQL
                 opts.PersistMessagesWithPostgresql(connectionString!, WolverineSchema);
 
+                // Enable EF Core transactional outbox/middleware backed by the PostgreSQL envelope tables
+                opts.UseEntityFrameworkCoreTransactions();
+
                 if (useDurableLocalQueues)
                 {
                     opts.Policies.UseDurableLocalQueues();
                 }
 
-                opts.Policies.AutoApplyTransactions();
+                // Multi-DbContext modular monolith: handlers transitively inject cross-module APIs
+                // (multiple DbContexts), so implicit AutoApplyTransactions() fails startup with
+                // ambiguous DbContext detection. Transactions + outbox enrollment are applied
+                // explicitly via ITransactionalOutbox (DbContextOutbox).
 
                 // Create outbox/inbox tables automatically
                 opts.AutoBuildMessageStorageOnStartup = true;
             }
+
+            opts.MultipleHandlerBehavior = MultipleHandlerBehavior.Separated;
 
             // Discover handlers in all module assemblies (CarRental.Modules.*)
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()
@@ -72,49 +83,53 @@ public static class WolverineExtensions
             opts.Discovery.IncludeType<PaymentSucceededConsumer>();
             opts.Discovery.IncludeType<PaymentRefundedConsumer>();
             opts.Discovery.IncludeType<ReportingBookingLifecycleHandlers>();
-            opts.LocalQueue("search-events");
+            opts.Discovery.IncludeType<BookingCompletedHandler>();
+            opts.LocalQueue("search-events").MaximumParallelMessages(1);
             opts.PublishMessage<VehiclePublished>().ToLocalQueue("search-events");
+            opts.PublishMessage<VehicleUnpublished>().ToLocalQueue("search-events");
             opts.PublishMessage<PricingUpdated>().ToLocalQueue("search-events");
+            opts.PublishMessage<RatingSummaryUpdated>().ToLocalQueue("search-events");
             opts.LocalQueue("availability-events");
-            opts.PublishMessage<BookingCancelled>().ToLocalQueue("availability-events");
-            opts.PublishMessage<BookingRejected>().ToLocalQueue("availability-events");
-            opts.PublishMessage<BookingExpired>().ToLocalQueue("availability-events");
             opts.LocalQueue("payments-events");
-            opts.PublishMessage<BookingConfirmed>().ToLocalQueue("payments-events");
-            opts.PublishMessage<HandoverConfirmed>().ToLocalQueue("payments-events");
-            opts.PublishMessage<PaymentSucceeded>().ToLocalQueue("payments-events");
-            opts.PublishMessage<PaymentFailed>().ToLocalQueue("payments-events");
-            opts.LocalQueue("reporting-events");
-            opts.PublishMessage<BookingRequested>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<BookingPaid>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<BookingCompleted>().ToLocalQueue("reporting-events");
-            opts.PublishMessage<PaymentRefunded>().ToLocalQueue("reporting-events");
+            opts.LocalQueue("reporting-events").MaximumParallelMessages(1);
+            opts.LocalQueue("notifications-events");
             opts.LocalQueue("audit-events");
-            opts.PublishMessage<RecordAuditEntry>().ToLocalQueue("audit-events");
 
-            // Retry policy for transient failures
+            // Retry policy for transient failures (ScheduleRetry re-enqueues to the sticky destination queue
+            // and avoids blocking sequential local queues during backoff)
             opts.OnException<Exception>()
-                .RetryWithCooldown(
+                .ScheduleRetry(
                     TimeSpan.FromMilliseconds(200),
                     TimeSpan.FromSeconds(1),
                     TimeSpan.FromSeconds(5));
         });
 
-        builder.Services.AddScoped<IEventOutbox, WolverineEventOutbox>();
+        builder.Services.AddSingleton(new WolverineOutboxOptions(usePostgresPersistence));
+        builder.Services.AddScoped<WolverineEventOutbox>();
+        builder.Services.AddScoped<IEventOutbox>(sp => sp.GetRequiredService<WolverineEventOutbox>());
+        builder.Services.AddScoped<ITransactionalOutbox>(sp => sp.GetRequiredService<WolverineEventOutbox>());
 
         return builder;
     }
 }
-//
+
+internal sealed record WolverineOutboxOptions(bool UsePostgresPersistence);
+
 /// <summary>
-/// <see cref="IEventOutbox"/> implementation backed by Wolverine's message bus.
+/// <see cref="ITransactionalOutbox"/> implementation backed by Wolverine's message bus
+/// and <see cref="DbContextOutbox"/> for atomic PostgreSQL persistence.
 /// </summary>
-internal sealed class WolverineEventOutbox(IMessageBus bus) : IEventOutbox
+internal sealed class WolverineEventOutbox(
+    IMessageBus bus,
+    IWolverineRuntime runtime,
+    WolverineOutboxOptions options,
+    ILogger<WolverineEventOutbox> logger) : ITransactionalOutbox
 {
     public async Task PublishAsync<TEvent>(TEvent integrationEvent, CancellationToken cancellationToken = default)
         where TEvent : class, IIntegrationEvent
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+        cancellationToken.ThrowIfCancellationRequested();
         await bus.PublishAsync(integrationEvent);
     }
 
@@ -123,7 +138,82 @@ internal sealed class WolverineEventOutbox(IMessageBus bus) : IEventOutbox
         ArgumentNullException.ThrowIfNull(integrationEvents);
         foreach (var integrationEvent in integrationEvents)
         {
+            ArgumentNullException.ThrowIfNull(integrationEvent);
+            cancellationToken.ThrowIfCancellationRequested();
             await bus.PublishAsync(integrationEvent);
+        }
+    }
+
+    public async Task SaveChangesAndPublishAsync(
+        DbContext dbContext,
+        IReadOnlyCollection<IIntegrationEvent> integrationEvents,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(integrationEvents);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!options.UsePostgresPersistence)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } currentTx)
+            {
+                await currentTx.CommitAsync(cancellationToken);
+            }
+
+            foreach (var integrationEvent in integrationEvents)
+            {
+                ArgumentNullException.ThrowIfNull(integrationEvent);
+                cancellationToken.ThrowIfCancellationRequested();
+                await bus.PublishAsync(integrationEvent);
+            }
+
+            return;
+        }
+
+        if (integrationEvents.Count == 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } currentTx)
+            {
+                await currentTx.CommitAsync(cancellationToken);
+            }
+
+            return;
+        }
+
+        // Fresh DbContextOutbox per call avoids MultiFlushMode.OnlyOnce issues in loops
+        // and prevents buffered envelopes from leaking across retries after a failed save.
+        var hadExistingTransaction = dbContext.Database.CurrentTransaction is not null;
+        var outbox = new DbContextOutbox(runtime);
+        outbox.Enroll(dbContext);
+
+        try
+        {
+            foreach (var integrationEvent in integrationEvents)
+            {
+                ArgumentNullException.ThrowIfNull(integrationEvent);
+                cancellationToken.ThrowIfCancellationRequested();
+                await outbox.PublishAsync(integrationEvent);
+            }
+
+            await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
+        }
+        catch
+        {
+            if (!hadExistingTransaction && dbContext.Database.CurrentTransaction is not null)
+            {
+                try
+                {
+                    await dbContext.Database.RollbackTransactionAsync(CancellationToken.None);
+                }
+                catch (Exception rollbackEx)
+                {
+                    logger.LogWarning(rollbackEx, "Failed to roll back transaction after outbox save failure on {DbContextType}.", dbContext.GetType().Name);
+                }
+            }
+
+            throw;
         }
     }
 }

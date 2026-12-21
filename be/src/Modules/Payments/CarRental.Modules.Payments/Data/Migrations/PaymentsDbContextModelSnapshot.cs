@@ -64,7 +64,8 @@ namespace CarRental.Modules.Payments.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BookingId");
+                    b.HasIndex("BookingId")
+                        .IsUnique();
 
                     b.ToTable("deposits", "payments");
                 });
@@ -88,6 +89,24 @@ namespace CarRental.Modules.Payments.Data.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
+
+                    b.Property<decimal?>("ExchangeRateSnapshot")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate_snapshot");
+
+                    b.Property<decimal?>("GatewayAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gateway_amount");
+
+                    b.Property<string>("GatewayCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("gateway_currency");
+
+                    b.Property<string>("GatewayPayDate")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("gateway_pay_date");
 
                     b.Property<string>("GatewayTransactionId")
                         .IsRequired()
@@ -143,6 +162,12 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("status");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
@@ -175,10 +200,28 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<decimal?>("ExchangeRateSnapshot")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate_snapshot");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("failure_reason");
+
+                    b.Property<decimal?>("GatewayAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("gateway_amount");
+
+                    b.Property<string>("GatewayCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("gateway_currency");
+
+                    b.Property<string>("GatewayPayDate")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("gateway_pay_date");
 
                     b.Property<string>("GatewayReferenceId")
                         .HasMaxLength(128)
@@ -233,6 +276,144 @@ namespace CarRental.Modules.Payments.Data.Migrations
                         .HasFilter("gateway_transaction_id IS NOT NULL");
 
                     b.ToTable("payments", "payments");
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Payments.Entities.PaymentAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal?>("ExchangeRateSnapshot")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate_snapshot");
+
+                    b.Property<decimal?>("GatewayAmount")
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("gateway_amount");
+
+                    b.Property<string>("GatewayCurrency")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("gateway_currency");
+
+                    b.Property<string>("GatewayReferenceId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("gateway_reference_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("method");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayReferenceId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.ToTable("payment_attempts", "payments");
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Payments.Entities.PendingRefund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("GatewayRefundTransactionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("gateway_refund_transaction_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<bool>("IsDepositRefund")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deposit_refund");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("method");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("retry_count");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("GatewayRefundTransactionId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("pending_refunds", "payments");
                 });
 
             modelBuilder.Entity("CarRental.Modules.Payments.Entities.WebhookInbox", b =>
@@ -388,6 +569,33 @@ namespace CarRental.Modules.Payments.Data.Migrations
                                 .HasForeignKey("PaymentId");
                         });
 
+                    b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "DepositRefundedAmount", b1 =>
+                        {
+                            b1.Property<Guid>("PaymentId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("Amount")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("bigint")
+                                .HasDefaultValue(0L)
+                                .HasColumnName("deposit_refunded_amount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("VND")
+                                .HasColumnName("deposit_refunded_currency");
+
+                            b1.HasKey("PaymentId");
+
+                            b1.ToTable("payments", "payments");
+
+                            b1.WithOwner()
+                                .HasForeignKey("PaymentId");
+                        });
+
                     b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "RefundedAmount", b1 =>
                         {
                             b1.Property<Guid>("PaymentId")
@@ -421,7 +629,65 @@ namespace CarRental.Modules.Payments.Data.Migrations
                     b.Navigation("DepositPortion")
                         .IsRequired();
 
+                    b.Navigation("DepositRefundedAmount")
+                        .IsRequired();
+
                     b.Navigation("RefundedAmount")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Payments.Entities.PendingRefund", b =>
+                {
+                    b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "Amount", b1 =>
+                        {
+                            b1.Property<Guid>("PendingRefundId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("Amount")
+                                .HasColumnType("bigint")
+                                .HasColumnName("amount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasColumnName("currency");
+
+                            b1.HasKey("PendingRefundId");
+
+                            b1.ToTable("pending_refunds", "payments");
+
+                            b1.WithOwner()
+                                .HasForeignKey("PendingRefundId");
+                        });
+
+                    b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.Money", "RentRefundedPortion", b1 =>
+                        {
+                            b1.Property<Guid>("PendingRefundId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long>("Amount")
+                                .HasColumnType("bigint")
+                                .HasColumnName("rent_refunded_portion_amount");
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasColumnName("rent_refunded_portion_currency");
+
+                            b1.HasKey("PendingRefundId");
+
+                            b1.ToTable("pending_refunds", "payments");
+
+                            b1.WithOwner()
+                                .HasForeignKey("PendingRefundId");
+                        });
+
+                    b.Navigation("Amount")
+                        .IsRequired();
+
+                    b.Navigation("RentRefundedPortion")
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

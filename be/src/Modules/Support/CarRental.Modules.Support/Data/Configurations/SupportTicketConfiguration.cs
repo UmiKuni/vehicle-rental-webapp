@@ -27,6 +27,11 @@ public sealed class SupportTicketConfiguration : IEntityTypeConfiguration<Suppor
 
         builder.HasIndex(t => t.ReporterId);
 
+        builder.Property(t => t.CounterpartyId)
+            .HasColumnName("counterparty_id");
+
+        builder.HasIndex(t => t.CounterpartyId);
+
         builder.Property(t => t.Status)
             .HasConversion<string>()
             .HasMaxLength(32)
@@ -55,8 +60,7 @@ public sealed class SupportTicketConfiguration : IEntityTypeConfiguration<Suppor
             .HasColumnName("updated_at");
 
         builder.Property(t => t.Version)
-            .ValueGeneratedOnAddOrUpdate()
-            .IsConcurrencyToken(false)
+            .IsRowVersion()
             .HasColumnType("xid")
             .HasColumnName("xmin");
 

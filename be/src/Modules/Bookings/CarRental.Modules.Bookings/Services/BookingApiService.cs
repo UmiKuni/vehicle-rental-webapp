@@ -101,28 +101,28 @@ internal sealed class BookingApiService : IBookingApi
             policyTiers,
             now,
             purpose: purpose,
-            purposeNote: request.PurposeNote);
+            purposeNote: request.PurposeNote,
+            kmLimitPerDay: quote.KmLimitPerDay,
+            overKmFeePerKm: quote.OverKmFeePerKm);
 
         if (bookingResult.IsFailure)
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var persistResult = await PlaceHoldAndSaveAsync(booking, period, ct);
+        var bookingRequestedEvent = new BookingRequested(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            booking.CustomerId,
+            booking.OwnerId,
+            booking.VehicleId,
+            period,
+            quote.Total,
+            quote.DepositAmount);
+
+        var persistResult = await PlaceHoldAndSaveAsync(booking, period, bookingRequestedEvent, ct);
         if (persistResult.IsFailure)
             return persistResult.Error;
-
-        await _eventOutbox.PublishAsync(
-            new BookingRequested(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                booking.CustomerId,
-                booking.OwnerId,
-                booking.VehicleId,
-                period,
-                quote.Total,
-                quote.DepositAmount),
-            ct);
 
         return await MapToDetailDtoAsync(booking, vehicle, ct);
     }
@@ -184,6 +184,7 @@ internal sealed class BookingApiService : IBookingApi
 
         var booking = bookingResult.Value;
         var now = _clock.GetUtcNow();
+        var originalHoldExpiresAt = booking.CreatedAt.Add(Booking.PendingHoldDuration);
         var approveResult = booking.Approve(ownerId, now);
         if (approveResult.IsFailure)
             return approveResult.Error;
@@ -192,26 +193,41 @@ internal sealed class BookingApiService : IBookingApi
             booking.VehicleId,
             booking.Id.Value,
             booking.PaymentDeadline!.Value,
+            asOf: now,
             ct);
         if (extendHoldResult.IsFailure)
             return extendHoldResult.Error;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
-        if (saveResult.IsFailure)
-            return saveResult.Error;
-
         var payableAmount = booking.GetPayableAmount();
         var depositPortion = booking.GetDepositAmount();
+        var bookingConfirmedEvent = new BookingConfirmed(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            payableAmount,
+            depositPortion,
+            booking.PaymentDeadline!.Value);
 
-        await _eventOutbox.PublishAsync(
-            new BookingConfirmed(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                payableAmount,
-                depositPortion,
-                booking.PaymentDeadline!.Value),
-            ct);
+        Result saveResult;
+        try
+        {
+            saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingConfirmedEvent, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Unexpected exception saving approved Booking {BookingId}; attempting hold restoration.",
+                booking.Id.Value);
+            await TryRestorePendingHoldAsync(booking.VehicleId, booking.Id.Value, originalHoldExpiresAt);
+            throw;
+        }
+
+        if (saveResult.IsFailure)
+        {
+            await TryRestorePendingHoldAsync(booking.VehicleId, booking.Id.Value, originalHoldExpiresAt);
+            return saveResult.Error;
+        }
 
         return await MapToDetailDtoAsync(booking, null, ct);
     }
@@ -234,20 +250,18 @@ internal sealed class BookingApiService : IBookingApi
         if (rejectResult.IsFailure)
             return rejectResult.Error;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        var bookingRejectedEvent = new BookingRejected(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            ownerId,
+            trimmedReason);
+
+        var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingRejectedEvent, ct);
         if (saveResult.IsFailure)
             return saveResult.Error;
 
         await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
-
-        await _eventOutbox.PublishAsync(
-            new BookingRejected(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                ownerId,
-                trimmedReason),
-            ct);
 
         return await MapToDetailDtoAsync(booking, null, ct);
     }
@@ -271,24 +285,23 @@ internal sealed class BookingApiService : IBookingApi
 
         var outcome = cancelResult.Value;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        var bookingCancelledEvent = new BookingCancelled(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            booking.CustomerId,
+            outcome.PenaltyAmount,
+            outcome.RefundableAmount,
+            outcome.EffectiveReason,
+            cancelledBy: "Customer",
+            ownerId: booking.OwnerId,
+            penaltyParty: "Customer");
+
+        var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
             return saveResult.Error;
 
         await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
-
-        await _eventOutbox.PublishAsync(
-            new BookingCancelled(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                booking.CustomerId,
-                outcome.PenaltyAmount,
-                outcome.RefundableAmount,
-                outcome.EffectiveReason,
-                cancelledBy: "Customer",
-                ownerId: booking.OwnerId),
-            ct);
 
         return new BookingCancellationResultDto(
             booking.Id.Value,
@@ -319,24 +332,23 @@ internal sealed class BookingApiService : IBookingApi
 
         var outcome = cancelResult.Value;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        var bookingCancelledEvent = new BookingCancelled(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            booking.CustomerId,
+            outcome.PenaltyAmount,
+            outcome.RefundableAmount,
+            outcome.EffectiveReason,
+            cancelledBy: "Owner",
+            ownerId: booking.OwnerId,
+            penaltyParty: "Owner");
+
+        var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
             return saveResult.Error;
 
         await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
-
-        await _eventOutbox.PublishAsync(
-            new BookingCancelled(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                booking.CustomerId,
-                outcome.PenaltyAmount,
-                outcome.RefundableAmount,
-                outcome.EffectiveReason,
-                cancelledBy: "Owner",
-                ownerId: booking.OwnerId),
-            ct);
 
         return new BookingCancellationResultDto(
             booking.Id.Value,
@@ -348,7 +360,7 @@ internal sealed class BookingApiService : IBookingApi
             now);
     }
 
-    public async Task<Result<BookingDetailDto>> AdminCancelAsync(
+    public async Task<Result<BookingCancellationResultDto>> AdminCancelAsync(
         Guid bookingId,
         Guid adminId,
         string reason,
@@ -368,26 +380,32 @@ internal sealed class BookingApiService : IBookingApi
 
         var outcome = cancelResult.Value;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
+        var bookingCancelledEvent = new BookingCancelled(
+            Guid.CreateVersion7(),
+            now,
+            booking.Id.Value,
+            booking.CustomerId,
+            outcome.PenaltyAmount,
+            outcome.RefundableAmount,
+            outcome.EffectiveReason,
+            cancelledBy: "Admin",
+            ownerId: booking.OwnerId,
+            penaltyParty: string.IsNullOrWhiteSpace(penaltyParty) ? "None" : penaltyParty.Trim());
+
+        var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCancelledEvent, ct);
         if (saveResult.IsFailure)
             return saveResult.Error;
 
         await _availabilityApi.ReleaseHoldAsync(booking.VehicleId, booking.Id.Value, ct);
 
-        await _eventOutbox.PublishAsync(
-            new BookingCancelled(
-                Guid.CreateVersion7(),
-                now,
-                booking.Id.Value,
-                booking.CustomerId,
-                outcome.PenaltyAmount,
-                outcome.RefundableAmount,
-                outcome.EffectiveReason,
-                cancelledBy: "Admin",
-                ownerId: booking.OwnerId),
-            ct);
-
-        return await MapToDetailDtoAsync(booking, null, ct);
+        return new BookingCancellationResultDto(
+            booking.Id.Value,
+            booking.Status.ToString(),
+            outcome.TotalPaid.Amount,
+            outcome.PenaltyAmount.Amount,
+            outcome.RefundableAmount.Amount,
+            outcome.EffectiveReason,
+            now);
     }
 
     public async Task<bool> IsParticipantAsync(
@@ -414,24 +432,50 @@ internal sealed class BookingApiService : IBookingApi
         if (markPaidResult.IsFailure)
             return markPaidResult;
 
-        var confirmHoldResult = await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, ct);
+        var confirmHoldResult = await _availabilityApi.ConfirmHoldAsync(booking.VehicleId, booking.Id.Value, asOf: paidAt, ct);
         if (confirmHoldResult.IsFailure)
             return confirmHoldResult;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
-        if (saveResult.IsFailure)
-            return saveResult;
+        var bookingPaidEvent = new BookingPaid(
+            Guid.CreateVersion7(),
+            paidAt,
+            booking.Id.Value,
+            booking.CustomerId,
+            booking.OwnerId,
+            booking.VehicleId,
+            new DateTimeRange(booking.StartTime, booking.EndTime));
 
-        await _eventOutbox.PublishAsync(
-            new BookingPaid(
-                Guid.CreateVersion7(),
-                paidAt,
-                booking.Id.Value,
-                booking.CustomerId,
-                booking.OwnerId,
-                booking.VehicleId,
-                new DateTimeRange(booking.StartTime, booking.EndTime)),
-            ct);
+        var saveResult = await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingPaidEvent, ct);
+        if (saveResult.IsFailure)
+        {
+            _repository.ClearChangeTracker();
+            var reloadedResult = await GetBookingOrFailAsync(bookingId, readOnly: true, ct);
+            if (reloadedResult.IsSuccess)
+            {
+                var reloaded = reloadedResult.Value;
+                if (reloaded.Status == BookingStatus.Paid && reloaded.GetPaidPaymentId() == paymentId)
+                    return Result.Success();
+
+                if (reloaded.Status is BookingStatus.Cancelled or BookingStatus.Rejected or BookingStatus.Expired)
+                {
+                    var compensateResult = await _availabilityApi.ReleaseHoldAsync(
+                        booking.VehicleId,
+                        booking.Id.Value,
+                        CancellationToken.None);
+                    if (compensateResult.IsFailure)
+                    {
+                        _logger.LogWarning(
+                            "Failed to release stranded availability booking for terminal Booking {BookingId} ({Status}): {ErrorCode} {ErrorMessage}",
+                            booking.Id.Value,
+                            reloaded.Status,
+                            compensateResult.Error.Code,
+                            compensateResult.Error.Message);
+                    }
+                }
+            }
+
+            return saveResult;
+        }
 
         return Result.Success();
     }
@@ -463,7 +507,43 @@ internal sealed class BookingApiService : IBookingApi
             booking.Purpose.ToString(),
             booking.PurposeNote,
             vehicleType,
-            booking.PaymentDeadline);
+            booking.PaymentDeadline,
+            booking.GetPaidPaymentId(),
+            booking.KmLimitPerDay,
+            booking.OverKmFeePerKm?.Amount);
+    }
+
+    private async Task TryRestorePendingHoldAsync(Guid vehicleId, Guid bookingId, DateTimeOffset originalHoldExpiresAt)
+    {
+        if (originalHoldExpiresAt <= _clock.GetUtcNow())
+            return;
+
+        try
+        {
+            var restoreResult = await _availabilityApi.ExtendHoldAsync(
+                vehicleId,
+                bookingId,
+                originalHoldExpiresAt,
+                CancellationToken.None);
+
+            if (restoreResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to restore original pending hold expiry for Booking {BookingId} on Vehicle {VehicleId}: {ErrorCode} {ErrorMessage}",
+                    bookingId,
+                    vehicleId,
+                    restoreResult.Error.Code,
+                    restoreResult.Error.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Exception while restoring original pending hold expiry for Booking {BookingId} on Vehicle {VehicleId}.",
+                bookingId,
+                vehicleId);
+        }
     }
 
     public async Task<Result> StartTripAsync(
@@ -482,9 +562,17 @@ internal sealed class BookingApiService : IBookingApi
         return await SaveBookingChangesAsync(bookingResult.Value.Id.Value, ct);
     }
 
+    public Task<Result> CompleteTripAsync(
+        Guid bookingId,
+        decimal? overKmFee,
+        DateTimeOffset completedAt,
+        CancellationToken ct = default) =>
+        CompleteTripAsync(bookingId, overKmFee, lateReturnFee: null, completedAt, ct);
+
     public async Task<Result> CompleteTripAsync(
         Guid bookingId,
         decimal? overKmFee,
+        decimal? lateReturnFee,
         DateTimeOffset completedAt,
         CancellationToken ct = default)
     {
@@ -493,25 +581,19 @@ internal sealed class BookingApiService : IBookingApi
             return bookingResult.Error;
 
         var booking = bookingResult.Value;
-        var completeResult = booking.CompleteTrip(completedAt, overKmFee);
+        var completeResult = booking.CompleteTrip(completedAt, overKmFee, lateReturnFee: lateReturnFee);
         if (completeResult.IsFailure)
             return completeResult;
 
-        var saveResult = await SaveBookingChangesAsync(booking.Id.Value, ct);
-        if (saveResult.IsFailure)
-            return saveResult;
+        var bookingCompletedEvent = new BookingCompleted(
+            Guid.CreateVersion7(),
+            completedAt,
+            booking.Id.Value,
+            booking.VehicleId,
+            booking.CustomerId,
+            booking.OwnerId);
 
-        await _eventOutbox.PublishAsync(
-            new BookingCompleted(
-                Guid.CreateVersion7(),
-                completedAt,
-                booking.Id.Value,
-                booking.VehicleId,
-                booking.CustomerId,
-                booking.OwnerId),
-            ct);
-
-        return Result.Success();
+        return await SaveBookingChangesAndPublishAsync(booking.Id.Value, bookingCompletedEvent, ct);
     }
 
     private async Task<Result<(VehicleSummaryDto Vehicle, QuoteDto Quote)>> FetchCreatePrerequisitesAsync(
@@ -551,6 +633,7 @@ internal sealed class BookingApiService : IBookingApi
     private async Task<Result> PlaceHoldAndSaveAsync(
         Booking booking,
         DateTimeRange period,
+        BookingRequested bookingRequestedEvent,
         CancellationToken ct)
     {
         var holdResult = await _availabilityApi.PlaceHoldAsync(
@@ -566,7 +649,7 @@ internal sealed class BookingApiService : IBookingApi
         _repository.Add(booking);
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await _eventOutbox.SaveChangesAndPublishAsync(_dbContext, bookingRequestedEvent, ct);
         }
         catch
         {
@@ -594,6 +677,24 @@ internal sealed class BookingApiService : IBookingApi
         try
         {
             await _dbContext.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogWarning(ex, "Optimistic concurrency conflict while updating Booking {BookingId}.", bookingId);
+            return BookingsErrors.ConcurrentModification;
+        }
+    }
+
+    private async Task<Result> SaveBookingChangesAndPublishAsync<TEvent>(
+        Guid bookingId,
+        TEvent integrationEvent,
+        CancellationToken ct)
+        where TEvent : class, IIntegrationEvent
+    {
+        try
+        {
+            await _eventOutbox.SaveChangesAndPublishAsync(_dbContext, integrationEvent, ct);
             return Result.Success();
         }
         catch (DbUpdateConcurrencyException ex)
@@ -647,6 +748,19 @@ internal sealed class BookingApiService : IBookingApi
         CancellationToken ct)
     {
         var vehicleCache = new Dictionary<Guid, VehicleSummaryDto?>();
+        if (bookings.Count > 0)
+        {
+            var uniqueVehicleIds = bookings.Select(b => b.VehicleId).Distinct().ToList();
+            var batchResult = await _fleetApi.GetVehicleSummariesAsync(uniqueVehicleIds, ct);
+            if (batchResult is { IsSuccess: true, Value: not null })
+            {
+                foreach (var (id, dto) in batchResult.Value)
+                {
+                    vehicleCache[id] = dto;
+                }
+            }
+        }
+
         var summaries = new List<BookingSummaryDto>(bookings.Count);
 
         foreach (var booking in bookings)
@@ -654,7 +768,7 @@ internal sealed class BookingApiService : IBookingApi
             if (!vehicleCache.TryGetValue(booking.VehicleId, out var vehicle))
             {
                 var vehicleResult = await _fleetApi.GetVehicleSummaryAsync(booking.VehicleId, ct);
-                vehicle = vehicleResult.IsSuccess ? vehicleResult.Value : null;
+                vehicle = vehicleResult is { IsSuccess: true } ? vehicleResult.Value : null;
                 vehicleCache[booking.VehicleId] = vehicle;
             }
 

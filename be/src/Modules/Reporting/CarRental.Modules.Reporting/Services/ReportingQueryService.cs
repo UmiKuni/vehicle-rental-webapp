@@ -37,9 +37,9 @@ internal sealed class ReportingQueryService(
 
         var totalRevenueThisMonth = monthlyStats.Sum(s => s.TotalRevenue);
         var totalPlatformFee = DailyBookingStats.CalculateMonthlyPlatformFee(totalRevenueThisMonth);
-        var totalBookings = monthlyStats.Sum(s => s.TotalBookings);
-        var totalCancelled = monthlyStats.Sum(s => s.CancellationCount);
-        var cancellationRate = DailyBookingStats.CalculateCancellationRatePercent(totalCancelled, totalBookings);
+        var cancellationRate = DailyBookingStats.CalculateCancellationRatePercent(
+            projectionMetrics.CohortCancelledBookingsThisMonth,
+            projectionMetrics.CohortTotalBookingsThisMonth);
 
         var dto = new AdminDashboardStatsDto(
             TotalUsers: totalUsers,
@@ -73,10 +73,19 @@ internal sealed class ReportingQueryService(
             BuildDailyStatsSeries(range.StartDate, range.EndDate, existingStats));
     }
 
+    public Task<Result<OwnerRevenueReportDto>> GetOwnerRevenueAsync(
+        Guid ownerId,
+        int? month,
+        int? year,
+        CancellationToken ct = default) =>
+        GetOwnerRevenueAsync(ownerId, month, year, page: 1, pageSize: 20, ct);
+
     public async Task<Result<OwnerRevenueReportDto>> GetOwnerRevenueAsync(
         Guid ownerId,
         int? month,
         int? year,
+        int page,
+        int pageSize,
         CancellationToken ct = default)
     {
         if (ownerId == Guid.Empty)
@@ -86,10 +95,15 @@ internal sealed class ReportingQueryService(
         if (periodResult.IsFailure)
             return periodResult.Error;
 
+        var normalizedPage = Math.Max(1, page);
+        var normalizedPageSize = Math.Clamp(pageSize, 1, 100);
         var period = periodResult.Value;
-        var cacheKey = ReportingCacheKeys.OwnerRevenue(ownerId, period.Year, period.Month);
+
+        string? cacheKey = null;
         if (cacheService is not null)
         {
+            var version = await cacheService.GetVersionAsync(ReportingCacheKeys.OwnerRevenueVersion(ownerId, period.Year, period.Month), ct);
+            cacheKey = ReportingCacheKeys.OwnerRevenuePaged(ownerId, period.Year, period.Month, version, normalizedPage, normalizedPageSize);
             var cached = await cacheService.GetAsync<OwnerRevenueReportDto>(cacheKey, ct);
             if (cached is not null)
                 return cached;
@@ -97,20 +111,62 @@ internal sealed class ReportingQueryService(
 
         var (startUtc, endUtc, _, _) = period.ToUtcRange();
 
-        var projections = await repository.GetOwnerTripsInRangeAsync(ownerId, startUtc, endUtc, ct);
-        var trips = projections.Select(MapTripRevenueItem).ToList();
+        var summary = await repository.GetOwnerMonthlySummaryAsync(ownerId, startUtc, endUtc, ct);
+        OwnerRevenueReportDto dto;
+        if (summary is not null)
+        {
+            var pageProjections = await repository.GetOwnerTripsPageInRangeAsync(
+                ownerId,
+                startUtc,
+                endUtc,
+                normalizedPage,
+                normalizedPageSize,
+                ct);
+            var trips = pageProjections.Select(MapTripRevenueItem).ToList();
+            var totalPages = summary.TotalTrips == 0
+                ? 1
+                : (int)Math.Ceiling(summary.TotalTrips / (double)normalizedPageSize);
 
-        var dto = new OwnerRevenueReportDto(
-            OwnerId: ownerId,
-            Month: period.Month,
-            Year: period.Year,
-            TotalTrips: trips.Count,
-            GrossRevenue: trips.Sum(t => t.GrossRent),
-            PlatformCommissionTotal: trips.Sum(t => t.PlatformCommission),
-            NetEarnings: trips.Sum(t => t.NetIncome),
-            Trips: trips);
+            dto = new OwnerRevenueReportDto(
+                OwnerId: ownerId,
+                Month: period.Month,
+                Year: period.Year,
+                TotalTrips: summary.TotalTrips,
+                GrossRevenue: summary.GrossRevenue,
+                PlatformCommissionTotal: summary.PlatformCommissionTotal,
+                NetEarnings: summary.NetEarnings,
+                Trips: trips,
+                Page: normalizedPage,
+                PageSize: normalizedPageSize,
+                TotalPages: totalPages);
+        }
+        else
+        {
+            var projections = await repository.GetOwnerTripsInRangeAsync(ownerId, startUtc, endUtc, ct);
+            var allTrips = projections.Select(MapTripRevenueItem).ToList();
+            var pagedTrips = allTrips
+                .Skip((normalizedPage - 1) * normalizedPageSize)
+                .Take(normalizedPageSize)
+                .ToList();
+            var totalPages = allTrips.Count == 0
+                ? 1
+                : (int)Math.Ceiling(allTrips.Count / (double)normalizedPageSize);
 
-        if (cacheService is not null)
+            dto = new OwnerRevenueReportDto(
+                OwnerId: ownerId,
+                Month: period.Month,
+                Year: period.Year,
+                TotalTrips: allTrips.Count,
+                GrossRevenue: allTrips.Sum(t => t.GrossRent),
+                PlatformCommissionTotal: allTrips.Sum(t => t.PlatformCommission),
+                NetEarnings: allTrips.Sum(t => t.NetIncome),
+                Trips: pagedTrips,
+                Page: normalizedPage,
+                PageSize: normalizedPageSize,
+                TotalPages: totalPages);
+        }
+
+        if (cacheService is not null && cacheKey is not null)
             await cacheService.SetAsync(cacheKey, dto, ReportingCacheKeys.CacheTtl, ct);
 
         return dto;
@@ -166,8 +222,7 @@ internal sealed class ReportingQueryService(
     {
         try
         {
-            var result = await fleetApi.GetPublishedVehiclesAsync(ct);
-            return result.IsSuccess ? result.Value.Count : 0;
+            return await fleetApi.GetVehicleCountAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

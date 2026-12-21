@@ -24,4 +24,10 @@ internal static class AvailabilityErrors
 
     public static Error NotCalendarOwner => Error.Forbidden("availability.not_calendar_owner", "Only the vehicle owner can manage this calendar.");
 
+    public static Error ConcurrentOperation => Error.Conflict("availability.concurrent_operation", "Vehicle calendar is busy due to a concurrent operation. Please retry.");
+
+    public static Error RangeTooLarge => Error.Validation("availability.range_too_large", "Calendar query date range cannot exceed 180 days.");
+
+    public static Error ReasonTooLong => Error.Validation("availability.reason_too_long", "Reason must not exceed 500 characters.");
+
 }

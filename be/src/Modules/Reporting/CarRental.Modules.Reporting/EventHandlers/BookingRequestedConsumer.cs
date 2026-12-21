@@ -13,6 +13,7 @@ namespace CarRental.Modules.Reporting.EventHandlers;
 /// Wolverine consumer for <see cref="BookingRequested"/>.
 /// </summary>
 [WolverineHandler]
+[StickyHandler("reporting-events")]
 public sealed class BookingRequestedConsumer
 {
     public Task Handle(BookingRequested message, IServiceProvider services, CancellationToken ct = default) =>
@@ -42,39 +43,43 @@ public sealed class BookingRequestedConsumer
 
         var (plate, model) = await ResolveVehicleMetadataAsync(message.VehicleId, fleetApi, ct);
 
-        await ReportingEventHelpers.ProjectionLock.WaitAsync(ct);
-        try
+        if (await repository.HasEventBeenProcessedAsync(message.EventId, ct))
+            return;
+
+        var stats = await ReportingEventHelpers.GetOrCreateDailyStatsAsync(message.OccurredAt, repository, ct);
+        stats.ApplyBookingRequested(message.OccurredAt);
+
+        var projection = await repository.GetBookingProjectionAsync(message.BookingId, ct);
+        if (projection is null)
         {
-            if (await repository.HasEventBeenProcessedAsync(message.EventId, ct))
-                return;
-
-            var stats = await ReportingEventHelpers.GetOrCreateDailyStatsAsync(message.OccurredAt, repository, ct);
-            stats.ApplyBookingRequested(message.OccurredAt);
-
-            var projection = await repository.GetBookingProjectionAsync(message.BookingId, ct);
-            if (projection is null)
-            {
-                projection = BookingReportProjection.Create(
-                    bookingId: message.BookingId,
-                    ownerId: message.OwnerId,
-                    vehicleId: message.VehicleId,
-                    vehiclePlate: plate,
-                    vehicleModel: model,
-                    startTime: message.Period.Start,
-                    endTime: message.Period.End,
-                    rentAmount: message.Total.Amount,
-                    createdAt: message.OccurredAt);
-                repository.AddBookingProjection(projection);
-            }
-
-            repository.MarkEventProcessed(ProcessedEvent.Create(message.EventId, clock.GetUtcNow()));
-            await dbContext.SaveChangesAsync(ct);
-            await ReportingEventHelpers.InvalidateReportingCacheAsync(cacheService, clock, message.OccurredAt, projection, ct);
+            projection = BookingReportProjection.Create(
+                bookingId: message.BookingId,
+                ownerId: message.OwnerId,
+                vehicleId: message.VehicleId,
+                vehiclePlate: plate,
+                vehicleModel: model,
+                startTime: message.Period.Start,
+                endTime: message.Period.End,
+                rentAmount: message.Total.Amount,
+                createdAt: message.OccurredAt);
+            repository.AddBookingProjection(projection);
         }
-        finally
+        else if (projection.OwnerId == Guid.Empty)
         {
-            ReportingEventHelpers.ProjectionLock.Release();
+            projection.PopulateFromBookingRequested(
+                ownerId: message.OwnerId,
+                vehicleId: message.VehicleId,
+                vehiclePlate: plate,
+                vehicleModel: model,
+                startTime: message.Period.Start,
+                endTime: message.Period.End,
+                rentAmount: message.Total.Amount,
+                createdAt: message.OccurredAt);
         }
+
+        repository.MarkEventProcessed(ProcessedEvent.Create(message.EventId, clock.GetUtcNow()));
+        await dbContext.SaveChangesAsync(ct);
+        await ReportingEventHelpers.InvalidateReportingCacheAsync(cacheService, clock, message.OccurredAt, projection, ct);
     }
 
     private static async Task<(string Plate, string Model)> ResolveVehicleMetadataAsync(

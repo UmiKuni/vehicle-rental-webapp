@@ -12,11 +12,20 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
 
         builder.HasKey(rt => rt.Id);
         builder.Property(rt => rt.Id)
+            .ValueGeneratedNever()
             .HasColumnName("id");
 
         builder.Property(rt => rt.UserId)
+            .HasConversion(id => id.Value, value => UserId.From(value))
             .IsRequired()
             .HasColumnName("user_id");
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(rt => rt.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(rt => rt.UserId);
 
         builder.Property(rt => rt.TokenHash)
             .HasMaxLength(256)

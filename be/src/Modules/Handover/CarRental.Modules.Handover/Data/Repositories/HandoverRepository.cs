@@ -43,4 +43,7 @@ internal sealed class HandoverRepository : IHandoverRepository
 
     public void AddContext(HandoverContext context) =>
         _dbContext.HandoverContexts.Add(context);
+
+    public void ClearChangeTracker() =>
+        _dbContext.ChangeTracker.Clear();
 }

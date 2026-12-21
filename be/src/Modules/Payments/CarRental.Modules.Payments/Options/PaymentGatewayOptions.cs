@@ -7,6 +7,7 @@ internal sealed class PaymentGatewayOptions
     public bool UseMockGateway { get; set; }
     public int CheckoutTtlMinutes { get; set; } = 15;
     public int CheckoutCutoffBufferMinutes { get; set; } = 5;
+    public int LatePaymentRefundInitialDelaySeconds { get; set; } = 60;
     public int LatePaymentRefundIntervalHours { get; set; } = 24;
     public int LatePaymentRefundMaxAttempts { get; set; } = 5;
     public string WebhookSecret { get; set; } = string.Empty;

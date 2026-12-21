@@ -7,17 +7,22 @@ namespace CarRental.Modules.Notifications.Services;
 
 /// <summary>
 /// Delivers a notification to the user's active browser/mobile connection(s)
-/// via SignalR. If the user is offline the message is silently dropped —
-/// the notification record is still persisted in the database.
+/// via SignalR. Returns false when the user has no active connection.
 /// </summary>
 internal sealed class SignalRNotificationDeliveryProvider(
-    IHubContext<NotificationsHub> hubContext)
+    IHubContext<NotificationsHub> hubContext,
+    NotificationConnectionTracker connectionTracker)
 {
-    public Task DeliverAsync(
+    public async Task<bool> DeliverAsync(
         Notification notification,
         UserContactDto? contact,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+
+        if (!connectionTracker.HasConnections(notification.UserId))
+            return false;
+
         var payload = new
         {
             notificationId = notification.Id.Value,
@@ -26,9 +31,10 @@ internal sealed class SignalRNotificationDeliveryProvider(
             occurredAt     = notification.CreatedAt
         };
 
-        return hubContext
+        await hubContext
             .Clients
             .Group($"user:{notification.UserId}")
             .SendAsync("ReceiveNotification", payload, ct);
+        return true;
     }
 }

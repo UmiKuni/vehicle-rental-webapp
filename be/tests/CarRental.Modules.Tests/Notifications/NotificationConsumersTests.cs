@@ -129,9 +129,31 @@ public class NotificationConsumersTests
             && n.Status == NotificationStatus.Sent);
     }
 
+    [Fact]
+    public async Task CreateAndDeliverAsync_WhenInAppUserIsOffline_ShouldLeaveNotificationPending()
+    {
+        var store = new List<Notification>();
+        var delivered = new List<(Notification Notification, UserContactDto Contact)>();
+        var deliveryService = CreateDeliveryService(store, delivered, deliveryAccepted: false);
+
+        var result = await deliveryService.CreateAndDeliverAsync(
+            Guid.NewGuid(),
+            NotificationType.InApp,
+            "Your booking is confirmed.",
+            $"offline-inapp:{Guid.NewGuid():N}",
+            Now);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(NotificationStatus.Pending);
+        result.Value.SentAt.Should().BeNull();
+        store.Should().ContainSingle();
+        delivered.Should().BeEmpty();
+    }
+
     private static NotificationDeliveryService CreateDeliveryService(
         List<Notification> store,
-        List<(Notification Notification, UserContactDto Contact)> delivered)
+        List<(Notification Notification, UserContactDto Contact)> delivered,
+        bool deliveryAccepted = true)
     {
         var dbSetMock = CreateMockDbSet(store);
         var dbMock = new Mock<NotificationsDbContext>(new DbContextOptionsBuilder<NotificationsDbContext>().Options);
@@ -145,8 +167,12 @@ public class NotificationConsumersTests
 
         var providerMock = new Mock<INotificationDeliveryProvider>();
         providerMock.Setup(p => p.DeliverAsync(It.IsAny<Notification>(), It.IsAny<UserContactDto>(), It.IsAny<CancellationToken>()))
-            .Callback<Notification, UserContactDto, CancellationToken>((n, c, _) => delivered.Add((n, c)))
-            .Returns(Task.CompletedTask);
+            .Callback<Notification, UserContactDto, CancellationToken>((n, c, _) =>
+            {
+                if (deliveryAccepted)
+                    delivered.Add((n, c));
+            })
+            .ReturnsAsync(deliveryAccepted);
 
         var clockMock = new Mock<TimeProvider>();
         clockMock.Setup(c => c.GetUtcNow()).Returns(Now);

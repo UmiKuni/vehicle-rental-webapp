@@ -20,6 +20,12 @@ public interface IUsersApi
         string? accessTokenJti,
         DateTimeOffset? accessTokenExpiresAt,
         CancellationToken ct = default);
+    Task<Result> LogoutAsync(
+        Guid actorId,
+        string refreshToken,
+        string? accessTokenJti,
+        DateTimeOffset? accessTokenExpiresAt,
+        CancellationToken ct = default);
     Task<Result> UpdateProfileAsync(Guid userId, UpdateProfileDto dto, CancellationToken ct = default);
     Task<Result> BanAsync(Guid userId, Guid adminId, CancellationToken ct = default);
     Task<Result> UnbanAsync(Guid userId, Guid adminId, CancellationToken ct = default);
@@ -54,7 +60,10 @@ public interface IUsersApi
         Guid adminId,
         ReviewIdentityDocumentDto dto,
         CancellationToken ct = default);
-    Task<Result<IReadOnlyList<PendingVerificationDto>>> GetPendingVerificationsAsync(CancellationToken ct = default);
+    Task<Result<PagedResult<PendingVerificationDto>>> GetPendingVerificationsAsync(
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default);
     Task<Result> VerifyEmailAsync(VerifyEmailDto dto, CancellationToken ct = default);
     Task<Result> ResendVerificationEmailAsync(ResendVerificationEmailDto dto, CancellationToken ct = default);
     Task<Result> ForgotPasswordAsync(ForgotPasswordDto dto, CancellationToken ct = default);
