@@ -20,18 +20,23 @@ public class HandoverModuleTests
         var ctx = new HandoverContext(BookingId, VehicleId, CustomerId, OwnerId, Now, Now.AddDays(3));
         if (!isActive)
         {
-            ctx.Deactivate();
+            typeof(HandoverContext).GetProperty(nameof(HandoverContext.IsActive))!
+                .SetValue(ctx, false);
         }
         return ctx;
     }
 
+    private static string MakeSha256(char fill) => new(fill, 64);
+
+    private static string MakeBookingPhotoKey(string name) => $"handover/{BookingId:N}/{name}";
+
     private static void AddAllMandatoryPhotos(HandoverEntity handover)
     {
-        handover.AddPhoto(PhotoCorner.FrontLeft, "photos/fl.jpg", "HASH_FL", Now);
-        handover.AddPhoto(PhotoCorner.FrontRight, "photos/fr.jpg", "HASH_FR", Now);
-        handover.AddPhoto(PhotoCorner.RearLeft, "photos/rl.jpg", "HASH_RL", Now);
-        handover.AddPhoto(PhotoCorner.RearRight, "photos/rr.jpg", "HASH_RR", Now);
-        handover.AddPhoto(PhotoCorner.Dash, "photos/dash.jpg", "HASH_DASH", Now);
+        handover.AddPhoto(PhotoCorner.FrontLeft, MakeBookingPhotoKey("fl.jpg"), MakeSha256('a'), Now);
+        handover.AddPhoto(PhotoCorner.FrontRight, MakeBookingPhotoKey("fr.jpg"), MakeSha256('b'), Now);
+        handover.AddPhoto(PhotoCorner.RearLeft, MakeBookingPhotoKey("rl.jpg"), MakeSha256('c'), Now);
+        handover.AddPhoto(PhotoCorner.RearRight, MakeBookingPhotoKey("rr.jpg"), MakeSha256('d'), Now);
+        handover.AddPhoto(PhotoCorner.Dash, MakeBookingPhotoKey("dash.jpg"), MakeSha256('e'), Now);
     }
 
     [Fact]
@@ -81,7 +86,7 @@ public class HandoverModuleTests
         var ctx = CreateTestContext();
         var handover = HandoverEntity.Start(ctx, HandoverType.Pickup, "Paid", CustomerId, Now).Value;
 
-        var result = handover.AddPhoto(PhotoCorner.FrontLeft, "photos/fl.jpg", "", Now);
+        var result = handover.AddPhoto(PhotoCorner.FrontLeft, MakeBookingPhotoKey("fl.jpg"), "", Now);
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("handover.missing_hash");
@@ -105,7 +110,7 @@ public class HandoverModuleTests
         var ctx = CreateTestContext();
         var handover = HandoverEntity.Start(ctx, HandoverType.Pickup, "Paid", CustomerId, Now).Value;
         handover.SetCondition(15000, 80, null);
-        handover.AddPhoto(PhotoCorner.FrontLeft, "photos/fl.jpg", "HASH_FL", Now);
+        handover.AddPhoto(PhotoCorner.FrontLeft, MakeBookingPhotoKey("fl.jpg"), MakeSha256('a'), Now);
 
         var result = handover.Confirm(CustomerId, HandoverConfirmationRole.Customer, CustomerId, OwnerId, Now);
 
@@ -131,6 +136,12 @@ public class HandoverModuleTests
         handover.ConfirmedByOwnerAt.Should().BeNull();
         handover.ConfirmedAt.Should().BeNull();
 
+        // Attempting to tamper with condition or photos after Party 1 signed must fail
+        handover.EnsureMutable().IsFailure.Should().BeTrue();
+        handover.EnsureMutable().Error.Code.Should().Be("handover.immutable");
+        handover.SetCondition(99_999, 10, "Tampered").Error.Code.Should().Be("handover.immutable");
+        handover.AddPhoto(PhotoCorner.Dash, MakeBookingPhotoKey("dash_tampered.jpg"), MakeSha256('f'), Now).Error.Code.Should().Be("handover.immutable");
+
         // Second confirmation by owner
         var ownerConfirmTime = Now.AddMinutes(5);
         var ownerConfirm = handover.Confirm(OwnerId, HandoverConfirmationRole.Owner, CustomerId, OwnerId, ownerConfirmTime);
@@ -142,7 +153,7 @@ public class HandoverModuleTests
         handover.EnsureMutable().Error.Code.Should().Be("handover.immutable");
 
         // Attempting to modify after Confirmed should fail
-        var postPhoto = handover.AddPhoto(PhotoCorner.Dash, "photos/dash2.jpg", "HASH_NEW", Now);
+        var postPhoto = handover.AddPhoto(PhotoCorner.Dash, MakeBookingPhotoKey("dash2.jpg"), MakeSha256('f'), Now);
         postPhoto.IsSuccess.Should().BeFalse();
         postPhoto.Error.Code.Should().Be("handover.immutable");
         postPhoto.Error.Type.Should().Be(ErrorType.Conflict);

@@ -33,6 +33,10 @@ namespace CarRental.Modules.Support.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("booking_id");
 
+                    b.Property<Guid?>("CounterpartyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counterparty_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -69,6 +73,7 @@ namespace CarRental.Modules.Support.Data.Migrations
                         .HasColumnName("updated_at");
 
                     b.Property<uint>("Version")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
@@ -76,6 +81,8 @@ namespace CarRental.Modules.Support.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
+
+                    b.HasIndex("CounterpartyId");
 
                     b.HasIndex("ReporterId");
 

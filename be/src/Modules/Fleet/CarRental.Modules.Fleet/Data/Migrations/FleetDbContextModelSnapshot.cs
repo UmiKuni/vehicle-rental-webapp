@@ -82,11 +82,16 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .HasColumnName("vehicle_type");
 
                     b.Property<uint>("Version")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BrandId");
+
+                    b.HasIndex("ModelId");
 
                     b.HasIndex("OwnerId");
 
@@ -137,7 +142,6 @@ namespace CarRental.Modules.Fleet.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Fleet.Entities.VehicleBrand", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -147,10 +151,17 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("normalized_name")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("lower(name)", true);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
-                        .IsUnique();
+                    b.HasIndex("normalized_name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vehicle_brands_normalized_name");
 
                     b.ToTable("vehicle_brands", "fleet");
                 });
@@ -185,7 +196,6 @@ namespace CarRental.Modules.Fleet.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Fleet.Entities.VehicleModel", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -207,17 +217,39 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .HasDefaultValue("Car")
                         .HasColumnName("vehicle_type");
 
+                    b.Property<string>("normalized_name")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("lower(name)", true);
+
                     b.HasKey("Id");
 
                     b.HasIndex("BrandId");
 
                     b.HasIndex("BrandId", "VehicleType");
 
+                    b.HasIndex("BrandId", "normalized_name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vehicle_models_brand_id_normalized_name");
+
                     b.ToTable("vehicle_models", "fleet");
                 });
 
             modelBuilder.Entity("CarRental.Modules.Fleet.Entities.Vehicle", b =>
                 {
+                    b.HasOne("CarRental.Modules.Fleet.Entities.VehicleBrand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CarRental.Modules.Fleet.Entities.VehicleModel", null)
+                        .WithMany()
+                        .HasForeignKey("ModelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.OwnsOne("CarRental.BuildingBlocks.Domain.ValueObjects.GeoPoint", "Location", b1 =>
                         {
                             b1.Property<Guid>("VehicleId")
@@ -258,6 +290,15 @@ namespace CarRental.Modules.Fleet.Data.Migrations
                         .WithMany("Images")
                         .HasForeignKey("VehicleId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Fleet.Entities.VehicleModel", b =>
+                {
+                    b.HasOne("CarRental.Modules.Fleet.Entities.VehicleBrand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

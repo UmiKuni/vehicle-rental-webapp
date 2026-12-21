@@ -6,9 +6,11 @@ using CarRental.Modules.Audit.Contracts;
 using CarRental.Modules.Payments.Contracts;
 using CarRental.Modules.Payments.Contracts.Dtos;
 using CarRental.Modules.Payments.Contracts.Enums;
+using CarRental.Modules.Payments.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 namespace CarRental.Modules.Payments.Endpoints;
 
@@ -67,8 +69,20 @@ public static class PaymentEndpoints
         group.MapPost("/webhook", async (
             PaymentWebhookRequest request,
             IPaymentsApi api,
+            IOptions<PaymentGatewayOptions> gatewayOptions,
             CancellationToken ct) =>
-            (await api.HandleWebhookAsync(request, ct)).ToHttpResult())
+        {
+            if (!gatewayOptions.Value.UseMockGateway)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status403Forbidden,
+                    title: "Forbidden",
+                    detail: "Unified webhook endpoint is disabled when real payment gateways are enabled. Use provider-specific webhook endpoints.",
+                    extensions: new Dictionary<string, object?> { ["errorCode"] = "payment.unified_webhook_disabled" });
+            }
+
+            return (await api.HandleWebhookAsync(request, ct)).ToHttpResult();
+        })
         .WithName("HandlePaymentWebhook")
         .AllowAnonymous()
         .WithSummary("IPN Webhook callback từ cổng thanh toán")
@@ -220,8 +234,16 @@ public static class PaymentEndpoints
             ClaimsPrincipal principal,
             IPaymentsApi api,
             IAuditRecorder auditRecorder,
+            FluentValidation.IValidator<ReleaseDepositRequest> validator,
             CancellationToken ct) =>
         {
+            if (request is not null)
+            {
+                var validation = await validator.ValidateAsync(request, ct);
+                if (!validation.IsValid)
+                    return Results.ValidationProblem(validation.ToDictionary());
+            }
+
             var actorId = GetUserId(principal);
             var isAdmin = principal.IsInRole("Admin");
             var result = await auditRecorder.ExecuteWithAuditAsync(

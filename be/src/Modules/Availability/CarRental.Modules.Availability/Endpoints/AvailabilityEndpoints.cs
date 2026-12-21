@@ -43,9 +43,16 @@ public static class AvailabilityEndpoints
             Guid vehicleId,
             DateTimeOffset? from,
             DateTimeOffset? to,
+            ClaimsPrincipal principal,
             IAvailabilityApi api,
             CancellationToken ct) =>
-            (await api.GetCalendarAsync(vehicleId, from, to, ct)).ToHttpResult())
+        {
+            Guid? callerId = Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedId)
+                ? parsedId
+                : null;
+            var isAdmin = principal.IsInRole("Admin");
+            return (await api.GetCalendarAsync(vehicleId, from, to, callerId, isAdmin, ct)).ToHttpResult();
+        })
         .WithName("GetVehicleCalendar")
         .WithSummary("Get vehicle calendar and blocked schedule entries")
         .WithDescription("Retrieves all booked periods, temporary holds, maintenance blocks, and owner-blocked dates for a vehicle within a date range.")

@@ -34,4 +34,7 @@ public sealed record OwnerRevenueReportDto(
     decimal GrossRevenue,
     decimal PlatformCommissionTotal,
     decimal NetEarnings,
-    IReadOnlyList<OwnerTripRevenueItemDto> Trips);
+    IReadOnlyList<OwnerTripRevenueItemDto> Trips,
+    int Page = 1,
+    int PageSize = 20,
+    int TotalPages = 1);

@@ -245,6 +245,107 @@ public class ReportingEventHandlerTests
     }
 
     [Fact]
+    public async Task PaymentSucceededConsumer_WithRentAndDepositBreakdown_ShouldCountOnlyRentAsRevenue()
+    {
+        var harness = CreateHarness();
+        var bookingId = Guid.NewGuid();
+        var projection = BookingReportProjection.Create(
+            bookingId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "51A-12345",
+            "Toyota Camry",
+            LateNightUtc.AddDays(1),
+            LateNightUtc.AddDays(3),
+            2_000_000m,
+            LateNightUtc);
+        harness.Projections[bookingId] = projection;
+
+        var consumer = new PaymentSucceededConsumer();
+        var message = new PaymentSucceeded(
+            Guid.NewGuid(),
+            LateNightUtc,
+            bookingId,
+            Guid.NewGuid(),
+            new Money(7_000_000L, "VND"),
+            rentAmount: new Money(2_000_000L, "VND"),
+            depositAmount: new Money(5_000_000L, "VND"));
+
+        await consumer.Handle(
+            message,
+            harness.RepositoryMock.Object,
+            harness.DbContextMock.Object,
+            harness.ClockMock.Object,
+            CancellationToken.None);
+
+        harness.Stats[ExpectedBucketDate].TotalRevenue.Should().Be(2_000_000m);
+        projection.PaidAmount.Should().Be(2_000_000m);
+    }
+
+    [Fact]
+    public async Task PaymentRefundedConsumer_DepositOnlyOrLatePaymentRefund_ShouldNotDeductRevenue()
+    {
+        var harness = CreateHarness();
+        var bookingId = Guid.NewGuid();
+        var stats = DailyBookingStats.Create(ExpectedBucketDate);
+        stats.ApplyPaymentSucceeded(2_000_000m, LateNightUtc);
+        harness.Stats[ExpectedBucketDate] = stats;
+
+        var projection = BookingReportProjection.Create(
+            bookingId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "51A-12345",
+            "Toyota Camry",
+            LateNightUtc.AddDays(1),
+            LateNightUtc.AddDays(3),
+            2_000_000m,
+            LateNightUtc);
+        projection.RecordPayment(2_000_000m, LateNightUtc);
+        harness.Projections[bookingId] = projection;
+
+        var consumer = new PaymentRefundedConsumer();
+
+        // Late-payment refund (never added to revenue)
+        await consumer.Handle(
+            new PaymentRefunded(
+                Guid.NewGuid(),
+                LateNightUtc.AddMinutes(10),
+                bookingId,
+                Guid.NewGuid(),
+                new Money(5_000_000L, "VND"),
+                IsFullRefund: true,
+                "Late payment auto-refund",
+                RentRefundedAmount: Money.Zero("VND"),
+                IsLatePaymentRefund: true),
+            harness.RepositoryMock.Object,
+            harness.DbContextMock.Object,
+            harness.ClockMock.Object,
+            CancellationToken.None);
+
+        // Cancellation refund covering only deposit portion
+        await consumer.Handle(
+            new PaymentRefunded(
+                Guid.NewGuid(),
+                LateNightUtc.AddMinutes(20),
+                bookingId,
+                Guid.NewGuid(),
+                new Money(5_000_000L, "VND"),
+                IsFullRefund: false,
+                "Deposit-only cancellation refund",
+                RentRefundedAmount: Money.Zero("VND"),
+                IsLatePaymentRefund: false),
+            harness.RepositoryMock.Object,
+            harness.DbContextMock.Object,
+            harness.ClockMock.Object,
+            CancellationToken.None);
+
+        harness.Stats[ExpectedBucketDate].TotalRevenue.Should().Be(2_000_000m);
+        projection.PaidAmount.Should().Be(2_000_000m);
+        projection.RefundedAmount.Should().Be(0m);
+    }
+
+    [Fact]
     public async Task BookingCancelledConsumer_ShouldIncrementCancellationsMarkCancelledAndEnforceIdempotency()
     {
         var harness = CreateHarness();
@@ -362,6 +463,81 @@ public class ReportingEventHandlerTests
         var saveCountBeforeReplay = harness.SaveCalls;
         await handler.Handle(completedEvent, harness.RepositoryMock.Object, harness.DbContextMock.Object, harness.ClockMock.Object);
         harness.SaveCalls.Should().Be(saveCountBeforeReplay);
+    }
+
+    [Fact]
+    public async Task OutOfOrderEvents_ShouldCreateStubAndBackfillMetadataWhenBookingRequestedArrives()
+    {
+        var harness = CreateHarness();
+        var bookingId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var vehicleId = Guid.NewGuid();
+
+        harness.FleetApiMock
+            .Setup(x => x.GetVehicleSummaryAsync(vehicleId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new VehicleSummaryDto(
+                vehicleId,
+                ownerId,
+                "Published",
+                Guid.NewGuid(),
+                "Toyota",
+                Guid.NewGuid(),
+                "Vios",
+                "51G-999.00",
+                "Auto",
+                5,
+                null,
+                GeoPoint.Create(10.7769, 106.7009).Value,
+                "HCMC")));
+
+        // 1. PaymentSucceeded arrives before BookingRequested -> creates stub with Paid status and PaidAmount.
+        var payConsumer = new PaymentSucceededConsumer();
+        await payConsumer.Handle(
+            new PaymentSucceeded(
+                Guid.NewGuid(),
+                LateNightUtc,
+                bookingId,
+                Guid.NewGuid(),
+                new Money(5_000_000L, "VND"),
+                rentAmount: new Money(2_000_000L, "VND"),
+                depositAmount: new Money(3_000_000L, "VND")),
+            harness.RepositoryMock.Object,
+            harness.DbContextMock.Object,
+            harness.ClockMock.Object,
+            CancellationToken.None);
+
+        harness.Projections.Should().ContainKey(bookingId);
+        var stub = harness.Projections[bookingId];
+        stub.OwnerId.Should().Be(Guid.Empty);
+        stub.Status.Should().Be(BookingProjectionStatus.Paid);
+        stub.PaidAmount.Should().Be(2_000_000m);
+
+        // 2. BookingRequested arrives later -> backfills metadata without losing Paid status or PaidAmount.
+        var reqConsumer = new BookingRequestedConsumer();
+        await reqConsumer.Handle(
+            new BookingRequested(
+                Guid.NewGuid(),
+                LateNightUtc.AddMinutes(-5),
+                bookingId,
+                Guid.NewGuid(),
+                ownerId,
+                vehicleId,
+                DateTimeRange.Create(LateNightUtc.AddDays(1), LateNightUtc.AddDays(3)).Value,
+                new Money(2_000_000L, "VND"),
+                new Money(3_000_000L, "VND")),
+            harness.RepositoryMock.Object,
+            harness.DbContextMock.Object,
+            harness.FleetApiMock.Object,
+            harness.ClockMock.Object,
+            CancellationToken.None);
+
+        stub.OwnerId.Should().Be(ownerId);
+        stub.VehicleId.Should().Be(vehicleId);
+        stub.VehiclePlate.Should().Be("51G-999.00");
+        stub.VehicleModel.Should().Be("Toyota Vios");
+        stub.RentAmount.Should().Be(2_000_000m);
+        stub.Status.Should().Be(BookingProjectionStatus.Paid);
+        stub.PaidAmount.Should().Be(2_000_000m);
     }
 
     private static BookingReportProjection CreatePendingProjection(Guid bookingId) =>

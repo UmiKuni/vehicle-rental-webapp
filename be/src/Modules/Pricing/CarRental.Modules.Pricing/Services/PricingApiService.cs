@@ -10,31 +10,42 @@ using CarRental.Modules.Pricing.Data;
 using CarRental.Modules.Pricing.Entities;
 using CarRental.Modules.Pricing.Errors;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 
 namespace CarRental.Modules.Pricing.Services;
 
 internal sealed class PricingApiService : IPricingApi
 {
     private static readonly TimeSpan PlanCacheTtl = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan VehicleLockTtl = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan VehicleLockWait = TimeSpan.FromSeconds(3);
 
     private readonly PricingDbContext _dbContext;
     private readonly IFleetApi _fleetApi;
     private readonly IEventOutbox _eventOutbox;
     private readonly TimeProvider _clock;
     private readonly ICacheService? _cacheService;
+    private readonly IDistributedLockProvider? _lockProvider;
+    private readonly ILogger<PricingApiService> _logger;
 
     public PricingApiService(
         PricingDbContext dbContext,
         IFleetApi fleetApi,
         IEventOutbox eventOutbox,
         TimeProvider clock,
-        ICacheService? cacheService = null)
+        ICacheService? cacheService = null,
+        IDistributedLockProvider? lockProvider = null,
+        ILogger<PricingApiService>? logger = null)
     {
         _dbContext = dbContext;
         _fleetApi = fleetApi;
         _eventOutbox = eventOutbox;
         _clock = clock;
         _cacheService = cacheService;
+        _lockProvider = lockProvider;
+        _logger = logger ?? NullLogger<PricingApiService>.Instance;
     }
 
     public async Task<Result<PricingPlanDto>> GetPricingAsync(
@@ -93,22 +104,65 @@ internal sealed class PricingApiService : IPricingApi
             return authResult.Error;
 
         var now = _clock.GetUtcNow();
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        IDistributedLockHandle? vehicleLock = null;
+        if (_lockProvider is not null)
+        {
+            vehicleLock = await _lockProvider.TryAcquireAsync(
+                $"lock:pricing:vehicle:{vehicleId:N}",
+                VehicleLockTtl,
+                VehicleLockWait,
+                ct);
+            if (vehicleLock is null)
+                return PricingErrors.ConcurrentModification;
+        }
 
-        var planResult = await UpsertPlanAsync(vehicleId, dto, now, ct);
-        if (planResult.IsFailure)
-            return planResult.Error;
+        PricingPlan plan;
+        try
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
 
-        var plan = planResult.Value;
-        _dbContext.FeeRules.AddRange(plan.FeeRules);
-        _dbContext.PricingPlanVersions.Add(plan.CreateVersionSnapshot(now));
-        await _dbContext.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+            var planResult = await UpsertPlanAsync(vehicleId, dto, now, ct);
+            if (planResult.IsFailure)
+                return planResult.Error;
+
+            plan = planResult.Value;
+            _dbContext.FeeRules.AddRange(plan.FeeRules);
+            _dbContext.PricingPlanVersions.Add(plan.CreateVersionSnapshot(now));
+
+            var integrationEvents = plan.DomainEvents.OfType<IIntegrationEvent>().ToList();
+            plan.ClearDomainEvents();
+
+            await _eventOutbox.SaveChangesAndPublishRangeAsync(_dbContext, integrationEvents, ct);
+            if (_dbContext.Database.CurrentTransaction is not null)
+                await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            _logger.LogWarning(ex, "Unique violation while updating pricing plan for Vehicle {VehicleId}.", vehicleId);
+            return PricingErrors.ConcurrentModification;
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogWarning(ex, "Concurrency conflict while updating pricing plan for Vehicle {VehicleId}.", vehicleId);
+            return PricingErrors.ConcurrentModification;
+        }
+        finally
+        {
+            if (vehicleLock is not null)
+                await vehicleLock.DisposeAsync();
+        }
 
         if (_cacheService is not null)
-            await _cacheService.RemoveAsync(PricingPlanCacheKey(vehicleId), ct);
-
-        await PublishIntegrationEventsAsync(plan, ct);
+        {
+            try
+            {
+                await _cacheService.RemoveAsync(PricingPlanCacheKey(vehicleId), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Failed to invalidate pricing cache for Vehicle {VehicleId}.", vehicleId);
+            }
+        }
 
         return ToDto(plan);
     }
@@ -163,10 +217,7 @@ internal sealed class PricingApiService : IPricingApi
         }
         else
         {
-            await _dbContext.FeeRules
-                .Where(rule => rule.PricingPlanId == plan.Id)
-                .ExecuteDeleteAsync(ct);
-
+            // Validate plan rates and fee rules BEFORE deleting existing FeeRules.
             var updateResult = plan.Update(
                 dto.WeekdayRate,
                 dto.WeekendRate,
@@ -176,6 +227,16 @@ internal sealed class PricingApiService : IPricingApi
                 dto.HourlyRate);
             if (updateResult.IsFailure)
                 return updateResult.Error;
+
+            var feeValidationResult = ApplyFeeRules(plan, dto, now);
+            if (feeValidationResult.IsFailure)
+                return feeValidationResult.Error;
+
+            await _dbContext.FeeRules
+                .Where(rule => rule.PricingPlanId == plan.Id)
+                .ExecuteDeleteAsync(ct);
+
+            return plan;
         }
 
         var feeResult = ApplyFeeRules(plan, dto, now);
@@ -203,13 +264,6 @@ internal sealed class PricingApiService : IPricingApi
             ? plan.RemoveFeeRule(type, now)
             : plan.SetFeeRule(type, amount, now);
 
-    private async Task PublishIntegrationEventsAsync(PricingPlan plan, CancellationToken ct)
-    {
-        var integrationEvents = plan.DomainEvents.OfType<IIntegrationEvent>().ToList();
-        plan.ClearDomainEvents();
-        await _eventOutbox.PublishRangeAsync(integrationEvents, ct);
-    }
-
     private static PricingPlanDto ToDto(PricingPlan plan) =>
         new(
             plan.VehicleId,
@@ -222,4 +276,7 @@ internal sealed class PricingApiService : IPricingApi
                 .OrderBy(f => f.Type)
                 .Select(f => new FeeRuleDto(f.Type.ToString(), f.Amount))
                 .ToList());
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }

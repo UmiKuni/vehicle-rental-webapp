@@ -11,37 +11,29 @@ using Wolverine.Attributes;
 namespace CarRental.Modules.Search.EventHandlers;
 
 [WolverineHandler]
+[StickyHandler("search-events")]
 public sealed class SearchEventHandlers
 {
-    private static readonly SemaphoreSlim ProjectionLock = new(1, 1);
-
     public async Task Handle(
         VehiclePublished message,
         SearchDbContext dbContext,
         ICacheService cacheService,
         CancellationToken ct)
     {
-        await ProjectionLock.WaitAsync(ct);
-        try
+        var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
+        if (document.ApplyPublished(
+                message.Brand,
+                message.Model,
+                message.Seats,
+                message.Transmission,
+                message.Location,
+                message.Address,
+                message.OccurredAt,
+                message.VehicleType,
+                message.PrimaryImageKey))
         {
-            var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
-            if (document.ApplyPublished(
-                    message.Brand,
-                    message.Model,
-                    message.Seats,
-                    message.Transmission,
-                    message.Location,
-                    message.Address,
-                    message.OccurredAt,
-                    message.VehicleType))
-            {
-                await dbContext.SaveChangesAsync(ct);
-                await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
-            }
-        }
-        finally
-        {
-            ProjectionLock.Release();
+            await dbContext.SaveChangesAsync(ct);
+            await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
         }
     }
 
@@ -51,19 +43,11 @@ public sealed class SearchEventHandlers
         ICacheService cacheService,
         CancellationToken ct)
     {
-        await ProjectionLock.WaitAsync(ct);
-        try
+        var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
+        if (document.ApplyUnpublished(message.OccurredAt))
         {
-            var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
-            if (document.ApplyUnpublished(message.OccurredAt))
-            {
-                await dbContext.SaveChangesAsync(ct);
-                await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
-            }
-        }
-        finally
-        {
-            ProjectionLock.Release();
+            await dbContext.SaveChangesAsync(ct);
+            await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
         }
     }
 
@@ -73,19 +57,11 @@ public sealed class SearchEventHandlers
         ICacheService cacheService,
         CancellationToken ct)
     {
-        await ProjectionLock.WaitAsync(ct);
-        try
+        var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
+        if (document.ApplyPrice(message.PriceFrom, message.OccurredAt))
         {
-            var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
-            if (document.ApplyPrice(message.PriceFrom, message.OccurredAt))
-            {
-                await dbContext.SaveChangesAsync(ct);
-                await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
-            }
-        }
-        finally
-        {
-            ProjectionLock.Release();
+            await dbContext.SaveChangesAsync(ct);
+            await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
         }
     }
 
@@ -95,19 +71,11 @@ public sealed class SearchEventHandlers
         ICacheService cacheService,
         CancellationToken ct)
     {
-        await ProjectionLock.WaitAsync(ct);
-        try
+        var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
+        if (document.ApplyRating(message.AverageRating, message.TotalReviews, message.OccurredAt))
         {
-            var document = await GetOrCreateAsync(message.VehicleId, dbContext, ct);
-            if (document.ApplyRating(message.AverageRating, message.TotalReviews, message.OccurredAt))
-            {
-                await dbContext.SaveChangesAsync(ct);
-                await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
-            }
-        }
-        finally
-        {
-            ProjectionLock.Release();
+            await dbContext.SaveChangesAsync(ct);
+            await cacheService.IncrementVersionAsync(SearchCacheKeys.VersionKey, ct);
         }
     }
 
@@ -116,6 +84,22 @@ public sealed class SearchEventHandlers
         SearchDbContext dbContext,
         CancellationToken ct)
     {
+        if (dbContext.Database.IsNpgsql())
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO search.vehicle_search_documents
+                    (vehicle_id, brand, model, seats, transmission, vehicle_type, address, total_reviews, is_published)
+                VALUES
+                    ({vehicleId}, '', '', 0, '', 'Car', '', 0, false)
+                ON CONFLICT (vehicle_id) DO NOTHING
+                """,
+                ct);
+
+            return await dbContext.VehicleSearchDocuments
+                .SingleAsync(d => d.Id == vehicleId, ct);
+        }
+
         var document = await dbContext.VehicleSearchDocuments
             .SingleOrDefaultAsync(d => d.Id == vehicleId, ct);
         if (document is not null)

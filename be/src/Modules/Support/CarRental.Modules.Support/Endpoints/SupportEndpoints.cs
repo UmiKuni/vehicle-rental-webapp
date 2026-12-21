@@ -3,6 +3,7 @@ using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Audit.Contracts;
 using CarRental.Modules.Support.Contracts;
 using CarRental.Modules.Support.Contracts.Dtos;
+using CarRental.Modules.Support.Contracts.Enums;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -17,14 +18,47 @@ public static class SupportEndpoints
             .WithTags("Support")
             .RequireAuthorization("AuthenticatedUser");
 
+        group.MapPost("/evidence", async (
+            IFormFile file,
+            ClaimsPrincipal principal,
+            ISupportApi api,
+            CancellationToken ct) =>
+        {
+            await using var stream = file.OpenReadStream();
+            var result = await api.UploadEvidenceAsync(
+                GetUserId(principal),
+                stream,
+                file.FileName,
+                file.ContentType,
+                ct);
+            return result.ToHttpResult();
+        })
+            .DisableAntiforgery()
+            .WithName("UploadSupportEvidence")
+            .WithSummary("Upload private evidence for a support ticket.")
+            .Produces<SupportEvidenceUploadDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
         group.MapPost("/tickets", async (
             OpenSupportTicketDto request,
             ClaimsPrincipal principal,
             ISupportApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.OpenAsync(GetUserId(principal), request, ct)).ToCreatedHttpResult(
-                ticket => $"/api/support/tickets/{ticket.TicketId}"))
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "OpenSupportTicket",
+                entityName: "SupportTicket",
+                getEntityId: dto => dto.TicketId.ToString(),
+                execute: () => api.OpenAsync(actorId, request, ct),
+                captureAfterState: dto => new { dto.TicketId, dto.BookingId, dto.Status },
+                actorId: actorId,
+                ct: ct);
+            return result.ToCreatedHttpResult(ticket => $"/api/support/tickets/{ticket.TicketId}");
+        })
             .Produces<SupportTicketDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -35,6 +69,16 @@ public static class SupportEndpoints
             int page = 1,
             int pageSize = 10) =>
             (await api.GetMyTicketsAsync(GetUserId(principal), page, pageSize, ct)).ToHttpResult())
+            .Produces<PagedResult<SupportTicketDto>>(StatusCodes.Status200OK);
+
+        group.MapGet("/admin/tickets", async (
+            ISupportApi api,
+            CancellationToken ct,
+            TicketStatus? status = null,
+            int page = 1,
+            int pageSize = 10) =>
+            (await api.GetAdminTicketsAsync(status, page, pageSize, ct)).ToHttpResult())
+            .RequireAuthorization("AdminOnly")
             .Produces<PagedResult<SupportTicketDto>>(StatusCodes.Status200OK);
 
         group.MapGet("/tickets/{ticketId:guid}", async (
@@ -77,7 +121,7 @@ public static class SupportEndpoints
                 entityId: ticketId.ToString(),
                 execute: () => api.StartReviewAsync(ticketId, adminId, ct),
                 captureBeforeState: async () => (await api.GetByIdAsync(ticketId, adminId, isAdmin: true, ct)).Value,
-                captureAfterState: () => new { Status = "UnderReview", ReviewedBy = adminId },
+                captureAfterState: () => new { Status = nameof(TicketStatus.InProgress), ReviewedBy = adminId },
                 actorId: adminId,
                 ct: ct);
             return result.ToHttpResult();

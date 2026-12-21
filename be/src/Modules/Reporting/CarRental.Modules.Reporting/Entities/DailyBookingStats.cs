@@ -82,7 +82,7 @@ internal sealed class DailyBookingStats : Entity<DateOnly>
             return false;
         }
 
-        TotalRevenue = Math.Max(0m, TotalRevenue - amount);
+        TotalRevenue -= amount;
         return true;
     }
 

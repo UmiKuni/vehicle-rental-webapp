@@ -49,11 +49,31 @@ public class ValueObjectsTests
     [InlineData(91, 100)]
     [InlineData(0, -181)]
     [InlineData(0, 181)]
+    [InlineData(double.NaN, 100)]
+    [InlineData(10, double.NaN)]
+    [InlineData(double.PositiveInfinity, 100)]
+    [InlineData(double.NegativeInfinity, 100)]
+    [InlineData(10, double.PositiveInfinity)]
+    [InlineData(10, double.NegativeInfinity)]
     public void GeoPoint_OutOfRangeCoordinates_ThrowsDomainException(double lat, double lon)
     {
         var act = () => new GeoPoint(lat, lon);
 
         act.Should().Throw<DomainException>();
+        GeoPoint.Create(lat, lon).IsFailure.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void GeoPoint_GetBoundingBox_WithNonFiniteRadius_ShouldThrow(double radiusKm)
+    {
+        var point = new GeoPoint(21, 105);
+
+        var act = () => point.GetBoundingBox(radiusKm);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]

@@ -8,7 +8,13 @@ internal static class UsersErrors
 
     public static Error InvalidPhone => Error.Validation("users.invalid_phone", "Phone number cannot be empty.");
 
-    public static Error InvalidPassword => Error.Validation("users.invalid_password", "Password cannot be empty.");
+    public static Error InvalidPassword => Error.Validation("users.invalid_password", "Password must be at least 8 characters and contain uppercase, lowercase, and digit characters.");
+
+    public static Error Forbidden => Error.Forbidden("users.forbidden", "You are not allowed to perform this action.");
+
+    public static Error CannotBanSelf => Error.Validation("users.cannot_ban_self", "Administrators cannot ban their own account.");
+
+    public static Error CannotBanAdmin => Error.Conflict("users.cannot_ban_admin", "Cannot ban an administrator account.");
 
     public static Error BannedProfile => Error.Conflict("users.banned", "Cannot update profile of a banned user.");
 
@@ -50,11 +56,11 @@ internal static class UsersErrors
 
     public static Error RefreshTokenRequired => Error.Validation("users.invalid_refresh_token", "Refresh token is required");
 
-    public static Error RefreshTokenExpired => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid or expired");
+    public static Error RefreshTokenExpired => Error.Unauthorized("users.invalid_refresh_token", "Refresh token is invalid or expired");
 
     public static Error RefreshTokenNotActive => Error.Conflict("users.invalid_refresh_token", "Refresh token is no longer active.");
 
-    public static Error RefreshTokenInvalid => Error.Validation("users.invalid_refresh_token", "Refresh token is invalid");
+    public static Error RefreshTokenInvalid => Error.Unauthorized("users.invalid_refresh_token", "Refresh token is invalid");
 
     public static Error ActionTokenRequired => Error.Validation("users.action_token_required", "Verification or reset token is required.");
 
@@ -65,6 +71,8 @@ internal static class UsersErrors
     public static Error InvalidOAuthToken => Error.Unauthorized("users.invalid_oauth_token", "The external OAuth token could not be validated.");
 
     public static Error OAuthEmailNotVerified => Error.Conflict("users.oauth_email_not_verified", "The external provider email address is not verified.");
+
+    public static Error OAuthAccountLinkConflict => Error.Conflict("users.oauth_link_conflict", "An unverified account with this email already exists. Verify your email and link the provider from your account settings.");
 
     public static Error ExternalLoginAlreadyLinked => Error.Conflict("users.external_login_already_linked", "This external login provider is already linked to an account.");
 

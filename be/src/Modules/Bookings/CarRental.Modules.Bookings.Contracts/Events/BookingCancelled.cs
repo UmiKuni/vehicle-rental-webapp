@@ -14,6 +14,7 @@ public sealed record BookingCancelled : IIntegrationEvent
     public string Reason { get; }
     public string CancelledBy { get; }
     public Guid OwnerId { get; }
+    public string? PenaltyParty { get; }
 
     public BookingCancelled(
         Guid eventId,
@@ -24,7 +25,8 @@ public sealed record BookingCancelled : IIntegrationEvent
         Money refundableAmount,
         string reason,
         string cancelledBy = "Customer",
-        Guid ownerId = default)
+        Guid ownerId = default,
+        string? penaltyParty = null)
     {
         EventId = eventId;
         OccurredAt = occurredAt;
@@ -35,5 +37,6 @@ public sealed record BookingCancelled : IIntegrationEvent
         Reason = reason;
         CancelledBy = cancelledBy;
         OwnerId = ownerId;
+        PenaltyParty = penaltyParty;
     }
 }

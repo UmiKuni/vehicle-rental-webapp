@@ -78,6 +78,15 @@ public interface IPaymentsApi
         CancellationToken ct = default);
 
     /// <summary>
+    /// Deducts an over-km or return surcharge from a booking's held deposit.
+    /// </summary>
+    Task<Result> DeductDepositForBookingAsync(
+        Guid bookingId,
+        decimal amount,
+        string reason,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Freezes an active security deposit when a support dispute ticket is opened.
     /// </summary>
     Task<Result> FreezeDepositAsync(

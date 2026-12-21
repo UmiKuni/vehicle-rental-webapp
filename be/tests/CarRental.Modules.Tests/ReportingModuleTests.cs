@@ -248,4 +248,56 @@ public class ReportingModuleTests
         ReportingBillingPeriod.Create(13, 2026, vnMonthRolloverUtc).Error.Code.Should().Be("reporting.invalid_period");
         ReportingBillingPeriod.Create(1, 1999, vnMonthRolloverUtc).Error.Code.Should().Be("reporting.invalid_period");
     }
+
+    [Fact]
+    public void ApplyPaymentRefunded_CrossDayWithoutSameDayRevenue_ShouldAllowNegativeNetTotal()
+    {
+        var day1 = DailyBookingStats.Create(new DateOnly(2026, 11, 1));
+        var day2 = DailyBookingStats.Create(new DateOnly(2026, 11, 2));
+
+        day1.ApplyPaymentSucceeded(5_000_000m, new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.FromHours(7))).Should().BeTrue();
+        day2.ApplyPaymentRefunded(5_000_000m, new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.FromHours(7))).Should().BeTrue();
+
+        day1.TotalRevenue.Should().Be(5_000_000m);
+        day2.TotalRevenue.Should().Be(-5_000_000m);
+        (day1.TotalRevenue + day2.TotalRevenue).Should().Be(0m);
+    }
+
+    [Fact]
+    public void BookingReportProjection_TerminalStatuses_ShouldNotBeOverwrittenByOutOfOrderEvents()
+    {
+        var completed = BookingReportProjection.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "51A-11111",
+            "Mazda 3",
+            TodayUtc,
+            TodayUtc.AddDays(2),
+            2_000_000m,
+            TodayUtc);
+        completed.MarkCompleted(TodayUtc.AddDays(2));
+
+        completed.MarkExpired();
+        completed.MarkRejected();
+        completed.MarkCancelled(TodayUtc.AddDays(3));
+
+        completed.Status.Should().Be(BookingProjectionStatus.Completed);
+
+        var paid = BookingReportProjection.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "51A-22222",
+            "Honda City",
+            TodayUtc,
+            TodayUtc.AddDays(1),
+            1_000_000m,
+            TodayUtc);
+        paid.MarkPaid(TodayUtc);
+        paid.MarkExpired();
+        paid.MarkRejected();
+
+        paid.Status.Should().Be(BookingProjectionStatus.Paid);
+    }
 }

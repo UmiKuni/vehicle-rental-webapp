@@ -697,7 +697,7 @@ resource "azurerm_container_app" "api" {
         for_each = var.enable_health_probes ? [1] : []
         content {
           transport = "HTTP"
-          path      = "/health"
+          path      = "/health/live"
           port      = 8080
           # The API applies EF migrations (and seeds in Development) before it starts
           # listening, so give cold starts time before restarting the container.
@@ -710,7 +710,7 @@ resource "azurerm_container_app" "api" {
         for_each = var.enable_health_probes ? [1] : []
         content {
           transport = "HTTP"
-          path      = "/health"
+          path      = "/health/ready"
           port      = 8080
         }
       }

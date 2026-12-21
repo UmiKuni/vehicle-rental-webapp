@@ -32,7 +32,10 @@ internal sealed class CreateBookingRequestValidator : AbstractValidator<CreateBo
         RuleFor(x => x.PickupLocation)
             .Must(loc => !string.IsNullOrWhiteSpace(loc))
             .WithErrorCode(BookingsErrors.InvalidLocation.Code)
-            .WithMessage(BookingsErrors.InvalidLocation.Message);
+            .WithMessage(BookingsErrors.InvalidLocation.Message)
+            .MaximumLength(500)
+            .WithErrorCode(BookingsErrors.InvalidLocation.Code)
+            .WithMessage("Pickup location must not exceed 500 characters.");
 
         RuleFor(x => x.Purpose)
             .Must(p => Booking.TryParseRentalPurpose(p, out _))
@@ -60,7 +63,10 @@ internal sealed class RejectBookingRequestValidator : AbstractValidator<RejectBo
         RuleFor(x => x.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r))
             .WithErrorCode(BookingsErrors.ReasonRequired.Code)
-            .WithMessage(BookingsErrors.ReasonRequired.Message);
+            .WithMessage(BookingsErrors.ReasonRequired.Message)
+            .MaximumLength(450)
+            .WithErrorCode(BookingsErrors.ReasonRequired.Code)
+            .WithMessage("Reason must not exceed 450 characters.");
     }
 }
 
@@ -71,7 +77,10 @@ internal sealed class CancelBookingRequestValidator : AbstractValidator<CancelBo
         RuleFor(x => x.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r))
             .WithErrorCode(BookingsErrors.ReasonRequired.Code)
-            .WithMessage(BookingsErrors.ReasonRequired.Message);
+            .WithMessage(BookingsErrors.ReasonRequired.Message)
+            .MaximumLength(450)
+            .WithErrorCode(BookingsErrors.ReasonRequired.Code)
+            .WithMessage("Reason must not exceed 450 characters.");
     }
 }
 
@@ -82,7 +91,10 @@ internal sealed class AdminCancelBookingRequestValidator : AbstractValidator<Adm
         RuleFor(x => x.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r))
             .WithErrorCode(BookingsErrors.ReasonRequired.Code)
-            .WithMessage(BookingsErrors.ReasonRequired.Message);
+            .WithMessage(BookingsErrors.ReasonRequired.Message)
+            .MaximumLength(450)
+            .WithErrorCode(BookingsErrors.ReasonRequired.Code)
+            .WithMessage("Reason must not exceed 450 characters.");
 
         RuleFor(x => x.PenaltyParty)
             .Must(Booking.IsValidPenaltyParty)

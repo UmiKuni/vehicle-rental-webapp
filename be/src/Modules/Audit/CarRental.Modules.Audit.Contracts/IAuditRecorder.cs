@@ -18,11 +18,4 @@ public interface IAuditRecorder
         Guid? eventId = null,
         CancellationToken ct = default);
 
-    Task RecordAsync(
-        IAuditedAction action,
-        object? beforeState = null,
-        object? afterState = null,
-        Guid? actorId = null,
-        string? ipAddress = null,
-        CancellationToken ct = default);
 }

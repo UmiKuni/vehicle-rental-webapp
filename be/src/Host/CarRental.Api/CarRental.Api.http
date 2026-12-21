@@ -1,13 +1,19 @@
 @baseUrl = http://localhost:8080
 
-# Module-specific REST Client files:
+# Module-specific REST Client files (all 13 modules expose HTTP endpoints):
 # - ../Modules/Users/user.http
 # - ../Modules/Fleet/fleet.http
 # - ../Modules/Pricing/pricing.http
 # - ../Modules/Search/search.http
-#
-# Availability, Bookings, Payments, Handover, Reviews, Support,
-# Notifications, Audit, and Reporting do not currently expose HTTP endpoints.
+# - ../Modules/Availability/availability.http
+# - ../Modules/Bookings/bookings.http
+# - ../Modules/Payments/payments.http
+# - ../Modules/Handover/handover.http
+# - ../Modules/Reviews/reviews.http
+# - ../Modules/Support/support.http
+# - ../Modules/Notifications/notifications.http
+# - ../Modules/Audit/audit.http
+# - ../Modules/Reporting/reporting.http
 
 GET {{baseUrl}}/api/search/vehicles?page=1&pageSize=20
 Accept: application/json

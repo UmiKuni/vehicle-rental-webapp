@@ -1,6 +1,5 @@
 using CarRental.Modules.Search.Data;
 using CarRental.Modules.Search.Contracts;
-using CarRental.Modules.Search.EventHandlers;
 using CarRental.Modules.Search.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -14,8 +13,9 @@ public static class SearchModule
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=carrental;Username=postgres;Password=postgres;Include Error Detail=true;";
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
 
         services.AddDbContext<SearchDbContext>(options =>
             options.UseNpgsql(connectionString, o =>
@@ -25,7 +25,6 @@ public static class SearchModule
             }));
 
         services.AddScoped<ISearchApi, SearchApiService>();
-        services.AddScoped<SearchEventHandlers>();
 
         return services;
     }
