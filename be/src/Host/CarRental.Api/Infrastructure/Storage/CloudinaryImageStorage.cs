@@ -104,7 +104,7 @@ internal sealed class CloudinaryImageStorage : IImageStorage
                 validated.Bytes.LongLength,
                 validated.ContentType);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return StorageErrors.UploadFailed(ex.Message);
         }
@@ -197,13 +197,14 @@ internal sealed class CloudinaryImageStorage : IImageStorage
 
         try
         {
+            ct.ThrowIfCancellationRequested();
             var response = await ExecuteWithSingleRetryAsync(
                 () => _cloudinary.DestroyAsync(new DeletionParams(publicId)
                 {
                     ResourceType = resourceType,
                     Type = deliveryType,
                     Invalidate = true
-                }),
+                }).WaitAsync(ct),
                 ct);
 
             if (response is null)
@@ -230,7 +231,7 @@ internal sealed class CloudinaryImageStorage : IImageStorage
 
             return Result.Success();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return StorageErrors.DeleteFailed(ex.Message);
         }
@@ -276,16 +277,25 @@ internal sealed class CloudinaryImageStorage : IImageStorage
         CancellationToken ct)
         where TResult : BaseResult
     {
+        var isRateLimited = false;
         try
         {
             var first = await action();
             if (first is not null && !IsTransientFailure(first))
                 return first;
+
+            isRateLimited = first?.StatusCode == HttpStatusCode.TooManyRequests;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             // Retry once on transient network failure
         }
+
+        ct.ThrowIfCancellationRequested();
+        var delayMs = isRateLimited
+            ? Random.Shared.Next(1000, 1501)
+            : Random.Shared.Next(200, 501);
+        await Task.Delay(delayMs, ct);
 
         return await action();
     }

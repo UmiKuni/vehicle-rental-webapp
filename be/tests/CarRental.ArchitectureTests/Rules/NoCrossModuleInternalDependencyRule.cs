@@ -53,6 +53,10 @@ public sealed class NoCrossModuleInternalDependencyRule : ICustomRule
             {
                 namespaces.Add(tr.Namespace);
             }
+            if (tr.DeclaringType != null)
+            {
+                AddType(tr.DeclaringType);
+            }
             if (tr is GenericInstanceType git)
             {
                 foreach (var arg in git.GenericArguments)
@@ -60,9 +64,24 @@ public sealed class NoCrossModuleInternalDependencyRule : ICustomRule
                     AddType(arg);
                 }
             }
+            if (tr is TypeSpecification ts)
+            {
+                AddType(ts.ElementType);
+            }
         }
 
         AddType(type.BaseType);
+
+        if (type.HasGenericParameters)
+        {
+            foreach (var gp in type.GenericParameters)
+            {
+                foreach (var constraint in gp.Constraints)
+                {
+                    AddType(constraint.ConstraintType);
+                }
+            }
+        }
 
         if (type.HasInterfaces)
         {
@@ -93,6 +112,16 @@ public sealed class NoCrossModuleInternalDependencyRule : ICustomRule
             foreach (var method in type.Methods)
             {
                 AddType(method.ReturnType);
+                if (method.HasGenericParameters)
+                {
+                    foreach (var gp in method.GenericParameters)
+                    {
+                        foreach (var constraint in gp.Constraints)
+                        {
+                            AddType(constraint.ConstraintType);
+                        }
+                    }
+                }
                 if (method.HasParameters)
                 {
                     foreach (var param in method.Parameters)
@@ -121,6 +150,20 @@ public sealed class NoCrossModuleInternalDependencyRule : ICustomRule
                         {
                             AddType(mr.DeclaringType);
                             AddType(mr.ReturnType);
+                            if (mr.HasParameters)
+                            {
+                                foreach (var param in mr.Parameters)
+                                {
+                                    AddType(param.ParameterType);
+                                }
+                            }
+                            if (mr is GenericInstanceMethod gim)
+                            {
+                                foreach (var arg in gim.GenericArguments)
+                                {
+                                    AddType(arg);
+                                }
+                            }
                         }
                         else if (instr.Operand is FieldReference fr)
                         {

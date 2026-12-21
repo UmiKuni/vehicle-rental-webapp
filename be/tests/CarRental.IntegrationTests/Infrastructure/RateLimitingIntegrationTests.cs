@@ -160,6 +160,16 @@ public class RateLimitingIntegrationTests : IntegrationTestBase
         body.RootElement.GetProperty("errorCode").GetString().Should().Be("rate_limit.exceeded");
     }
 
+    [Fact]
+    public async Task HealthEndpoints_LiveAndReady_ShouldReturn200Ok()
+    {
+        using var client = Factory.CreateClient();
+
+        (await client.GetAsync("/health/live")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     private sealed class RemoteIpStartupFilter(IPAddress remoteIp) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>

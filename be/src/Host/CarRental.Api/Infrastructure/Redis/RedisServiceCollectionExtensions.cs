@@ -26,18 +26,22 @@ public static class RedisServiceCollectionExtensions
             && options.Enabled
             && !string.IsNullOrWhiteSpace(redisConnectionString))
         {
-            var configOptions = ConfigurationOptions.Parse(redisConnectionString);
-            configOptions.AbortOnConnectFail = false;
-            configOptions.ConnectTimeout = options.ConnectTimeoutMs;
-            configOptions.SyncTimeout = options.OperationTimeoutMs;
-            configOptions.AsyncTimeout = options.OperationTimeoutMs;
-            configOptions.KeepAlive = options.KeepAliveSeconds;
-            configOptions.BacklogPolicy = BacklogPolicy.FailFast;
-            configOptions.ReconnectRetryPolicy = new ExponentialRetry(
-                options.ReconnectDeltaBackOffMs,
-                options.ReconnectMaxBackOffMs);
+            services.AddSingleton<IConnectionMultiplexer>(sp =>
+            {
+                var opts = sp.GetRequiredService<IOptions<RedisOptions>>().Value;
+                var configOptions = ConfigurationOptions.Parse(redisConnectionString);
+                configOptions.AbortOnConnectFail = false;
+                configOptions.ConnectTimeout = opts.ConnectTimeoutMs;
+                configOptions.SyncTimeout = opts.OperationTimeoutMs;
+                configOptions.AsyncTimeout = opts.OperationTimeoutMs;
+                configOptions.KeepAlive = opts.KeepAliveSeconds;
+                configOptions.BacklogPolicy = BacklogPolicy.FailFast;
+                configOptions.ReconnectRetryPolicy = new ExponentialRetry(
+                    opts.ReconnectDeltaBackOffMs,
+                    opts.ReconnectMaxBackOffMs);
 
-            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(configOptions));
+                return ConnectionMultiplexer.Connect(configOptions);
+            });
             services.AddSingleton(sp => new RedisCircuitBreaker(
                 sp.GetRequiredService<IOptions<RedisOptions>>(),
                 sp.GetRequiredService<ILogger<RedisCircuitBreaker>>(),
@@ -64,7 +68,8 @@ public static class RedisServiceCollectionExtensions
 
                 return new InMemoryCacheService(sp.GetService<TimeProvider>());
             });
-            services.TryAddSingleton<IDistributedLockProvider, InMemoryDistributedLockProvider>();
+            services.TryAddSingleton<IDistributedLockProvider>(sp =>
+                new InMemoryDistributedLockProvider(sp.GetService<TimeProvider>()));
             services.TryAddSingleton<ITokenRevocationStore>(sp =>
                 new InMemoryTokenRevocationStore(sp.GetService<TimeProvider>()));
         }

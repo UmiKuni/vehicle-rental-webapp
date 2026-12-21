@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using CarRental.Api.Infrastructure.RateLimiting;
 using CarRental.Api.Infrastructure.Redis;
 using CarRental.Api.Infrastructure.Storage;
@@ -10,7 +11,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 
 namespace CarRental.IntegrationTests.Infrastructure;
 
@@ -130,6 +133,93 @@ public sealed class HostInfrastructureP1Tests
         provider.GetRequiredService<IRateLimiter>().Should().BeOfType<InMemoryRateLimiter>();
     }
 
+    [Fact]
+    public async Task RedisTokenRevocationStore_WhenCircuitOpen_ShouldServeLocalFallbackAndPreserveMillisecondPrecision()
+    {
+        var now = new DateTimeOffset(2026, 12, 19, 10, 0, 0, 456, TimeSpan.Zero);
+        var clock = new ManualTimeProvider(now);
+        var db = ThrowingRedisDatabaseProxy.Create();
+        var mux = RedisMultiplexerProxy.Create(db);
+
+        var redisOpts = Options.Create(new RedisOptions { CircuitBreakerFailureThreshold = 1, CircuitBreakerBreakDurationSeconds = 30 });
+        using var breaker = new RedisCircuitBreaker(redisOpts, NullLogger<RedisCircuitBreaker>.Instance, clock);
+        var store = new RedisTokenRevocationStore(mux, redisOpts, breaker, NullLogger<RedisTokenRevocationStore>.Instance, clock);
+
+        var userId = Guid.NewGuid();
+        var jti = Guid.NewGuid().ToString("N");
+        await store.RevokeJtiAsync(jti, TimeSpan.FromMinutes(10));
+        await store.SetTokensValidAfterAsync(userId, now, TimeSpan.FromMinutes(10));
+
+        breaker.State.Should().Be(RedisCircuitState.Open);
+        (await store.IsJtiRevokedAsync(jti)).Should().BeTrue();
+        (await store.GetTokensValidAfterAsync(userId)).Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()));
+    }
+
+    [Fact]
+    public async Task RedisDistributedLockProvider_WhenCircuitOpenAndFailOpenFalse_ShouldReturnNull()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero));
+        var db = ThrowingRedisDatabaseProxy.Create();
+        var mux = RedisMultiplexerProxy.Create(db);
+
+        var redisOpts = Options.Create(new RedisOptions { CircuitBreakerFailureThreshold = 1, CircuitBreakerBreakDurationSeconds = 30 });
+        using var breaker = new RedisCircuitBreaker(redisOpts, NullLogger<RedisCircuitBreaker>.Instance, clock);
+        breaker.RecordFailure(new RedisException("down"));
+        breaker.State.Should().Be(RedisCircuitState.Open);
+
+        var provider = new RedisDistributedLockProvider(mux, redisOpts, breaker, NullLogger<RedisDistributedLockProvider>.Instance, clock);
+
+        var failClosedHandle = await provider.TryAcquireAsync("lock:job:test", TimeSpan.FromSeconds(10), TimeSpan.Zero, failOpen: false);
+        failClosedHandle.Should().BeNull();
+
+        await using var failOpenHandle = await provider.TryAcquireAsync("lock:job:test", TimeSpan.FromSeconds(10), TimeSpan.Zero, failOpen: true);
+        failOpenHandle.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task RateLimitingMiddleware_PreAuthAndPostAuthPhases_ShouldApplyNewPolicies()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero));
+        var limiter = new InMemoryRateLimiter(clock);
+        var options = new StaticOptionsMonitor<RateLimitingOptions>(new RateLimitingOptions
+        {
+            Enabled = true,
+            AuthVerifyEmail = new RateLimitPolicyOptions { PermitLimit = 1, WindowSeconds = 60 },
+            PaymentsWebhook = new RateLimitPolicyOptions { PermitLimit = 1, WindowSeconds = 60 }
+        });
+
+        var preAuth = new RateLimitingMiddleware(_ => Task.CompletedTask, limiter, options, RateLimitingPhase.PreAuth);
+        var postAuth = new RateLimitingMiddleware(_ => Task.CompletedTask, limiter, options, RateLimitingPhase.PostAuth);
+
+        var verify1 = CreateRequestContext(HttpMethods.Post, "/api/users/verify-email", "203.0.113.20");
+        await preAuth.InvokeAsync(verify1);
+        await postAuth.InvokeAsync(verify1);
+        verify1.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        var verify2 = CreateRequestContext(HttpMethods.Post, "/api/users/verify-email", "203.0.113.20");
+        await preAuth.InvokeAsync(verify2);
+        verify2.Response.StatusCode.Should().Be(StatusCodes.Status429TooManyRequests);
+
+        var webhook1 = CreateRequestContext(HttpMethods.Get, "/api/payments/webhooks/vnpay", "203.0.113.21");
+        await preAuth.InvokeAsync(webhook1);
+        await postAuth.InvokeAsync(webhook1);
+        webhook1.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+
+        var webhook2 = CreateRequestContext(HttpMethods.Get, "/api/payments/webhooks/vnpay", "203.0.113.21");
+        await preAuth.InvokeAsync(webhook2);
+        webhook2.Response.StatusCode.Should().Be(StatusCodes.Status429TooManyRequests);
+    }
+
+    private static DefaultHttpContext CreateRequestContext(string method, string path, string remoteIp)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = method;
+        context.Request.Path = path;
+        context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
+        context.Response.Body = new MemoryStream();
+        return context;
+    }
+
     private static DefaultHttpContext CreateLoginContext(string remoteIp, string spoofedForwardedFor)
     {
         var context = new DefaultHttpContext();
@@ -161,5 +251,46 @@ public sealed class HostInfrastructureP1Tests
         public string ApplicationName { get; set; } = "CarRental.Api";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    public class ThrowingRedisDatabaseProxy : DispatchProxy
+    {
+        public static IDatabase Create() => DispatchProxy.Create<IDatabase, ThrowingRedisDatabaseProxy>();
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod is null)
+                return null;
+
+            var ex = new RedisException("down");
+            if (targetMethod.ReturnType.IsGenericType && targetMethod.ReturnType.GetGenericTypeDefinition() == typeof(Task<>))
+            {
+                var resultType = targetMethod.ReturnType.GetGenericArguments()[0];
+                var fromException = typeof(Task).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .First(m => m.Name == nameof(Task.FromException) && m.IsGenericMethod)
+                    .MakeGenericMethod(resultType);
+                return fromException.Invoke(null, [ex]);
+            }
+
+            if (targetMethod.ReturnType == typeof(Task))
+                return Task.FromException(ex);
+
+            throw ex;
+        }
+    }
+
+    public class RedisMultiplexerProxy : DispatchProxy
+    {
+        private IDatabase _db = default!;
+
+        public static IConnectionMultiplexer Create(IDatabase db)
+        {
+            var proxy = DispatchProxy.Create<IConnectionMultiplexer, RedisMultiplexerProxy>();
+            ((RedisMultiplexerProxy)(object)proxy)._db = db;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == nameof(IConnectionMultiplexer.GetDatabase) ? _db : null;
     }
 }

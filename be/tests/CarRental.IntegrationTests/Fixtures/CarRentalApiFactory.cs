@@ -103,7 +103,19 @@ public class CarRentalApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
     {
         if (_dbConnection is not null && _respawner is not null)
         {
-            await _respawner.ResetAsync(_dbConnection);
+            const int maxAttempts = 3;
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    await _respawner.ResetAsync(_dbConnection);
+                    break;
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.DeadlockDetected && attempt < maxAttempts)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt));
+                }
+            }
         }
 
         if (Services.GetService<ICacheService>() is InMemoryCacheService memCache)

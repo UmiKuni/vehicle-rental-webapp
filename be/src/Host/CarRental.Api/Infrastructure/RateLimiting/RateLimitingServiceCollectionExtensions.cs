@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace CarRental.Api.Infrastructure.RateLimiting;
@@ -11,7 +12,10 @@ public static class RateLimitingServiceCollectionExtensions
         IHostEnvironment? environment = null)
     {
         services.AddOptions<RateLimitingOptions>()
-            .BindConfiguration(RateLimitingOptions.SectionName);
+            .BindConfiguration(RateLimitingOptions.SectionName)
+            .ValidateOnStart();
+
+        services.AddSingleton<IValidateOptions<RateLimitingOptions>, RateLimitingOptionsValidator>();
 
         var hasRedis = services.Any(d => d.ServiceType == typeof(IConnectionMultiplexer));
         if (hasRedis)

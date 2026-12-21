@@ -1,13 +1,7 @@
 using CarRental.BuildingBlocks.Messaging;
-using CarRental.Modules.Audit.Contracts.Commands;
 using CarRental.Modules.Audit.EventHandlers;
 using CarRental.Modules.Availability.EventHandlers;
-using CarRental.Modules.Bookings.Contracts.Events;
-using CarRental.Modules.Fleet.Contracts.Events;
-using CarRental.Modules.Handover.Contracts.Events;
-using CarRental.Modules.Payments.Contracts.Events;
 using CarRental.Modules.Payments.EventHandlers;
-using CarRental.Modules.Pricing.Contracts.Events;
 using CarRental.Modules.Reporting.EventHandlers;
 using CarRental.Modules.Search.EventHandlers;
 using Microsoft.EntityFrameworkCore;
@@ -37,8 +31,9 @@ public static class WolverineExtensions
         string? connectionString = null;
         if (usePostgresPersistence)
         {
-            connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-                ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+            connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+            if (string.IsNullOrWhiteSpace(connectionString))
+                throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
         }
 
         builder.Host.UseWolverine(opts =>

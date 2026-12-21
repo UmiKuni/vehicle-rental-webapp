@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using CarRental.Api.Infrastructure.Redis;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -240,6 +241,81 @@ public sealed class RedisCircuitBreakerTests
             () => throw new RedisTimeoutException("Redis timeout", CommandStatus.WaitingToBeSent),
             () => "fallback");
         result.Should().Be("fallback");
+    }
+
+    [Fact]
+    public async Task RecordFailure_WithStaleEpoch_ShouldBeIgnored()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
+        using var breaker = CreateBreaker(clock, failureThreshold: 1, breakDurationSeconds: 15);
+
+        breaker.TryEnter(out _, out var epoch0).Should().BeTrue();
+        await FailRedisAsync(breaker);
+        breaker.State.Should().Be(RedisCircuitState.Open);
+
+        clock.Advance(TimeSpan.FromSeconds(15));
+        breaker.TryEnter(out var isProbe, out var halfOpenEpoch).Should().BeTrue();
+        isProbe.Should().BeTrue();
+        halfOpenEpoch.Should().BeGreaterThan(epoch0);
+        breaker.State.Should().Be(RedisCircuitState.HalfOpen);
+
+        breaker.RecordFailure(new RedisException("stale"), epoch0);
+        breaker.State.Should().Be(RedisCircuitState.HalfOpen);
+    }
+
+    [Fact]
+    public async Task OnConnectionRestored_WhenOpen_ShouldTransitionToHalfOpen()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
+        var (mux, raiseRestored) = RestorableMultiplexerProxy.Create();
+        var options = Options.Create(new RedisOptions
+        {
+            CircuitBreakerFailureThreshold = 1,
+            CircuitBreakerBreakDurationSeconds = 30
+        });
+        using var breaker = new RedisCircuitBreaker(options, NullLogger<RedisCircuitBreaker>.Instance, clock, mux);
+
+        await FailRedisAsync(breaker);
+        breaker.State.Should().Be(RedisCircuitState.Open);
+
+        raiseRestored();
+        breaker.State.Should().Be(RedisCircuitState.HalfOpen);
+    }
+
+    public class RestorableMultiplexerProxy : DispatchProxy
+    {
+        private EventHandler<ConnectionFailedEventArgs>? _connectionRestored;
+
+        public static (IConnectionMultiplexer Multiplexer, Action RaiseRestored) Create()
+        {
+            var proxy = DispatchProxy.Create<IConnectionMultiplexer, RestorableMultiplexerProxy>();
+            var self = (RestorableMultiplexerProxy)(object)proxy;
+            var args = new ConnectionFailedEventArgs(
+                proxy,
+                new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 6379),
+                ConnectionType.Interactive,
+                ConnectionFailureType.None,
+                new RedisConnectionException(ConnectionFailureType.None, "test"),
+                "test");
+            return (proxy, () => self._connectionRestored?.Invoke(proxy, args));
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == "add_ConnectionRestored" && args is [EventHandler<ConnectionFailedEventArgs> addHandler])
+            {
+                _connectionRestored += addHandler;
+                return null;
+            }
+
+            if (targetMethod?.Name == "remove_ConnectionRestored" && args is [EventHandler<ConnectionFailedEventArgs> removeHandler])
+            {
+                _connectionRestored -= removeHandler;
+                return null;
+            }
+
+            return null;
+        }
     }
 
     private sealed class FakeTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
