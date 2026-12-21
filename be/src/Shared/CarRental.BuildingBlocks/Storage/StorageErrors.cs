@@ -29,13 +29,13 @@ public static class StorageErrors
         Error.Validation("storage.invalid_storage_key", "Storage key is required.");
 
     public static Error UploadFailed(string detail) =>
-        Error.Failure("storage.upload_failed", $"File upload failed: {detail}");
+        Error.ExternalFailure("storage.upload_failed", $"File upload failed: {detail}");
 
     public static Error DeleteFailed(string detail) =>
-        Error.Failure("storage.delete_failed", $"File deletion failed: {detail}");
+        Error.ExternalFailure("storage.delete_failed", $"File deletion failed: {detail}");
 
     public static Error UrlGenerationFailed(string detail) =>
-        Error.Failure("storage.url_generation_failed", $"Could not generate file URL: {detail}");
+        Error.ExternalFailure("storage.url_generation_failed", $"Could not generate file URL: {detail}");
 
     public static Error PrivateTransformNotSupported =>
         Error.Validation(

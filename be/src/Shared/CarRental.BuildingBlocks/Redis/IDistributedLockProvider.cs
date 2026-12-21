@@ -18,5 +18,13 @@ public interface IDistributedLockProvider
         TimeSpan ttl,
         TimeSpan waitTimeout,
         CancellationToken ct = default);
+
+    Task<IDistributedLockHandle?> TryAcquireAsync(
+        string key,
+        TimeSpan ttl,
+        TimeSpan waitTimeout,
+        bool failOpen,
+        CancellationToken ct = default) =>
+        TryAcquireAsync(key, ttl, waitTimeout, ct);
 }
 

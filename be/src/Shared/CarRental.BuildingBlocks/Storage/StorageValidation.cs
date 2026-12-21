@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using CarRental.BuildingBlocks.Results;
 
 namespace CarRental.BuildingBlocks.Storage;
 
-public static class StorageValidation
+public static partial class StorageValidation
 {
+    [GeneratedRegex("^[a-zA-Z0-9._-]+$")]
+    private static partial Regex ValidSegmentRegex();
     public const long DefaultMaxFileSizeBytes = 10L * 1024 * 1024;
     public static readonly TimeSpan DefaultSignedUrlLifetime = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan MinSignedUrlLifetime = TimeSpan.FromMinutes(1);
@@ -66,7 +69,7 @@ public static class StorageValidation
         var segments = trimmed.Split('/');
         foreach (var segment in segments)
         {
-            if (string.IsNullOrWhiteSpace(segment) || segment is "." or "..")
+            if (string.IsNullOrWhiteSpace(segment) || segment is "." or ".." || !ValidSegmentRegex().IsMatch(segment))
                 return StorageErrors.InvalidStorageKey;
         }
 
@@ -128,7 +131,7 @@ public static class StorageValidation
         var segments = normalized.Split('/');
         foreach (var segment in segments)
         {
-            if (string.IsNullOrWhiteSpace(segment) || segment is "." or "..")
+            if (string.IsNullOrWhiteSpace(segment) || segment is "." or ".." || !ValidSegmentRegex().IsMatch(segment))
                 return StorageErrors.InvalidFolder;
         }
 

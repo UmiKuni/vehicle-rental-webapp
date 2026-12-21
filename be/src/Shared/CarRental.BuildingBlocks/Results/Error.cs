@@ -8,7 +8,9 @@ public enum ErrorType
     NotFound = 3,
     Conflict = 4,
     Unauthorized = 5,
-    Forbidden = 6
+    Forbidden = 6,
+    ExternalFailure = 7,
+    Internal = 8
 }
 
 /// <summary>
@@ -25,4 +27,6 @@ public sealed record Error(string Code, string Message, ErrorType Type = ErrorTy
     public static Error Failure(string code, string message) => new(code, message, ErrorType.Failure);
     public static Error Unauthorized(string code, string message) => new(code, message, ErrorType.Unauthorized);
     public static Error Forbidden(string code, string message) => new(code, message, ErrorType.Forbidden);
+    public static Error ExternalFailure(string code, string message) => new(code, message, ErrorType.ExternalFailure);
+    public static Error Internal(string code, string message) => new(code, message, ErrorType.Internal);
 }
