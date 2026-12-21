@@ -10,12 +10,39 @@ internal sealed class ReportingRepository(ReportingDbContext db) : IReportingRep
             .AsNoTracking()
             .AnyAsync(e => e.Id == eventId, ct);
 
+    public async Task<bool> TryInsertProcessedEventAsync(Guid eventId, DateTimeOffset processedAt, CancellationToken ct = default)
+    {
+        if (!db.Database.IsRelational())
+        {
+            if (await HasEventBeenProcessedAsync(eventId, ct))
+                return false;
+
+            db.ProcessedEvents.Add(ProcessedEvent.Create(eventId, processedAt));
+            return true;
+        }
+
+        var affected = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO reporting.processed_events (event_id, processed_at) VALUES ({eventId}, {processedAt}) ON CONFLICT (event_id) DO NOTHING",
+            ct);
+        return affected > 0;
+    }
+
     public void MarkEventProcessed(ProcessedEvent processedEvent) =>
         db.ProcessedEvents.Add(processedEvent);
 
     public Task<DailyBookingStats?> GetDailyStatsAsync(DateOnly date, CancellationToken ct = default) =>
         db.DailyBookingStats
             .SingleOrDefaultAsync(s => s.Id == date, ct);
+
+    public async Task EnsureDailyStatsRowAsync(DateOnly date, CancellationToken ct = default)
+    {
+        if (!db.Database.IsRelational())
+            return;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO reporting.daily_booking_stats (date, total_bookings, total_revenue, cancellation_count) VALUES ({date}, 0, 0, 0) ON CONFLICT (date) DO NOTHING",
+            ct);
+    }
 
     public void AddDailyStats(DailyBookingStats stats) =>
         db.DailyBookingStats.Add(stats);
@@ -59,7 +86,16 @@ internal sealed class ReportingRepository(ReportingDbContext db) : IReportingRep
                      && p.CompletedAt.Value < monthEndUtc,
                 ct);
 
-        return new DashboardProjectionMetrics(activeRentals, pendingBookings, completedTrips);
+        var cohortQuery = db.BookingReportProjections
+            .AsNoTracking()
+            .Where(p => p.OwnerId != Guid.Empty
+                        && p.CreatedAt >= monthStartUtc
+                        && p.CreatedAt < monthEndUtc);
+
+        var cohortTotal = await cohortQuery.CountAsync(ct);
+        var cohortCancelled = await cohortQuery.CountAsync(p => p.Status == BookingProjectionStatus.Cancelled, ct);
+
+        return new DashboardProjectionMetrics(activeRentals, pendingBookings, completedTrips, cohortTotal, cohortCancelled);
     }
 
     public async Task<IReadOnlyList<BookingReportProjection>> GetOwnerTripsInRangeAsync(
@@ -75,4 +111,52 @@ internal sealed class ReportingRepository(ReportingDbContext db) : IReportingRep
             .Where(BookingReportProjection.RevenueEligibleExpression)
             .OrderBy(p => p.StartTime)
             .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<BookingReportProjection>> GetOwnerTripsPageInRangeAsync(
+        Guid ownerId,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        int page,
+        int pageSize,
+        CancellationToken ct = default) =>
+        await db.BookingReportProjections
+            .AsNoTracking()
+            .Where(p => p.OwnerId == ownerId
+                        && p.StartTime >= startUtc
+                        && p.StartTime < endUtc)
+            .Where(BookingReportProjection.RevenueEligibleExpression)
+            .OrderBy(p => p.StartTime)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+    public async Task<OwnerMonthlyRevenueSummary?> GetOwnerMonthlySummaryAsync(
+        Guid ownerId,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        CancellationToken ct = default)
+    {
+        var eligible = await db.BookingReportProjections
+            .AsNoTracking()
+            .Where(p => p.OwnerId == ownerId
+                        && p.StartTime >= startUtc
+                        && p.StartTime < endUtc)
+            .Where(BookingReportProjection.RevenueEligibleExpression)
+            .Select(p => new { p.RentAmount, p.RefundedAmount })
+            .ToListAsync(ct);
+
+        decimal gross = 0m;
+        decimal commission = 0m;
+        decimal net = 0m;
+        foreach (var item in eligible)
+        {
+            var g = Math.Max(0m, item.RentAmount - item.RefundedAmount);
+            var c = BookingReportProjection.CalculatePlatformCommission(g);
+            gross += g;
+            commission += c;
+            net += g - c;
+        }
+
+        return new OwnerMonthlyRevenueSummary(eligible.Count, gross, commission, net);
+    }
 }

@@ -82,7 +82,8 @@ public sealed class ReportingBookingLifecycleHandlers
             clock,
             p => p.MarkConfirmed(),
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 
     internal Task Handle(
         BookingPaid message,
@@ -99,7 +100,8 @@ public sealed class ReportingBookingLifecycleHandlers
             clock,
             p => p.MarkPaid(message.OccurredAt),
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 
     internal Task Handle(
         BookingRejected message,
@@ -116,7 +118,8 @@ public sealed class ReportingBookingLifecycleHandlers
             clock,
             p => p.MarkRejected(),
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 
     internal Task Handle(
         BookingExpired message,
@@ -133,7 +136,8 @@ public sealed class ReportingBookingLifecycleHandlers
             clock,
             p => p.MarkExpired(),
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 
     internal Task Handle(
         BookingCompleted message,
@@ -150,7 +154,8 @@ public sealed class ReportingBookingLifecycleHandlers
             clock,
             p => p.MarkCompleted(message.OccurredAt),
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 
     internal Task Handle(
         HandoverConfirmed message,
@@ -171,5 +176,6 @@ public sealed class ReportingBookingLifecycleHandlers
                     p.MarkInProgress();
             },
             ct,
-            cacheService);
+            cacheService,
+            message.OccurredAt);
 }

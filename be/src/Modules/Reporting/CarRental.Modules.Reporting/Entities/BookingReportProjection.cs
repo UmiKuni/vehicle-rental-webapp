@@ -130,12 +130,6 @@ internal sealed class BookingReportProjection : Entity<Guid>
         CreatedAt = createdAt;
     }
 
-    public void SetVehicleInfo(string plate, string model)
-    {
-        VehiclePlate = plate;
-        VehicleModel = model;
-    }
-
     public void MarkConfirmed()
     {
         if (Status == BookingProjectionStatus.Pending)

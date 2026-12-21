@@ -23,7 +23,7 @@ public sealed class PaymentRefundedConsumer
             ct,
             services.GetService<ICacheService>());
 
-    internal Task Handle(
+    internal async Task Handle(
         PaymentRefunded message,
         IReportingRepository repository,
         ReportingDbContext dbContext,
@@ -34,20 +34,18 @@ public sealed class PaymentRefundedConsumer
         var rentRefunded = message.EffectiveRentRefundedAmount.Amount;
         if (message.IsLatePaymentRefund || rentRefunded <= 0m)
         {
-            return ReportingEventHelpers.HandleStatsAndProjectionAsync(
-                message.EventId,
-                message.BookingId,
-                message.OccurredAt,
-                repository,
-                dbContext,
-                clock,
-                _ => { },
-                _ => { },
-                ct,
-                cacheService);
+            if (message.EventId == Guid.Empty)
+                return;
+
+            if (await repository.HasEventBeenProcessedAsync(message.EventId, ct))
+                return;
+
+            repository.MarkEventProcessed(Entities.ProcessedEvent.Create(message.EventId, clock.GetUtcNow()));
+            await dbContext.SaveChangesAsync(ct);
+            return;
         }
 
-        return ReportingEventHelpers.HandleStatsAndProjectionAsync(
+        await ReportingEventHelpers.HandleStatsAndProjectionAsync(
             message.EventId,
             message.BookingId,
             message.OccurredAt,

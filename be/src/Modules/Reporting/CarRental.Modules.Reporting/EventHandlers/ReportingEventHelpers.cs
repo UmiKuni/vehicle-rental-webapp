@@ -8,14 +8,13 @@ namespace CarRental.Modules.Reporting.EventHandlers;
 
 internal static class ReportingEventHelpers
 {
-    public static readonly SemaphoreSlim ProjectionLock = new(1, 1);
-
     public static async Task<DailyBookingStats> GetOrCreateDailyStatsAsync(
         DateTimeOffset occurredAt,
         IReportingRepository repository,
         CancellationToken ct)
     {
         var bucketDate = DailyBookingStats.ToBucketDate(occurredAt);
+        await repository.EnsureDailyStatsRowAsync(bucketDate, ct);
         var stats = await repository.GetDailyStatsAsync(bucketDate, ct);
         if (stats is not null)
             return stats;
@@ -40,36 +39,28 @@ internal static class ReportingEventHelpers
         if (eventId == Guid.Empty)
             return;
 
-        await ProjectionLock.WaitAsync(ct);
-        try
+        if (await repository.HasEventBeenProcessedAsync(eventId, ct))
+            return;
+
+        var stats = await GetOrCreateDailyStatsAsync(occurredAt, repository, ct);
+        applyStats(stats);
+
+        BookingReportProjection? projection = null;
+        if (bookingId != Guid.Empty)
         {
-            if (await repository.HasEventBeenProcessedAsync(eventId, ct))
-                return;
-
-            var stats = await GetOrCreateDailyStatsAsync(occurredAt, repository, ct);
-            applyStats(stats);
-
-            BookingReportProjection? projection = null;
-            if (bookingId != Guid.Empty)
+            projection = await repository.GetBookingProjectionAsync(bookingId, ct);
+            if (projection is null)
             {
-                projection = await repository.GetBookingProjectionAsync(bookingId, ct);
-                if (projection is null)
-                {
-                    projection = BookingReportProjection.CreateStub(bookingId, occurredAt);
-                    repository.AddBookingProjection(projection);
-                }
-
-                applyProjection(projection);
+                projection = BookingReportProjection.CreateStub(bookingId, occurredAt);
+                repository.AddBookingProjection(projection);
             }
 
-            repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));
-            await dbContext.SaveChangesAsync(ct);
-            await InvalidateReportingCacheAsync(cacheService, clock, occurredAt, projection, ct);
+            applyProjection(projection);
         }
-        finally
-        {
-            ProjectionLock.Release();
-        }
+
+        repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));
+        await dbContext.SaveChangesAsync(ct);
+        await InvalidateReportingCacheAsync(cacheService, clock, occurredAt, projection, ct);
     }
 
     public static async Task HandleProjectionTransitionAsync(
@@ -80,38 +71,31 @@ internal static class ReportingEventHelpers
         TimeProvider clock,
         Action<BookingReportProjection> transition,
         CancellationToken ct,
-        ICacheService? cacheService = null)
+        ICacheService? cacheService = null,
+        DateTimeOffset? occurredAt = null)
     {
         if (eventId == Guid.Empty)
             return;
 
-        await ProjectionLock.WaitAsync(ct);
-        try
+        if (await repository.HasEventBeenProcessedAsync(eventId, ct))
+            return;
+
+        BookingReportProjection? projection = null;
+        if (bookingId != Guid.Empty)
         {
-            if (await repository.HasEventBeenProcessedAsync(eventId, ct))
-                return;
-
-            BookingReportProjection? projection = null;
-            if (bookingId != Guid.Empty)
+            projection = await repository.GetBookingProjectionAsync(bookingId, ct);
+            if (projection is null)
             {
-                projection = await repository.GetBookingProjectionAsync(bookingId, ct);
-                if (projection is null)
-                {
-                    projection = BookingReportProjection.CreateStub(bookingId, clock.GetUtcNow());
-                    repository.AddBookingProjection(projection);
-                }
-
-                transition(projection);
+                projection = BookingReportProjection.CreateStub(bookingId, occurredAt ?? clock.GetUtcNow());
+                repository.AddBookingProjection(projection);
             }
 
-            repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));
-            await dbContext.SaveChangesAsync(ct);
-            await InvalidateReportingCacheAsync(cacheService, clock, null, projection, ct);
+            transition(projection);
         }
-        finally
-        {
-            ProjectionLock.Release();
-        }
+
+        repository.MarkEventProcessed(ProcessedEvent.Create(eventId, clock.GetUtcNow()));
+        await dbContext.SaveChangesAsync(ct);
+        await InvalidateReportingCacheAsync(cacheService, clock, occurredAt, projection, ct);
     }
 
     public static async Task InvalidateReportingCacheAsync(
@@ -144,7 +128,10 @@ internal static class ReportingEventHelpers
             };
 
             foreach (var (year, month) in ownerMonths)
+            {
                 await cacheService.RemoveAsync(ReportingCacheKeys.OwnerRevenue(projection.OwnerId, year, month), ct);
+                await cacheService.IncrementVersionAsync(ReportingCacheKeys.OwnerRevenueVersion(projection.OwnerId, year, month), ct);
+            }
         }
     }
 }

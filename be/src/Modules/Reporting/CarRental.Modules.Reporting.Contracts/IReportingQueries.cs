@@ -20,4 +20,13 @@ public interface IReportingQueries
         int? month,
         int? year,
         CancellationToken ct = default);
+
+    Task<Result<OwnerRevenueReportDto>> GetOwnerRevenueAsync(
+        Guid ownerId,
+        int? month,
+        int? year,
+        int page,
+        int pageSize,
+        CancellationToken ct = default) =>
+        GetOwnerRevenueAsync(ownerId, month, year, ct);
 }
