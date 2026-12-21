@@ -117,14 +117,21 @@ public sealed class AuditRecorder : IAuditRecorder
             ? ipAddress.Trim()
             : _httpContextAccessor?.HttpContext?.Connection.RemoteIpAddress?.ToString();
 
-        if (!string.IsNullOrWhiteSpace(candidate)
-            && candidate.Length <= 64
-            && IPAddress.TryParse(candidate, out var parsed))
+        return NormalizeValidatedIp(candidate);
+    }
+
+    private static string NormalizeValidatedIp(string? candidate)
+    {
+        if (!string.IsNullOrWhiteSpace(candidate))
         {
-            var normalized = parsed.ToString();
-            if (normalized.Length <= 64)
+            var trimmed = candidate.Trim();
+            if (trimmed.Length <= 64 && IPAddress.TryParse(trimmed, out var parsed))
             {
-                return normalized;
+                var normalized = parsed.ToString();
+                if (normalized.Length <= 64)
+                {
+                    return normalized;
+                }
             }
         }
 

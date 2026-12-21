@@ -60,7 +60,7 @@ internal sealed class ReviewsApiService : IReviewsApi
         _dbContext.Reviews.Add(reviewResult.Value);
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await SaveChangesAndPublishSummaryAsync(summary, ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -70,7 +70,6 @@ internal sealed class ReviewsApiService : IReviewsApi
         {
             return Result.Failure<ReviewDto>(ReviewsErrors.ConcurrencyConflict);
         }
-        await PublishSummaryAsync(summary, ct);
 
         return Result.Success(ToDto(reviewResult.Value));
     }
@@ -149,14 +148,19 @@ internal sealed class ReviewsApiService : IReviewsApi
 
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            if (summary is not null)
+            {
+                await SaveChangesAndPublishSummaryAsync(summary, ct);
+            }
+            else
+            {
+                await _dbContext.SaveChangesAsync(ct);
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
             return Result.Failure(ReviewsErrors.ConcurrencyConflict);
         }
-        if (summary is not null)
-            await PublishSummaryAsync(summary, ct);
 
         return Result.Success();
     }
@@ -186,18 +190,18 @@ internal sealed class ReviewsApiService : IReviewsApi
         summary.AddRating(review.Rating);
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await SaveChangesAndPublishSummaryAsync(summary, ct);
         }
         catch (DbUpdateConcurrencyException)
         {
             return Result.Failure(ReviewsErrors.ConcurrencyConflict);
         }
-        await PublishSummaryAsync(summary, ct);
         return Result.Success();
     }
 
-    private async Task PublishSummaryAsync(RatingSummary summary, CancellationToken ct) =>
-        await _eventOutbox.PublishAsync(
+    private async Task SaveChangesAndPublishSummaryAsync(RatingSummary summary, CancellationToken ct) =>
+        await _eventOutbox.SaveChangesAndPublishAsync(
+            _dbContext,
             new RatingSummaryUpdated(
                 Guid.CreateVersion7(),
                 _clock.GetUtcNow(),

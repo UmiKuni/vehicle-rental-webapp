@@ -95,6 +95,47 @@ public class RedisPrimitivesTests
         (await store.GetTokensValidAfterAsync(userId)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task InMemoryCacheService_GetOrSetAsync_ShouldCacheValueTypeIncludingZero()
+    {
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 11, 22, 10, 0, 0, TimeSpan.Zero));
+        var cache = new InMemoryCacheService(clock);
+        var calls = 0;
+
+        var first = await cache.GetOrSetAsync(
+            "stats:zero",
+            _ =>
+            {
+                calls++;
+                return Task.FromResult(0);
+            },
+            TimeSpan.FromMinutes(5));
+        var second = await cache.GetOrSetAsync(
+            "stats:zero",
+            _ =>
+            {
+                calls++;
+                return Task.FromResult(99);
+            },
+            TimeSpan.FromMinutes(5));
+
+        first.Should().Be(0);
+        second.Should().Be(0);
+        calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InMemoryDistributedLockProvider_WithNonPositiveTtl_ShouldThrow()
+    {
+        var provider = new InMemoryDistributedLockProvider();
+
+        var actZero = () => provider.TryAcquireAsync("lock:test:zero", TimeSpan.Zero, TimeSpan.Zero);
+        var actNeg = () => provider.TryAcquireAsync("lock:test:neg", TimeSpan.FromSeconds(-1), TimeSpan.Zero);
+
+        await actZero.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await actNeg.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
     private sealed record SamplePayload(string Name, decimal Amount);
 
     private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider

@@ -68,9 +68,30 @@ internal sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.Property(b => b.PaymentDeadline)
             .HasColumnName("payment_deadline");
 
+        builder.Property(b => b.KmLimitPerDay)
+            .HasColumnName("km_limit_per_day");
+
+        builder.OwnsOne(b => b.OverKmFeePerKm, nav =>
+        {
+            nav.Property(m => m.Amount)
+                .IsRequired()
+                .HasColumnName("over_km_fee_amount");
+            nav.Property(m => m.Currency)
+                .IsRequired()
+                .HasMaxLength(8)
+                .HasColumnName("over_km_fee_currency");
+        });
+        builder.Navigation(b => b.OverKmFeePerKm).IsRequired(false);
+
         builder.Property(b => b.CreatedAt)
             .IsRequired()
             .HasColumnName("created_at");
+
+        builder.HasIndex(b => new { b.Status, b.CreatedAt })
+            .HasDatabaseName("IX_bookings_status_created_at");
+
+        builder.HasIndex(b => new { b.Status, b.PaymentDeadline })
+            .HasDatabaseName("IX_bookings_status_payment_deadline");
 
         builder.Property(b => b.UpdatedAt)
             .IsRequired()

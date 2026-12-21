@@ -104,7 +104,7 @@ internal sealed class CloudinaryImageStorage : IImageStorage
                 validated.Bytes.LongLength,
                 validated.ContentType);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return StorageErrors.UploadFailed(ex.Message);
         }
@@ -164,26 +164,16 @@ internal sealed class CloudinaryImageStorage : IImageStorage
             }
 
             var privateTransformation = BuildTransformation(transform);
-            if (privateTransformation is null && !string.IsNullOrWhiteSpace(parsed.Format))
-            {
-                return _cloudinary.DownloadPrivate(
-                    parsed.KeyWithoutImageExtension,
-                    attachment: false,
-                    format: parsed.Format,
-                    type: "authenticated",
-                    expiresAt: expiresUnix,
-                    resourceType: "image");
-            }
-
-            var fallbackUrl = _cloudinary.Api.UrlImgUp
-                .Secure(true)
-                .Action("authenticated")
-                .Signed(true);
-
             if (privateTransformation is not null)
-                fallbackUrl = fallbackUrl.Transform(privateTransformation);
+                return StorageErrors.PrivateTransformNotSupported;
 
-            return fallbackUrl.BuildUrl(parsed.NormalizedKey);
+            return _cloudinary.DownloadPrivate(
+                parsed.KeyWithoutImageExtension,
+                attachment: false,
+                format: parsed.Format,
+                type: "authenticated",
+                expiresAt: expiresUnix,
+                resourceType: "image");
         }
         catch (Exception ex)
         {
@@ -207,13 +197,14 @@ internal sealed class CloudinaryImageStorage : IImageStorage
 
         try
         {
+            ct.ThrowIfCancellationRequested();
             var response = await ExecuteWithSingleRetryAsync(
                 () => _cloudinary.DestroyAsync(new DeletionParams(publicId)
                 {
                     ResourceType = resourceType,
                     Type = deliveryType,
                     Invalidate = true
-                }),
+                }).WaitAsync(ct),
                 ct);
 
             if (response is null)
@@ -240,7 +231,7 @@ internal sealed class CloudinaryImageStorage : IImageStorage
 
             return Result.Success();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return StorageErrors.DeleteFailed(ex.Message);
         }
@@ -286,16 +277,25 @@ internal sealed class CloudinaryImageStorage : IImageStorage
         CancellationToken ct)
         where TResult : BaseResult
     {
+        var isRateLimited = false;
         try
         {
             var first = await action();
             if (first is not null && !IsTransientFailure(first))
                 return first;
+
+            isRateLimited = first?.StatusCode == HttpStatusCode.TooManyRequests;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             // Retry once on transient network failure
         }
+
+        ct.ThrowIfCancellationRequested();
+        var delayMs = isRateLimited
+            ? Random.Shared.Next(1000, 1501)
+            : Random.Shared.Next(200, 501);
+        await Task.Delay(delayMs, ct);
 
         return await action();
     }

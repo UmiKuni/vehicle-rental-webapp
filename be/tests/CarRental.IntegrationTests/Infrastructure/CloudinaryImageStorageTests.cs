@@ -55,7 +55,7 @@ public sealed class CloudinaryImageStorageTests
     }
 
     [Fact]
-    public void GetUrl_LegacyExtensionlessPrivateImage_ShouldFallbackToSignedAuthenticatedCdnUrlWithoutFakeExp()
+    public void GetUrl_LegacyExtensionlessPrivateImage_ShouldGenerateExpiringImageDownloadPrivateUrl()
     {
         var storage = CreateCloudinaryStorage();
 
@@ -65,9 +65,26 @@ public sealed class CloudinaryImageStorageTests
             TimeSpan.FromMinutes(10));
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().StartWith("https://res.cloudinary.com/demo-cloud/image/authenticated/s--");
-        result.Value.Should().EndWith("/handover/booking123/legacykeywithoutformat");
-        result.Value.Should().NotContain("?exp=");
+        var expectedExp = FixedNow.AddMinutes(10).ToUnixTimeSeconds();
+        result.Value.Should().StartWith("https://api.cloudinary.com/v1_1/demo-cloud/image/download?");
+        result.Value.Should().Contain("public_id=handover/booking123/legacykeywithoutformat");
+        result.Value.Should().Contain($"expires_at={expectedExp}");
+        result.Value.Should().Contain("type=authenticated");
+    }
+
+    [Fact]
+    public void GetUrl_PrivateImageWithTransform_ShouldReturnValidationError()
+    {
+        var storage = CreateCloudinaryStorage();
+
+        var result = storage.GetUrl(
+            "handover/booking123/01936f00aabbccddeeff001122334455.jpg",
+            StorageVisibility.Private,
+            TimeSpan.FromMinutes(10),
+            new ImageTransform(Width: 400, Height: 300));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("storage.private_transform_not_supported");
     }
 
     [Fact]

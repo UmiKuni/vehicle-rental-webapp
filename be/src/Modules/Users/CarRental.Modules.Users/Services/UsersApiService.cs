@@ -158,28 +158,30 @@ public class UsersApiService : IUsersApi
 
         var (rawToken, tokenEntity) = CreateActionTokenEntity(user.Id, UserActionTokenType.EmailVerification, EmailVerificationTtl);
         await _dbContext.UserActionTokens.AddAsync(tokenEntity, ct);
-
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            if (_eventOutbox is not null)
+            {
+                await _eventOutbox.SaveChangesAndPublishAsync(
+                    _dbContext,
+                    new EmailVerificationRequestedIntegrationEvent(
+                        Guid.CreateVersion7(),
+                        _clock.GetUtcNow(),
+                        user.Id.Value,
+                        user.Email,
+                        user.CustomerProfile?.FullName ?? string.Empty,
+                        rawToken,
+                        tokenEntity.ExpiresAt),
+                    ct);
+            }
+            else
+            {
+                await _dbContext.SaveChangesAsync(ct);
+            }
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
         {
             return Result.Failure<AuthResultDto>(UsersErrors.Duplicate);
-        }
-
-        if (_eventOutbox is not null)
-        {
-            await _eventOutbox.PublishAsync(
-                new EmailVerificationRequestedIntegrationEvent(
-                    Guid.CreateVersion7(),
-                    _clock.GetUtcNow(),
-                    user.Id.Value,
-                    user.Email,
-                    user.CustomerProfile?.FullName ?? string.Empty,
-                    rawToken,
-                    tokenEntity.ExpiresAt),
-                ct);
         }
 
         return await IssueTokensAsync(user, null, ct);
@@ -794,11 +796,11 @@ public class UsersApiService : IUsersApi
 
         var (rawToken, tokenEntity) = CreateActionTokenEntity(user.Id, UserActionTokenType.EmailVerification, EmailVerificationTtl);
         await _dbContext.UserActionTokens.AddAsync(tokenEntity, ct);
-        await _dbContext.SaveChangesAsync(ct);
 
         if (_eventOutbox is not null)
         {
-            await _eventOutbox.PublishAsync(
+            await _eventOutbox.SaveChangesAndPublishAsync(
+                _dbContext,
                 new EmailVerificationRequestedIntegrationEvent(
                     Guid.CreateVersion7(),
                     now,
@@ -808,6 +810,10 @@ public class UsersApiService : IUsersApi
                     rawToken,
                     tokenEntity.ExpiresAt),
                 ct);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(ct);
         }
 
         return Result.Success();
@@ -828,11 +834,11 @@ public class UsersApiService : IUsersApi
 
         var (rawToken, tokenEntity) = CreateActionTokenEntity(user.Id, UserActionTokenType.PasswordReset, PasswordResetTtl);
         await _dbContext.UserActionTokens.AddAsync(tokenEntity, ct);
-        await _dbContext.SaveChangesAsync(ct);
 
         if (_eventOutbox is not null)
         {
-            await _eventOutbox.PublishAsync(
+            await _eventOutbox.SaveChangesAndPublishAsync(
+                _dbContext,
                 new PasswordResetRequestedIntegrationEvent(
                     Guid.CreateVersion7(),
                     now,
@@ -842,6 +848,10 @@ public class UsersApiService : IUsersApi
                     rawToken,
                     tokenEntity.ExpiresAt),
                 ct);
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(ct);
         }
 
         return Result.Success();

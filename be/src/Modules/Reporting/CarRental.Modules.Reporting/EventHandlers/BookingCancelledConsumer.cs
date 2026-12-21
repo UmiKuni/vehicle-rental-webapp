@@ -11,6 +11,7 @@ namespace CarRental.Modules.Reporting.EventHandlers;
 /// Wolverine consumer for <see cref="BookingCancelled"/>.
 /// </summary>
 [WolverineHandler]
+[StickyHandler("reporting-events")]
 public sealed class BookingCancelledConsumer
 {
     public Task Handle(BookingCancelled message, IServiceProvider services, CancellationToken ct = default) =>

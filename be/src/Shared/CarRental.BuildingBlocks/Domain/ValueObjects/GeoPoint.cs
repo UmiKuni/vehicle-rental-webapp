@@ -23,8 +23,8 @@ public sealed record GeoPoint : ValueObject
 
     public GeoPoint(double latitude, double longitude)
     {
-        Guard.Against(latitude < -90.0 || latitude > 90.0, "geopoint.invalid_latitude", "Latitude must be between -90 and 90 degrees.");
-        Guard.Against(longitude < -180.0 || longitude > 180.0, "geopoint.invalid_longitude", "Longitude must be between -180 and 180 degrees.");
+        Guard.Against(!(latitude is >= -90.0 and <= 90.0), "geopoint.invalid_latitude", "Latitude must be between -90 and 90 degrees.");
+        Guard.Against(!(longitude is >= -180.0 and <= 180.0), "geopoint.invalid_longitude", "Longitude must be between -180 and 180 degrees.");
 
         Latitude = latitude;
         Longitude = longitude;
@@ -32,13 +32,13 @@ public sealed record GeoPoint : ValueObject
 
     public static Result<GeoPoint> Create(double latitude, double longitude)
     {
-        if (latitude < -90.0 || latitude > 90.0)
+        if (!(latitude is >= -90.0 and <= 90.0))
         {
             return Result<GeoPoint>.Failure(
                 new Error("geopoint.invalid_latitude", "Latitude must be between -90 and 90 degrees."));
         }
 
-        if (longitude < -180.0 || longitude > 180.0)
+        if (!(longitude is >= -180.0 and <= 180.0))
         {
             return Result<GeoPoint>.Failure(
                 new Error("geopoint.invalid_longitude", "Longitude must be between -180 and 180 degrees."));
@@ -74,7 +74,7 @@ public sealed record GeoPoint : ValueObject
 
     public (double MinLatitude, double MaxLatitude, double MinLongitude, double MaxLongitude) GetBoundingBox(double radiusKm)
     {
-        if (radiusKm <= 0)
+        if (!(radiusKm > 0) || double.IsInfinity(radiusKm))
             throw new ArgumentOutOfRangeException(nameof(radiusKm), "Radius must be greater than zero.");
 
         var latitudeDelta = radiusKm / 111.045;

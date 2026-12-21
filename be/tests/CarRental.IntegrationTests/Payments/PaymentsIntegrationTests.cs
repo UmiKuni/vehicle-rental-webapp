@@ -142,7 +142,7 @@ public class PaymentsIntegrationTests : IntegrationTestBase
         checkout.PaymentUrl.Should().Contain($"vnp_TxnRef={checkout.PaymentId:N}");
         checkout.PaymentUrl.Should().Contain("vnp_SecureHash=");
 
-        // 2. Invalid webhook signatures are rejected
+        // 2. Unified mock webhook endpoint is disabled when UseMockGateway is false (PAY-09)
         var badSigResponse = await anonymousClient.PostAsJsonAsync(
             "/api/payments/webhook",
             new PaymentWebhookRequest(
@@ -151,7 +151,12 @@ public class PaymentsIntegrationTests : IntegrationTestBase
                 6_700_000m,
                 "00",
                 "INVALID"));
-        badSigResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        badSigResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using (var disabledBody = JsonDocument.Parse(await badSigResponse.Content.ReadAsStringAsync()))
+        {
+            disabledBody.RootElement.GetProperty("errorCode").GetString()
+                .Should().Be("payment.unified_webhook_disabled");
+        }
 
         var badIpnResponse = await anonymousClient.GetAsync(
             $"/api/payments/webhooks/vnpay?vnp_TmnCode={VnPayTmnCode}&vnp_Amount=670000000&vnp_TxnRef={checkout.PaymentId:N}&vnp_ResponseCode=00&vnp_TransactionStatus=00&vnp_TransactionNo=VNP-TXN-001&vnp_SecureHash=badhash");
@@ -192,6 +197,7 @@ public class PaymentsIntegrationTests : IntegrationTestBase
             var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == PaymentId.From(checkout.PaymentId));
             payment.Status.Should().Be(PaymentStatus.Success);
             payment.GatewayTransactionId.Should().Be("VNP-TXN-001");
+            payment.GatewayPayDate.Should().Be("20261119170500");
 
             var deposit = await db.Deposits.AsNoTracking().SingleAsync(d => d.BookingId == bookingId);
             deposit.Status.Should().Be(DepositStatus.Held);
@@ -540,19 +546,20 @@ public class PaymentsIntegrationTests : IntegrationTestBase
                 "Admin full refund"));
         }
 
+        // PAY-10: BankTransferPaymentGateway.RefundAsync returns Pending (manual bank transfer required),
+        // so BookingCancelled releases the deposit without falsely marking Payment as Refunded.
         var updated = false;
+        Payment? paidSaved = null;
         var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (DateTimeOffset.UtcNow < deadline)
         {
             using var scope = _paymentsFactory!.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
             var expiredSaved = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == expiredPendingPayment.Id);
-            var refundedSaved = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == paidPayment.Id);
+            paidSaved = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == paidPayment.Id);
             var depositSaved = await db.Deposits.AsNoTracking().SingleAsync(d => d.Id == heldDeposit.Id);
 
             if (expiredSaved.Status == PaymentStatus.Failed
-                && refundedSaved.Status == PaymentStatus.Refunded
-                && refundedSaved.RefundedAmount.Amount == 4_000_000
                 && depositSaved.Status == DepositStatus.Released)
             {
                 updated = true;
@@ -563,6 +570,9 @@ public class PaymentsIntegrationTests : IntegrationTestBase
         }
 
         updated.Should().BeTrue();
+        paidSaved.Should().NotBeNull();
+        paidSaved!.Status.Should().Be(PaymentStatus.Success);
+        paidSaved.RefundedAmount.Amount.Should().Be(0L);
     }
 
     private static string BuildSignedVnPayIpnQuery(
@@ -653,7 +663,7 @@ public class PaymentsIntegrationTests : IntegrationTestBase
         public Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(Guid bookingId, Guid ownerId, string reason, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<Result<BookingDetailDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
+        public Task<Result<BookingCancellationResultDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<Result> StartTripAsync(Guid bookingId, DateTimeOffset startedAt, CancellationToken ct = default) =>

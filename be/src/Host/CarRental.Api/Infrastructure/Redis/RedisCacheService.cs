@@ -28,18 +28,35 @@ internal sealed class RedisCacheService : ICacheService
 
     public async Task<T?> GetAsync<T>(string key, CancellationToken ct = default)
     {
+        var (_, value) = await TryGetAsync<T>(key, ct);
+        return value;
+    }
+
+    private async Task<(bool Found, T? Value)> TryGetAsync<T>(string key, CancellationToken ct)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ct.ThrowIfCancellationRequested();
 
+        var redisKey = BuildCacheKey(key);
         var value = await _circuitBreaker.ExecuteAsync(
-            () => _database.StringGetAsync(BuildKey(key)).WaitAsync(ct),
+            () => _database.StringGetAsync(redisKey).WaitAsync(ct),
             () => RedisValue.Null,
             ex => _logger.LogWarning(ex, "Redis cache read failed for key {CacheKey}; treating as cache miss.", key));
 
         if (!value.HasValue)
-            return default;
+            return (false, default);
 
-        return JsonSerializer.Deserialize<T>(value.ToString(), SerializerOptions);
+        try
+        {
+            var deserialized = JsonSerializer.Deserialize<T>(value.ToString(), SerializerOptions);
+            return (true, deserialized);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Failed to deserialize cached value for key {CacheKey}; removing corrupt entry.", key);
+            await RemoveAsync(key, ct);
+            return (false, default);
+        }
     }
 
     public async Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
@@ -52,7 +69,7 @@ internal sealed class RedisCacheService : ICacheService
 
         var payload = JsonSerializer.Serialize(value, SerializerOptions);
         await _circuitBreaker.ExecuteAsync(
-            () => _database.StringSetAsync(BuildKey(key), payload, ttl).WaitAsync(ct),
+            () => _database.StringSetAsync(BuildCacheKey(key), payload, ttl).WaitAsync(ct),
             ex => _logger.LogWarning(ex, "Redis cache write failed for key {CacheKey}; skipping cache population.", key));
     }
 
@@ -65,9 +82,9 @@ internal sealed class RedisCacheService : ICacheService
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
 
-        var cached = await GetAsync<T>(key, ct);
-        if (cached is not null)
-            return cached;
+        var (found, cached) = await TryGetAsync<T>(key, ct);
+        if (found)
+            return cached!;
 
         var created = await factory(ct);
         if (created is not null)
@@ -82,7 +99,7 @@ internal sealed class RedisCacheService : ICacheService
         ct.ThrowIfCancellationRequested();
 
         await _circuitBreaker.ExecuteAsync(
-            () => _database.KeyDeleteAsync(BuildKey(key)).WaitAsync(ct),
+            () => _database.KeyDeleteAsync(BuildCacheKey(key)).WaitAsync(ct),
             ex => _logger.LogWarning(ex, "Redis cache delete failed for key {CacheKey}.", key));
     }
 
@@ -92,7 +109,7 @@ internal sealed class RedisCacheService : ICacheService
         ct.ThrowIfCancellationRequested();
 
         var value = await _circuitBreaker.ExecuteAsync(
-            () => _database.StringGetAsync(BuildKey(key)).WaitAsync(ct),
+            () => _database.StringGetAsync(BuildVersionKey(key)).WaitAsync(ct),
             () => RedisValue.Null,
             ex => _logger.LogWarning(ex, "Redis version read failed for key {VersionKey}; defaulting to 0.", key));
 
@@ -105,12 +122,14 @@ internal sealed class RedisCacheService : ICacheService
         ct.ThrowIfCancellationRequested();
 
         return _circuitBreaker.ExecuteAsync(
-            () => _database.StringIncrementAsync(BuildKey(key)).WaitAsync(ct),
+            () => _database.StringIncrementAsync(BuildVersionKey(key)).WaitAsync(ct),
             () => 0L,
             ex => _logger.LogWarning(ex, "Redis version increment failed for key {VersionKey}; returning 0.", key));
     }
 
-    private string BuildKey(string key) => $"{_prefix}{key}";
+    private string BuildCacheKey(string key) => $"{_prefix}cache:{key}";
+
+    private string BuildVersionKey(string key) => $"{_prefix}ver:{key}";
 
     internal static string NormalizePrefix(string? prefix)
     {

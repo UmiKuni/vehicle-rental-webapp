@@ -124,8 +124,7 @@ internal sealed class SupportApiService : ISupportApi
         }
 
         _dbContext.SupportTickets.Add(ticketResult.Value);
-        await _dbContext.SaveChangesAsync(ct);
-        await PublishDomainEventsAsync(ticketResult.Value, ct);
+        await SaveChangesAndPublishDomainEventsAsync(ticketResult.Value, ct);
         return Result.Success(ToDto(ticketResult.Value));
     }
 
@@ -305,13 +304,12 @@ internal sealed class SupportApiService : ISupportApi
 
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await SaveChangesAndPublishDomainEventsAsync(ticket, ct);
         }
         catch (DbUpdateConcurrencyException)
         {
             return Result.Failure<SupportTicketDto>(SupportErrors.ConcurrencyConflict);
         }
-        await PublishDomainEventsAsync(ticket, ct);
         return Result.Success(ToDto(ticket));
     }
 
@@ -331,11 +329,11 @@ internal sealed class SupportApiService : ISupportApi
         return ticket.CanBeAccessedBy(actorId, isAdmin, isBookingParticipant);
     }
 
-    private async Task PublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
+    private async Task SaveChangesAndPublishDomainEventsAsync(SupportTicket ticket, CancellationToken ct)
     {
         var events = ticket.DomainEvents.OfType<IIntegrationEvent>().ToList();
         ticket.ClearDomainEvents();
-        await _eventOutbox.PublishRangeAsync(events, ct);
+        await _eventOutbox.SaveChangesAndPublishRangeAsync(_dbContext, events, ct);
     }
 
     private static bool IsOwnedEvidenceKey(Guid userId, string? storageKey)

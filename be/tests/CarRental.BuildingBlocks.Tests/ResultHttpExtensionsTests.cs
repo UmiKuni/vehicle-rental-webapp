@@ -46,6 +46,8 @@ public class ResultHttpExtensionsTests
     [InlineData(ErrorType.NotFound, StatusCodes.Status404NotFound, "Resource Not Found")]
     [InlineData(ErrorType.Conflict, StatusCodes.Status409Conflict, "Resource Conflict")]
     [InlineData(ErrorType.Failure, StatusCodes.Status400BadRequest, "Bad Request")]
+    [InlineData(ErrorType.ExternalFailure, StatusCodes.Status502BadGateway, "Bad Gateway")]
+    [InlineData(ErrorType.Internal, StatusCodes.Status500InternalServerError, "Internal Server Error")]
     public void ToProblemResult_MapsErrorTypeToExpectedStatusCodeAndTitle(ErrorType errorType, int expectedStatus, string expectedTitle)
     {
         var error = new Error("test.code", "Detailed error message", errorType);

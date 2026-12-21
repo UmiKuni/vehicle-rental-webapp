@@ -7,6 +7,8 @@ namespace CarRental.Modules.Fleet.Contracts;
 public interface IFleetApi
 {
     Task<Result<VehicleSummaryDto>> GetVehicleSummaryAsync(Guid vehicleId, CancellationToken ct = default);
+    Task<Result<IReadOnlyDictionary<Guid, VehicleSummaryDto>>> GetVehicleSummariesAsync(IReadOnlyCollection<Guid> vehicleIds, CancellationToken ct = default);
+    Task<int> GetVehicleCountAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(VehicleType? vehicleType, CancellationToken ct = default);
     Task<Result<PagedResult<VehicleSummaryDto>>> GetPendingVehiclesAsync(int page = 1, int pageSize = 20, CancellationToken ct = default);

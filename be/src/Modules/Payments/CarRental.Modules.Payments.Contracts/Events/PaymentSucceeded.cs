@@ -10,18 +10,25 @@ public sealed record PaymentSucceeded : IIntegrationEvent
     public Guid BookingId { get; }
     public Guid PaymentId { get; }
     public Money Amount { get; }
+    public Money? RentAmount { get; }
+    public Money? DepositAmount { get; }
+    public Money EffectiveRentAmount => RentAmount ?? Amount;
 
     public PaymentSucceeded(
         Guid eventId,
         DateTimeOffset occurredAt,
         Guid bookingId,
         Guid paymentId,
-        Money amount)
+        Money amount,
+        Money? rentAmount = null,
+        Money? depositAmount = null)
     {
         EventId = eventId;
         OccurredAt = occurredAt;
         BookingId = bookingId;
         PaymentId = paymentId;
         Amount = amount;
+        RentAmount = rentAmount;
+        DepositAmount = depositAmount;
     }
 }

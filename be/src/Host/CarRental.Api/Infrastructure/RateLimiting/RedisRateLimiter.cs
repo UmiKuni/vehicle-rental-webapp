@@ -8,7 +8,7 @@ internal sealed class RedisRateLimiter : IRateLimiter
 {
     private const string FixedWindowScript = """
         local current = redis.call("incr", KEYS[1])
-        if current == 1 then
+        if current == 1 or redis.call("pttl", KEYS[1]) < 0 then
             redis.call("pexpire", KEYS[1], ARGV[1])
         end
         local ttl = redis.call("pttl", KEYS[1])

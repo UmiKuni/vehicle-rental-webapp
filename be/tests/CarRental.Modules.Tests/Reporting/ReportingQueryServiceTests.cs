@@ -63,19 +63,20 @@ public class ReportingQueryServiceTests
             .ReturnsAsync(Result.Success(new PagedResult<AdminUserDto>([], TotalCount: 42, Page: 1, PageSize: 1)));
 
         harness.FleetApiMock
-            .Setup(x => x.GetPublishedVehiclesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result.Success<IReadOnlyList<VehicleSummaryDto>>(
-                [
-                    CreateVehicleSummary(Guid.NewGuid(), Guid.NewGuid(), "51A-11111", "Mazda", "CX-5"),
-                    CreateVehicleSummary(Guid.NewGuid(), Guid.NewGuid(), "51A-22222", "Honda", "Civic")
-                ]));
+            .Setup(x => x.GetVehicleCountAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2);
 
         harness.RepositoryMock
             .Setup(x => x.GetDashboardMetricsAsync(
                 new DateTimeOffset(2026, 10, 31, 17, 0, 0, TimeSpan.Zero),
                 new DateTimeOffset(2026, 11, 30, 17, 0, 0, TimeSpan.Zero),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DashboardProjectionMetrics(ActiveRentals: 5, PendingApprovalBookings: 3, CompletedTripsThisMonth: 12));
+            .ReturnsAsync(new DashboardProjectionMetrics(
+                ActiveRentals: 5,
+                PendingApprovalBookings: 3,
+                CompletedTripsThisMonth: 12,
+                CohortTotalBookingsThisMonth: 4,
+                CohortCancelledBookingsThisMonth: 1));
 
         var day1 = DailyBookingStats.Create(new DateOnly(2026, 11, 1));
         day1.ApplyBookingRequested(new DateTimeOffset(2026, 11, 1, 2, 0, 0, TimeSpan.Zero));
@@ -115,12 +116,12 @@ public class ReportingQueryServiceTests
             .ReturnsAsync(Result.Failure<PagedResult<AdminUserDto>>(Error.Failure("users.unavailable", "Down")));
 
         harness.FleetApiMock
-            .Setup(x => x.GetPublishedVehiclesAsync(It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetVehicleCountAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Transient failure"));
 
         harness.RepositoryMock
             .Setup(x => x.GetDashboardMetricsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DashboardProjectionMetrics(0, 0, 0));
+            .ReturnsAsync(new DashboardProjectionMetrics(0, 0, 0, 0, 0));
 
         harness.RepositoryMock
             .Setup(x => x.GetDailyStatsRangeAsync(It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
@@ -143,11 +144,11 @@ public class ReportingQueryServiceTests
             .Setup(x => x.GetAllUsersAsync(1, 1, null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(new PagedResult<AdminUserDto>([], 1, 1, 1)));
         harness.FleetApiMock
-            .Setup(x => x.GetPublishedVehiclesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result.Success<IReadOnlyList<VehicleSummaryDto>>([]));
+            .Setup(x => x.GetVehicleCountAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0);
         harness.RepositoryMock
             .Setup(x => x.GetDashboardMetricsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DashboardProjectionMetrics(0, 0, 1));
+            .ReturnsAsync(new DashboardProjectionMetrics(0, 0, 1, 0, 0));
 
         var day = DailyBookingStats.Create(new DateOnly(2026, 11, 15));
         day.ApplyPaymentSucceeded(2_555m, Now);
@@ -506,5 +507,38 @@ public class ReportingQueryServiceTests
         rev1.IsSuccess.Should().BeTrue();
         rev2.Value.Should().BeEquivalentTo(rev1.Value);
         repoMock.Verify(x => x.GetOwnerTripsInRangeAsync(ownerId, It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetOwnerRevenueAsync_WithPagination_ShouldReturnPagedTripsAndMetadata()
+    {
+        var harness = CreateHarness();
+        var ownerId = Guid.NewGuid();
+        var trips = Enumerable.Range(1, 3)
+            .Select(i =>
+            {
+                var p = BookingReportProjection.Create(
+                    Guid.NewGuid(), ownerId, Guid.NewGuid(), $"51A-0000{i}", $"Model {i}",
+                    new DateTimeOffset(2026, 11, i, 1, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2026, 11, i + 1, 1, 0, 0, TimeSpan.Zero),
+                    1_000_000m,
+                    new DateTimeOffset(2026, 11, i, 0, 0, 0, TimeSpan.Zero));
+                p.RecordPayment(1_000_000m, new DateTimeOffset(2026, 11, i, 0, 30, 0, TimeSpan.Zero));
+                return p;
+            })
+            .ToList();
+
+        harness.RepositoryMock
+            .Setup(x => x.GetOwnerTripsInRangeAsync(ownerId, It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(trips);
+
+        var result = await harness.Service.GetOwnerRevenueAsync(ownerId, 11, 2026, page: 2, pageSize: 2);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TotalTrips.Should().Be(3);
+        result.Value.Page.Should().Be(2);
+        result.Value.PageSize.Should().Be(2);
+        result.Value.TotalPages.Should().Be(2);
+        result.Value.Trips.Should().ContainSingle();
+        result.Value.GrossRevenue.Should().Be(3_000_000m);
     }
 }

@@ -4,33 +4,44 @@ using Microsoft.Extensions.Options;
 
 namespace CarRental.Api.Infrastructure.RateLimiting;
 
+internal enum RateLimitingPhase
+{
+    All = 0,
+    PreAuth = 1,
+    PostAuth = 2
+}
+
 internal sealed class RateLimitingMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly IRateLimiter _rateLimiter;
     private readonly IOptionsMonitor<RateLimitingOptions> _options;
+    private readonly RateLimitingPhase _phase;
 
     public RateLimitingMiddleware(
         RequestDelegate next,
         IRateLimiter rateLimiter,
-        IOptionsMonitor<RateLimitingOptions> options)
+        IOptionsMonitor<RateLimitingOptions> options,
+        RateLimitingPhase phase = RateLimitingPhase.All)
     {
         _next = next;
         _rateLimiter = rateLimiter;
         _options = options;
+        _phase = phase;
     }
 
     public async Task InvokeAsync(HttpContext context)
     {
         var opts = _options.CurrentValue;
-        if (!opts.Enabled || !HttpMethods.IsPost(context.Request.Method))
+        var method = context.Request.Method;
+        if (!opts.Enabled || (!HttpMethods.IsPost(method) && !HttpMethods.IsGet(method) && !HttpMethods.IsDelete(method)))
         {
             await _next(context);
             return;
         }
 
         var path = (context.Request.Path.Value ?? string.Empty).TrimEnd('/');
-        var match = MatchPolicy(path, opts, context);
+        var match = MatchPolicy(method, path, opts, context, _phase);
         if (match is null)
         {
             await _next(context);
@@ -53,7 +64,6 @@ internal sealed class RateLimitingMiddleware
         {
             context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
             context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
-            context.Response.ContentType = "application/problem+json";
             await context.Response.WriteAsJsonAsync(new
             {
                 type = "about:blank",
@@ -61,7 +71,7 @@ internal sealed class RateLimitingMiddleware
                 status = StatusCodes.Status429TooManyRequests,
                 detail = "Rate limit exceeded. Please retry later.",
                 errorCode = "rate_limit.exceeded"
-            }, context.RequestAborted);
+            }, options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
             return;
         }
 
@@ -69,53 +79,72 @@ internal sealed class RateLimitingMiddleware
     }
 
     private static (string PolicyName, RateLimitPolicyOptions Policy, string PartitionKey)? MatchPolicy(
+        string method,
         string path,
         RateLimitingOptions options,
-        HttpContext context)
+        HttpContext context,
+        RateLimitingPhase phase)
     {
-        if (path.Equals("/api/users/login", StringComparison.OrdinalIgnoreCase))
+        if (phase is RateLimitingPhase.All or RateLimitingPhase.PreAuth)
         {
-            return ("auth-login", options.AuthLogin, $"ip:{ResolveClientIp(context)}");
+            if (HttpMethods.IsPost(method))
+            {
+                if (path.Equals("/api/users/login", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-login", options.AuthLogin, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/register", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-register", options.AuthRegister, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/refresh", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-refresh", options.AuthRefresh, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/forgot-password", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-forgot-password", options.AuthForgotPassword, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/resend-verification", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-resend-verification", options.AuthResendVerification, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/reset-password", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-reset-password", options.AuthResetPassword, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/users/verify-email", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-verify-email", options.AuthVerifyEmail, $"ip:{ResolveClientIp(context)}");
+
+                if (path.StartsWith("/api/users/oauth/", StringComparison.OrdinalIgnoreCase))
+                    return ("auth-oauth", options.AuthOAuth, $"ip:{ResolveClientIp(context)}");
+
+                if (path.Equals("/api/payments/webhook", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/api/payments/webhooks/stripe", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/api/payments/webhooks/paypal", StringComparison.OrdinalIgnoreCase)
+                    || path.Equals("/api/payments/webhooks/transfer", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ("payments-webhook", options.PaymentsWebhook, $"ip:{ResolveClientIp(context)}");
+                }
+            }
+
+            if (HttpMethods.IsGet(method)
+                && path.Equals("/api/payments/webhooks/vnpay", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("payments-webhook", options.PaymentsWebhook, $"ip:{ResolveClientIp(context)}");
+            }
         }
 
-        if (path.Equals("/api/users/register", StringComparison.OrdinalIgnoreCase))
+        if (phase is RateLimitingPhase.All or RateLimitingPhase.PostAuth)
         {
-            return ("auth-register", options.AuthRegister, $"ip:{ResolveClientIp(context)}");
-        }
+            if (HttpMethods.IsPost(method))
+            {
+                if (path.Equals("/api/bookings", StringComparison.OrdinalIgnoreCase))
+                    return ("bookings-create", options.BookingsCreate, ResolveUserOrIpPartition(context));
 
-        if (path.Equals("/api/users/refresh", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("auth-refresh", options.AuthRefresh, $"ip:{ResolveClientIp(context)}");
-        }
+                if (path.Equals("/api/payments/checkout", StringComparison.OrdinalIgnoreCase))
+                    return ("payments-checkout", options.PaymentsCheckout, ResolveUserOrIpPartition(context));
+            }
 
-        if (path.Equals("/api/users/forgot-password", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("auth-forgot-password", options.AuthForgotPassword, $"ip:{ResolveClientIp(context)}");
-        }
-
-        if (path.Equals("/api/users/resend-verification", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("auth-resend-verification", options.AuthResendVerification, $"ip:{ResolveClientIp(context)}");
-        }
-
-        if (path.Equals("/api/users/reset-password", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("auth-reset-password", options.AuthResetPassword, $"ip:{ResolveClientIp(context)}");
-        }
-
-        if (path.StartsWith("/api/users/oauth/", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("auth-oauth", options.AuthOAuth, $"ip:{ResolveClientIp(context)}");
-        }
-
-        if (path.Equals("/api/bookings", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("bookings-create", options.BookingsCreate, ResolveUserOrIpPartition(context));
-        }
-
-        if (path.Equals("/api/payments/checkout", StringComparison.OrdinalIgnoreCase))
-        {
-            return ("payments-checkout", options.PaymentsCheckout, ResolveUserOrIpPartition(context));
+            if ((HttpMethods.IsPost(method) || HttpMethods.IsDelete(method))
+                && path.StartsWith("/api/users/me/oauth/", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("auth-oauth-link", options.AuthOAuthLink, ResolveUserOrIpPartition(context));
+            }
         }
 
         return null;
@@ -129,15 +158,6 @@ internal sealed class RateLimitingMiddleware
             : $"ip:{ResolveClientIp(context)}";
     }
 
-    private static string ResolveClientIp(HttpContext context)
-    {
-        if (context.Request.Headers.TryGetValue("X-Forwarded-For", out var forwarded))
-        {
-            var first = forwarded.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(first))
-                return first;
-        }
-
-        return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    }
+    private static string ResolveClientIp(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }

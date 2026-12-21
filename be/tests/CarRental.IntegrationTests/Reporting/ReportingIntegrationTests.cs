@@ -267,4 +267,151 @@ public class ReportingIntegrationTests : IntegrationTestBase
         var invalidRangeResponse = await adminClient.GetAsync("/api/reporting/daily-stats?from=2026-11-10&to=2026-11-05");
         invalidRangeResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task EventDriven_P1ReportingFixes_ShouldExcludeDeposit_AllowSignedCrossDayRefund_AndHandleOutOfOrderAndTerminalEvents()
+    {
+        var (_, ownerId) = await CreateAuthenticatedOwnerClientAsync(
+            "owner_reporting_p1@example.com",
+            "0908881199",
+            taxCode: "0102030495");
+        var (_, customerId) = await CreateAuthenticatedCustomerClientAsync(
+            "customer_reporting_p1@example.com",
+            "0908882299");
+        var vehicleId = await SeedVehicleAsync(ownerId, "51K-889.95");
+
+        var day1 = new DateTimeOffset(2026, 1, 10, 10, 0, 0, TimeSpan.Zero);
+        var day2 = day1.AddDays(1);
+        var day1Bucket = DailyBookingStats.ToBucketDate(day1);
+        var day2Bucket = DailyBookingStats.ToBucketDate(day2);
+
+        var bookingId = Guid.NewGuid();
+        var sentinelBookingId = Guid.NewGuid();
+
+        // 1. Out-of-order (RPT-03) + rent-only revenue (RPT-01):
+        // PaymentSucceeded arrives BEFORE BookingRequested with 2M rent + 3M deposit.
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new PaymentSucceeded(
+                Guid.NewGuid(),
+                day1,
+                bookingId,
+                Guid.NewGuid(),
+                amount: new Money(5_000_000L, "VND"),
+                rentAmount: new Money(2_000_000L, "VND"),
+                depositAmount: new Money(3_000_000L, "VND")));
+        }
+
+        await WaitForConditionAsync(db =>
+            db.BookingReportProjections.AsNoTracking().AnyAsync(p =>
+                p.Id == bookingId && p.PaidAmount == 2_000_000m));
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+            var statDay1 = await db.DailyBookingStats.AsNoTracking().SingleAsync(s => s.Id == day1Bucket);
+            statDay1.TotalRevenue.Should().Be(2_000_000m);
+        }
+
+        // 2. BookingRequested arrives late -> backfills metadata without clobbering PaidAmount or Paid status
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new BookingRequested(
+                Guid.NewGuid(),
+                day1,
+                bookingId,
+                customerId,
+                ownerId,
+                vehicleId,
+                DateTimeRange.Create(day1.AddHours(2), day1.AddDays(2)).Value,
+                new Money(2_000_000L, "VND"),
+                new Money(3_000_000L, "VND")));
+        }
+
+        await WaitForConditionAsync(db =>
+            db.BookingReportProjections.AsNoTracking().AnyAsync(p =>
+                p.Id == bookingId
+                && p.OwnerId == ownerId
+                && p.VehicleId == vehicleId));
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+            var proj = await db.BookingReportProjections.AsNoTracking().SingleAsync(p => p.Id == bookingId);
+            proj.PaidAmount.Should().Be(2_000_000m);
+            proj.Status.Should().Be(BookingProjectionStatus.Paid);
+        }
+
+        // 3. Cross-day signed refund (RPT-02): refund on day2 with no prior revenue persists -500,000 VND
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new PaymentRefunded(
+                Guid.NewGuid(),
+                day2,
+                bookingId,
+                Guid.NewGuid(),
+                new Money(500_000L, "VND"),
+                IsFullRefund: false,
+                "Cross-day partial refund"));
+        }
+
+        await WaitForConditionAsync(async db =>
+        {
+            var proj = await db.BookingReportProjections.AsNoTracking().SingleAsync(p => p.Id == bookingId);
+            var statDay2 = await db.DailyBookingStats.AsNoTracking().SingleOrDefaultAsync(s => s.Id == day2Bucket);
+            return proj.PaidAmount == 1_500_000m && statDay2 is not null && statDay2.TotalRevenue == -500_000m;
+        });
+
+        // 4. Terminal status protection (RPT-03): late BookingExpired must NOT overwrite Completed
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new BookingCompleted(
+                Guid.NewGuid(),
+                day2.AddHours(1),
+                bookingId,
+                vehicleId,
+                customerId,
+                ownerId));
+        }
+
+        await WaitForConditionAsync(db =>
+            db.BookingReportProjections.AsNoTracking().AnyAsync(p =>
+                p.Id == bookingId && p.Status == BookingProjectionStatus.Completed));
+
+        using (var scope = CreateScope())
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.PublishAsync(new BookingExpired(
+                Guid.NewGuid(),
+                day2.AddHours(2),
+                bookingId,
+                "Late expiration event"));
+
+            // Sentinel message on sequential reporting-events queue ensures BookingExpired has been processed
+            await bus.PublishAsync(new BookingRequested(
+                Guid.NewGuid(),
+                day2.AddHours(3),
+                sentinelBookingId,
+                customerId,
+                ownerId,
+                vehicleId,
+                DateTimeRange.Create(day2.AddDays(5), day2.AddDays(6)).Value,
+                new Money(1_000_000L, "VND"),
+                new Money(500_000L, "VND")));
+        }
+
+        await WaitForConditionAsync(db =>
+            db.BookingReportProjections.AsNoTracking().AnyAsync(p => p.Id == sentinelBookingId));
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReportingDbContext>();
+            var proj = await db.BookingReportProjections.AsNoTracking().SingleAsync(p => p.Id == bookingId);
+            proj.Status.Should().Be(BookingProjectionStatus.Completed);
+        }
+    }
 }

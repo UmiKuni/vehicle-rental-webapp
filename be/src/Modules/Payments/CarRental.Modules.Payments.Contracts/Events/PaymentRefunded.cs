@@ -10,4 +10,10 @@ public sealed record PaymentRefunded(
     Guid PaymentId,
     Money RefundedAmount,
     bool IsFullRefund,
-    string Reason) : IntegrationEvent(EventId, OccurredAt);
+    string Reason,
+    Money? RentRefundedAmount = null,
+    bool IsLatePaymentRefund = false) : IntegrationEvent(EventId, OccurredAt)
+{
+    public Money EffectiveRentRefundedAmount =>
+        IsLatePaymentRefund ? Money.Zero(RefundedAmount.Currency) : (RentRefundedAmount ?? RefundedAmount);
+}

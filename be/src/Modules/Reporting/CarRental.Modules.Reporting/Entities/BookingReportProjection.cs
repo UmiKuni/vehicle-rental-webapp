@@ -98,10 +98,36 @@ internal sealed class BookingReportProjection : Entity<Guid>
             createdAt);
     }
 
-    public void SetVehicleInfo(string plate, string model)
+    public static BookingReportProjection CreateStub(Guid bookingId, DateTimeOffset timestamp) =>
+        new(
+            bookingId,
+            ownerId: Guid.Empty,
+            vehicleId: Guid.Empty,
+            vehiclePlate: string.Empty,
+            vehicleModel: string.Empty,
+            startTime: timestamp,
+            endTime: timestamp,
+            rentAmount: 0m,
+            createdAt: timestamp);
+
+    public void PopulateFromBookingRequested(
+        Guid ownerId,
+        Guid vehicleId,
+        string vehiclePlate,
+        string vehicleModel,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        decimal rentAmount,
+        DateTimeOffset createdAt)
     {
-        VehiclePlate = plate;
-        VehicleModel = model;
+        OwnerId = ownerId;
+        VehicleId = vehicleId;
+        VehiclePlate = vehiclePlate;
+        VehicleModel = vehicleModel;
+        StartTime = startTime;
+        EndTime = endTime;
+        RentAmount = rentAmount;
+        CreatedAt = createdAt;
     }
 
     public void MarkConfirmed()
@@ -146,25 +172,43 @@ internal sealed class BookingReportProjection : Entity<Guid>
 
     public void MarkCompleted(DateTimeOffset completedAt)
     {
+        if (IsTerminal(Status))
+            return;
+
         CompletedAt ??= completedAt;
         Status = BookingProjectionStatus.Completed;
     }
 
     public void MarkCancelled(DateTimeOffset cancelledAt)
     {
+        if (IsTerminal(Status))
+            return;
+
         CancelledAt ??= cancelledAt;
         Status = BookingProjectionStatus.Cancelled;
     }
 
     public void MarkRejected()
     {
+        if (Status != BookingProjectionStatus.Pending)
+            return;
+
         Status = BookingProjectionStatus.Rejected;
     }
 
     public void MarkExpired()
     {
+        if (Status is not (BookingProjectionStatus.Pending or BookingProjectionStatus.Confirmed))
+            return;
+
         Status = BookingProjectionStatus.Expired;
     }
+
+    private static bool IsTerminal(string status) =>
+        status is BookingProjectionStatus.Completed
+            or BookingProjectionStatus.Cancelled
+            or BookingProjectionStatus.Rejected
+            or BookingProjectionStatus.Expired;
 
     public static decimal CalculatePlatformCommission(decimal grossAmount) =>
         Math.Round(Math.Max(0m, grossAmount) * PlatformCommissionRate, 0);

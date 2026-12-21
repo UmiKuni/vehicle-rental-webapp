@@ -49,7 +49,20 @@ internal sealed class RefundPaymentRequestValidator : AbstractValidator<RefundPa
         RuleFor(x => x.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r))
             .WithErrorCode(PaymentsErrors.RefundReasonRequired.Code)
-            .WithMessage(PaymentsErrors.RefundReasonRequired.Message);
+            .WithMessage(PaymentsErrors.RefundReasonRequired.Message)
+            .MaximumLength(500)
+            .WithErrorCode(PaymentsErrors.RefundReasonTooLong.Code)
+            .WithMessage(PaymentsErrors.RefundReasonTooLong.Message);
+    }
+}
+
+internal sealed class ReleaseDepositRequestValidator : AbstractValidator<ReleaseDepositRequest>
+{
+    public ReleaseDepositRequestValidator()
+    {
+        RuleFor(x => x.Note)
+            .MaximumLength(500)
+            .When(x => x.Note is not null);
     }
 }
 

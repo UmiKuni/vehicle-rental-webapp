@@ -11,6 +11,8 @@ internal class PaymentsDbContext : DbContext
     public DbSet<Deposit> Deposits => Set<Deposit>();
     public DbSet<WebhookInbox> WebhookInboxes => Set<WebhookInbox>();
     public DbSet<LatePaymentRefund> LatePaymentRefunds => Set<LatePaymentRefund>();
+    public DbSet<PendingRefund> PendingRefunds => Set<PendingRefund>();
+    public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
 
     public PaymentsDbContext(DbContextOptions<PaymentsDbContext> options) : base(options)
     {

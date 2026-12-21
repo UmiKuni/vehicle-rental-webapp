@@ -21,6 +21,12 @@ internal sealed class PricingPlanVersionConfiguration : IEntityTypeConfiguration
 
         builder.HasIndex(v => v.VehicleId);
 
+        builder.Property(v => v.Currency)
+            .HasMaxLength(8)
+            .IsRequired()
+            .HasDefaultValue("VND")
+            .HasColumnName("currency");
+
         builder.Property(v => v.Config)
             .HasColumnType("jsonb")
             .IsRequired()

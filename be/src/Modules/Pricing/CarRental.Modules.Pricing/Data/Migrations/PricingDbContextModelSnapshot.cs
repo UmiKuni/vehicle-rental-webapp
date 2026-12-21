@@ -26,7 +26,6 @@ namespace CarRental.Modules.Pricing.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Pricing.Entities.FeeRule", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -51,7 +50,6 @@ namespace CarRental.Modules.Pricing.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Pricing.Entities.PricingPlan", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -74,7 +72,6 @@ namespace CarRental.Modules.Pricing.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Pricing.Entities.PricingPlanVersion", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -86,6 +83,14 @@ namespace CarRental.Modules.Pricing.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("VND")
+                        .HasColumnName("currency");
 
                     b.Property<Guid>("VehicleId")
                         .HasColumnType("uuid")

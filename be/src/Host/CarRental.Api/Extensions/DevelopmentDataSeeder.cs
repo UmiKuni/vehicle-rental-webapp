@@ -1,4 +1,5 @@
 using CarRental.BuildingBlocks.Domain.ValueObjects;
+using CarRental.BuildingBlocks.Storage;
 using CarRental.Modules.Audit.Data;
 using CarRental.Modules.Audit.Entities;
 using CarRental.Modules.Availability.Contracts.Enums;
@@ -45,6 +46,8 @@ public static class DevelopmentDataSeeder
     private const string SeedPassword = "Password123!";
     private static readonly Guid AdminId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static readonly Guid SeedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000301");
+    private static readonly Guid SeedCompletedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000302");
+    private static readonly byte[] MinimalJpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9];
     private static readonly (
         string Email,
         string Phone,
@@ -125,19 +128,21 @@ public static class DevelopmentDataSeeder
             var reporting = services.GetRequiredService<ReportingDbContext>();
             var passwordHasher = services.GetRequiredService<PasswordHasher<object>>();
             var clock = services.GetRequiredService<TimeProvider>();
+            var imageStorage = services.GetService<IImageStorage>();
 
             await SeedAdminAsync(users, passwordHasher);
             var owner = await SeedOwnerAsync(users, passwordHasher);
             var customer = await SeedCustomerAsync(users, passwordHasher);
             await SeedAdditionalCustomersAsync(users, passwordHasher);
-            await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock);
-            await RebuildSearchProjectionAsync(fleet, pricing, search, clock);
+            await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock, imageStorage);
             var vehicle = await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
             var booking = await SeedBookingAsync(bookings, owner.Id.Value, customer.Id.Value, vehicle.Id.Value, clock);
+            var completedBooking = await SeedCompletedBookingAsync(bookings, owner.Id.Value, customer.Id.Value, vehicle.Id.Value, clock);
             await SeedAvailabilityAsync(availability, booking, vehicle.Id.Value, clock);
             await SeedPaymentsAsync(payments, bookings, booking, clock);
             await SeedHandoverAsync(handover, booking, vehicle.Id.Value, customer.Id.Value, owner.Id.Value);
-            await SeedReviewsAsync(reviews, booking, vehicle.Id.Value, customer.Id.Value, clock);
+            await SeedReviewsAsync(reviews, completedBooking, vehicle.Id.Value, customer.Id.Value, clock);
+            await RebuildSearchProjectionAsync(fleet, pricing, reviews, search, clock);
             await SeedSupportAsync(support, booking, customer.Id.Value, clock);
             await SeedNotificationsAsync(notifications, customer.Id.Value, clock);
             await SeedAuditAsync(audit, owner.Id.Value, booking.Id.Value, clock);
@@ -373,6 +378,66 @@ public static class DevelopmentDataSeeder
         return booking;
     }
 
+    private static async Task<Booking> SeedCompletedBookingAsync(
+        BookingDbContext db,
+        Guid ownerId,
+        Guid customerId,
+        Guid vehicleId,
+        TimeProvider clock)
+    {
+        var existing = await db.Bookings.FirstOrDefaultAsync(item => item.Id == BookingId.From(SeedCompletedBookingId));
+        if (existing is not null)
+            return existing;
+
+        var now = clock.GetUtcNow();
+        var requestTime = now.AddDays(-7);
+        var period = new DateTimeRange(now.AddDays(-5), now.AddDays(-2));
+        CancellationRefundTierInput[] policyTiers =
+        [
+            new(48, 100m),
+            new(24, 50m),
+            new(0, 0m)
+        ];
+
+        var result = Booking.Request(
+            customerId,
+            ownerId,
+            vehicleId,
+            period,
+            "Seed pickup - District 1",
+            Money.Of(1_950_000),
+            null,
+            Money.Of(2_000_000),
+            policyTiers,
+            requestTime,
+            BookingId.From(SeedCompletedBookingId),
+            purpose: RentalPurpose.Personal,
+            purposeNote: "Seed completed trip for review");
+        if (result.IsFailure)
+            throw new InvalidOperationException($"Could not create seed completed booking: {result.Error.Message}");
+
+        var booking = result.Value;
+        var approvalResult = booking.Approve(ownerId, requestTime.AddMinutes(30));
+        if (approvalResult.IsFailure)
+            throw new InvalidOperationException($"Could not approve seed completed booking: {approvalResult.Error.Message}");
+
+        var paidResult = booking.MarkPaid(Guid.CreateVersion7(), requestTime.AddHours(1));
+        if (paidResult.IsFailure)
+            throw new InvalidOperationException($"Could not mark seed completed booking paid: {paidResult.Error.Message}");
+
+        var startResult = booking.StartTrip(period.Start);
+        if (startResult.IsFailure)
+            throw new InvalidOperationException($"Could not start seed completed booking: {startResult.Error.Message}");
+
+        var completeResult = booking.CompleteTrip(period.End);
+        if (completeResult.IsFailure)
+            throw new InvalidOperationException($"Could not complete seed completed booking: {completeResult.Error.Message}");
+
+        db.Bookings.Add(booking);
+        await db.SaveChangesAsync();
+        return booking;
+    }
+
     private static async Task SeedAvailabilityAsync(
         AvailabilityDbContext db,
         Booking booking,
@@ -577,7 +642,7 @@ public static class DevelopmentDataSeeder
                 1_950_000m,
                 booking.CreatedAt);
             projection.MarkConfirmed();
-            projection.RecordPayment(3_950_000m, booking.UpdatedAt);
+            projection.RecordPayment(1_950_000m, booking.UpdatedAt);
 
             db.BookingReportProjections.Add(projection);
             changed = true;
@@ -591,7 +656,8 @@ public static class DevelopmentDataSeeder
         FleetDbContext fleet,
         PricingDbContext pricing,
         Guid ownerId,
-        TimeProvider clock)
+        TimeProvider clock,
+        IImageStorage? imageStorage)
     {
         foreach (var brand in Brands)
         {
@@ -891,11 +957,26 @@ public static class DevelopmentDataSeeder
             depositAmount: 1_500_000,
             kmLimit: 180,
             hourlyRate: 45_000);
+
+        if (imageStorage is InMemoryImageStorage inMemoryStorage)
+        {
+            var seededImages = await fleet.Vehicles
+                .AsNoTracking()
+                .Include(v => v.Images)
+                .SelectMany(v => v.Images.Select(i => i.StorageKey))
+                .Where(k => k.StartsWith("seed/"))
+                .ToListAsync();
+            foreach (var key in seededImages)
+            {
+                inMemoryStorage.SeedIfMissing(key, MinimalJpegBytes, "image/jpeg", StorageVisibility.Public);
+            }
+        }
     }
 
     private static async Task RebuildSearchProjectionAsync(
         FleetDbContext fleet,
         PricingDbContext pricing,
+        ReviewsDbContext reviews,
         SearchDbContext search,
         TimeProvider clock)
     {
@@ -912,6 +993,9 @@ public static class DevelopmentDataSeeder
         var pricingPlans = await pricing.PricingPlans
             .AsNoTracking()
             .ToDictionaryAsync(plan => plan.VehicleId);
+        var ratingSummaries = await reviews.RatingSummaries
+            .AsNoTracking()
+            .ToDictionaryAsync(summary => summary.VehicleId);
 
         foreach (var vehicle in vehicles)
         {
@@ -936,9 +1020,16 @@ public static class DevelopmentDataSeeder
                 vehicle.Address,
                 now,
                 vehicle.VehicleType.ToString());
-            document.ApplyPrice(
-                Math.Min(plan.WeekdayRate.Amount, plan.WeekendRate.Amount),
-                now);
+            var dailyMin = Math.Min(plan.WeekdayRate.Amount, plan.WeekendRate.Amount);
+            var effectiveMin = plan.HourlyRate is not null
+                ? Math.Min(dailyMin, plan.HourlyRate.Amount <= long.MaxValue / 24 ? plan.HourlyRate.Amount * 24 : dailyMin)
+                : dailyMin;
+            document.ApplyPrice(effectiveMin, now);
+
+            if (ratingSummaries.TryGetValue(vehicle.Id.Value, out var summary))
+            {
+                document.ApplyRating(summary.AverageRating, summary.TotalReviews, now);
+            }
         }
 
         await search.SaveChangesAsync();
@@ -980,9 +1071,16 @@ public static class DevelopmentDataSeeder
                 throw new InvalidOperationException($"Could not create seed vehicle {plateNumber}: {result.Error.Message}");
 
             vehicle = result.Value;
-            vehicle.AddImage($"seed/{plateNumber}/front.jpg");
-            vehicle.AddImage($"seed/{plateNumber}/interior.jpg");
-            vehicle.AddImage($"seed/{plateNumber}/rear.jpg");
+            string[] imageKeys =
+            [
+                $"seed/{plateNumber}/front.jpg",
+                $"seed/{plateNumber}/interior.jpg",
+                $"seed/{plateNumber}/rear.jpg"
+            ];
+            foreach (var imageKey in imageKeys)
+            {
+                vehicle.AddImage(imageKey);
+            }
 
             var submitResult = vehicle.SubmitForApproval();
             if (submitResult.IsFailure)

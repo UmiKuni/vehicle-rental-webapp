@@ -11,6 +11,7 @@ using Wolverine.Attributes;
 namespace CarRental.Modules.Search.EventHandlers;
 
 [WolverineHandler]
+[StickyHandler("search-events")]
 public sealed class SearchEventHandlers
 {
     public async Task Handle(

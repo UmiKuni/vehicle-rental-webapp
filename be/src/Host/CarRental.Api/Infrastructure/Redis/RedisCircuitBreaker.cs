@@ -23,6 +23,7 @@ internal sealed class RedisCircuitBreaker : IDisposable
     private int _consecutiveFailures;
     private DateTimeOffset _openedUntilUtc;
     private bool _halfOpenProbeInFlight;
+    private long _epoch;
 
     public RedisCircuitBreaker(
         IOptions<RedisOptions> options,
@@ -57,7 +58,10 @@ internal sealed class RedisCircuitBreaker : IDisposable
         }
     }
 
-    public bool TryEnter(out bool isHalfOpenProbe)
+    public bool TryEnter(out bool isHalfOpenProbe) =>
+        TryEnter(out isHalfOpenProbe, out _);
+
+    public bool TryEnter(out bool isHalfOpenProbe, out long epoch)
     {
         lock (_gate)
         {
@@ -65,6 +69,7 @@ internal sealed class RedisCircuitBreaker : IDisposable
             {
                 case RedisCircuitState.Closed:
                     isHalfOpenProbe = false;
+                    epoch = _epoch;
                     return true;
 
                 case RedisCircuitState.Open:
@@ -72,27 +77,33 @@ internal sealed class RedisCircuitBreaker : IDisposable
                     {
                         _state = RedisCircuitState.HalfOpen;
                         _halfOpenProbeInFlight = true;
+                        _epoch++;
+                        epoch = _epoch;
                         isHalfOpenProbe = true;
                         _logger.LogInformation("Redis circuit breaker transitioning to HalfOpen to probe connection.");
                         return true;
                     }
 
                     isHalfOpenProbe = false;
+                    epoch = _epoch;
                     return false;
 
                 case RedisCircuitState.HalfOpen:
                     if (_halfOpenProbeInFlight)
                     {
                         isHalfOpenProbe = false;
+                        epoch = _epoch;
                         return false;
                     }
 
                     _halfOpenProbeInFlight = true;
                     isHalfOpenProbe = true;
+                    epoch = _epoch;
                     return true;
 
                 default:
                     isHalfOpenProbe = false;
+                    epoch = _epoch;
                     return false;
             }
         }
@@ -100,15 +111,33 @@ internal sealed class RedisCircuitBreaker : IDisposable
 
     public void RecordSuccess()
     {
+        long epoch;
+        lock (_gate)
+        {
+            epoch = _epoch;
+        }
+
+        RecordSuccess(epoch);
+    }
+
+    public void RecordSuccess(long epoch)
+    {
         var closedFromNonClosed = false;
         lock (_gate)
         {
+            if (epoch != _epoch)
+                return;
+
             if (_state != RedisCircuitState.Closed || _consecutiveFailures > 0 || _halfOpenProbeInFlight)
             {
                 closedFromNonClosed = _state != RedisCircuitState.Closed;
                 _state = RedisCircuitState.Closed;
                 _consecutiveFailures = 0;
                 _halfOpenProbeInFlight = false;
+                if (closedFromNonClosed)
+                {
+                    _epoch++;
+                }
             }
         }
 
@@ -120,18 +149,33 @@ internal sealed class RedisCircuitBreaker : IDisposable
 
     public void RecordFailure(Exception exception)
     {
+        long epoch;
+        lock (_gate)
+        {
+            epoch = _epoch;
+        }
+
+        RecordFailure(exception, epoch);
+    }
+
+    public void RecordFailure(Exception exception, long epoch)
+    {
         var opened = false;
         var reOpenedFromHalfOpen = false;
         DateTimeOffset openedUntilUtc = default;
 
         lock (_gate)
         {
+            if (epoch != _epoch)
+                return;
+
             if (_state == RedisCircuitState.HalfOpen)
             {
                 _state = RedisCircuitState.Open;
                 _halfOpenProbeInFlight = false;
                 openedUntilUtc = _clock.GetUtcNow().Add(_breakDuration);
                 _openedUntilUtc = openedUntilUtc;
+                _epoch++;
                 reOpenedFromHalfOpen = true;
             }
             else if (_state == RedisCircuitState.Closed)
@@ -142,6 +186,7 @@ internal sealed class RedisCircuitBreaker : IDisposable
                     _state = RedisCircuitState.Open;
                     openedUntilUtc = _clock.GetUtcNow().Add(_breakDuration);
                     _openedUntilUtc = openedUntilUtc;
+                    _epoch++;
                     opened = true;
                 }
             }
@@ -166,11 +211,25 @@ internal sealed class RedisCircuitBreaker : IDisposable
 
     public void RecordCancellation(bool isHalfOpenProbe)
     {
+        long epoch;
+        lock (_gate)
+        {
+            epoch = _epoch;
+        }
+
+        RecordCancellation(isHalfOpenProbe, epoch);
+    }
+
+    public void RecordCancellation(bool isHalfOpenProbe, long epoch)
+    {
         if (!isHalfOpenProbe)
             return;
 
         lock (_gate)
         {
+            if (epoch != _epoch)
+                return;
+
             if (_state == RedisCircuitState.HalfOpen)
             {
                 _halfOpenProbeInFlight = false;
@@ -186,20 +245,20 @@ internal sealed class RedisCircuitBreaker : IDisposable
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(fallback);
 
-        if (!TryEnter(out var isHalfOpenProbe))
+        if (!TryEnter(out var isHalfOpenProbe, out var epoch))
             return fallback();
 
         var settled = false;
         try
         {
             var result = await action();
-            RecordSuccess();
+            RecordSuccess(epoch);
             settled = true;
             return result;
         }
         catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
         {
-            RecordFailure(ex);
+            RecordFailure(ex, epoch);
             settled = true;
             onFailure?.Invoke(ex);
             return fallback();
@@ -207,7 +266,7 @@ internal sealed class RedisCircuitBreaker : IDisposable
         finally
         {
             if (!settled)
-                RecordCancellation(isHalfOpenProbe);
+                RecordCancellation(isHalfOpenProbe, epoch);
         }
     }
 
@@ -217,34 +276,49 @@ internal sealed class RedisCircuitBreaker : IDisposable
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        if (!TryEnter(out var isHalfOpenProbe))
+        if (!TryEnter(out var isHalfOpenProbe, out var epoch))
             return;
 
         var settled = false;
         try
         {
             await action();
-            RecordSuccess();
+            RecordSuccess(epoch);
             settled = true;
         }
         catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
         {
-            RecordFailure(ex);
+            RecordFailure(ex, epoch);
             settled = true;
             onFailure?.Invoke(ex);
         }
         finally
         {
             if (!settled)
-                RecordCancellation(isHalfOpenProbe);
+                RecordCancellation(isHalfOpenProbe, epoch);
         }
     }
 
     private void OnConnectionRestored(object? sender, ConnectionFailedEventArgs args)
     {
-        if (args.ConnectionType == ConnectionType.Interactive)
+        if (args.ConnectionType != ConnectionType.Interactive)
+            return;
+
+        var movedToHalfOpen = false;
+        lock (_gate)
         {
-            RecordSuccess();
+            if (_state == RedisCircuitState.Open)
+            {
+                _state = RedisCircuitState.HalfOpen;
+                _halfOpenProbeInFlight = false;
+                _epoch++;
+                movedToHalfOpen = true;
+            }
+        }
+
+        if (movedToHalfOpen)
+        {
+            _logger.LogInformation("Redis connection restored; transitioning circuit breaker from Open to HalfOpen for probe.");
         }
     }
 
