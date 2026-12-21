@@ -44,11 +44,6 @@ internal class HandoverContext : Entity<Guid>
         OverKmFeePerKm = overKmFeePerKm;
     }
 
-    public void Deactivate()
-    {
-        IsActive = false;
-    }
-
     public int GetBillableDays() =>
         Math.Max(1, (int)Math.Ceiling((EndTime - StartTime).TotalDays));
 }

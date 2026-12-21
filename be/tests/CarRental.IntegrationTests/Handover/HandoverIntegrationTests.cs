@@ -583,9 +583,9 @@ public class HandoverIntegrationTests : IntegrationTestBase
         {
             var paymentsDb = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
             var deposit = await paymentsDb.Deposits.AsNoTracking().SingleAsync(d => d.BookingId == bookingId);
-            deposit.Status.Should().Be(DepositStatus.Deducted);
+            deposit.Status.Should().Be(DepositStatus.Held);
             deposit.DeductedAmount.Amount.Should().Be(750_000);
-            deposit.GetRefundedAmount().Amount.Should().Be(4_250_000);
+            deposit.GetRefundedAmount().Amount.Should().Be(0);
             deposit.Notes.Should().Contain("750000");
         }
     }
@@ -708,7 +708,7 @@ public class HandoverIntegrationTests : IntegrationTestBase
         public Task<Result<BookingCancellationResultDto>> OwnerCancelAsync(Guid bookingId, Guid ownerId, string reason, CancellationToken ct = default) =>
             throw new NotImplementedException();
 
-        public Task<Result<BookingDetailDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
+        public Task<Result<BookingCancellationResultDto>> AdminCancelAsync(Guid bookingId, Guid adminId, string reason, string penaltyParty, CancellationToken ct = default) =>
             throw new NotImplementedException();
 
         public Task<Result> MarkPaidAsync(Guid bookingId, Guid paymentId, DateTimeOffset paidAt, CancellationToken ct = default) =>

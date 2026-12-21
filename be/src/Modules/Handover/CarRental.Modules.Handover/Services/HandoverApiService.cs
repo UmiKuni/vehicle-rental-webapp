@@ -63,15 +63,13 @@ internal sealed class HandoverApiService : IHandoverApi
         if (!TryParseEnum(request.Type, out HandoverType type))
             return HandoverErrors.InvalidType;
 
-        var authResult = await EnsureParticipantAsync(request.BookingId, actorId, isAdmin: false, ct);
-        if (authResult.IsFailure)
-            return authResult.Error;
-
         var detailsResult = await _bookingApi.GetRentalDetailsAsync(request.BookingId, ct);
         if (detailsResult.IsFailure)
             return detailsResult.Error;
 
         var details = detailsResult.Value;
+        if (actorId != details.CustomerId && actorId != details.OwnerId)
+            return HandoverErrors.NotParticipant;
 
         var existing = await _repository.GetByBookingAndTypeAsync(request.BookingId, type, ct);
         if (existing is not null)
@@ -157,6 +155,13 @@ internal sealed class HandoverApiService : IHandoverApi
         if (authResult.IsFailure)
             return authResult.Error;
 
+        if (handover.Type == HandoverType.Return)
+        {
+            var pickup = await _repository.GetByBookingAndTypeAsync(handover.BookingId, HandoverType.Pickup, ct);
+            if (pickup?.Condition is not null && request.Odo < pickup.Condition.Odometer)
+                return HandoverErrors.OdometerDecreased(request.Odo, pickup.Condition.Odometer);
+        }
+
         var result = handover.SetCondition(request.Odo, request.FuelLevel, request.DamageNote);
         if (result.IsFailure)
             return result.Error;
@@ -185,7 +190,7 @@ internal sealed class HandoverApiService : IHandoverApi
 
         var previousStorageKey = handover.Photos.FirstOrDefault(p => p.Corner == corner)?.StorageKey;
 
-        var result = handover.AddPhoto(corner, request.StorageKey, request.FileHash, request.ClientCapturedAt);
+        var result = handover.AddPhoto(corner, request.StorageKey, request.FileHash, request.ClientCapturedAt, _clock.GetUtcNow());
         if (result.IsFailure)
             return result.Error;
 
@@ -251,7 +256,8 @@ internal sealed class HandoverApiService : IHandoverApi
 
         var uploaded = uploadResult.Value;
         var capturedAt = request.ClientCapturedAt ?? _clock.GetUtcNow();
-        var addResult = handover.AddPhoto(corner, uploaded.StorageKey, uploaded.FileHash, capturedAt);
+        var serverNow = _clock.GetUtcNow();
+        var addResult = handover.AddPhoto(corner, uploaded.StorageKey, uploaded.FileHash, capturedAt, serverNow);
         if (addResult.IsFailure)
         {
             await _imageStorage.DeleteAsync(uploaded.StorageKey, StorageVisibility.Private, CancellationToken.None);
@@ -273,6 +279,12 @@ internal sealed class HandoverApiService : IHandoverApi
             _repository.ClearChangeTracker();
             _ = await _imageStorage.DeleteAsync(uploaded.StorageKey, StorageVisibility.Private, CancellationToken.None);
             return HandoverErrors.ConcurrentPhotoUpload;
+        }
+        catch
+        {
+            _repository.ClearChangeTracker();
+            _ = await _imageStorage.DeleteAsync(uploaded.StorageKey, StorageVisibility.Private, CancellationToken.None);
+            throw;
         }
 
         if (!string.IsNullOrWhiteSpace(previousStorageKey)
@@ -313,20 +325,19 @@ internal sealed class HandoverApiService : IHandoverApi
         }
 
         var now = _clock.GetUtcNow();
-        var confirmResult = handover.Confirm(actorId, role, details.CustomerId, details.OwnerId, now, pickupOdometer);
+        var confirmResult = handover.Confirm(actorId, role, details.CustomerId, details.OwnerId, now, pickupOdometer, request.SignatureToken);
         if (confirmResult.IsFailure)
             return confirmResult.Error;
 
-        int? distanceKm = null;
-        HandoverConfirmed? handoverConfirmedEvent = null;
+        var eventsToPublish = new List<CarRental.BuildingBlocks.Messaging.IIntegrationEvent>();
         if (handover.Status == HandoverStatus.Confirmed)
         {
             var syncResult = await SyncBookingOnConfirmedAsync(handover, details, pickupOdometer, now, ct);
             if (syncResult.IsFailure)
                 return syncResult.Error;
 
-            distanceKm = syncResult.Value;
-            handoverConfirmedEvent = new HandoverConfirmed(
+            var (distanceKm, lateEvent) = syncResult.Value;
+            eventsToPublish.Add(new HandoverConfirmed(
                 Guid.CreateVersion7(),
                 now,
                 handover.BookingId,
@@ -334,14 +345,17 @@ internal sealed class HandoverApiService : IHandoverApi
                 handover.Condition!.Odometer,
                 handover.Condition.FuelLevel,
                 now,
-                distanceKm);
+                distanceKm));
+
+            if (lateEvent is not null)
+                eventsToPublish.Add(lateEvent);
         }
 
         try
         {
-            if (handoverConfirmedEvent is not null)
+            if (eventsToPublish.Count > 0)
             {
-                await _eventOutbox.SaveChangesAndPublishAsync(_dbContext, handoverConfirmedEvent, ct);
+                await _eventOutbox.SaveChangesAndPublishRangeAsync(_dbContext, eventsToPublish, ct);
             }
             else
             {
@@ -352,10 +366,17 @@ internal sealed class HandoverApiService : IHandoverApi
         {
             _repository.ClearChangeTracker();
             var reloaded = await _repository.GetByIdAsync(handover.Id, ct);
-            if (reloaded is not null && reloaded.Status == HandoverStatus.Confirmed)
-                return HandoverErrors.AlreadyConfirmed;
+            if (reloaded is not null)
+            {
+                if (reloaded.Status == HandoverStatus.Confirmed
+                    || (role == HandoverConfirmationRole.Customer && reloaded.ConfirmedByCustomerAt.HasValue)
+                    || (role == HandoverConfirmationRole.Owner && reloaded.ConfirmedByOwnerAt.HasValue))
+                {
+                    return HandoverErrors.AlreadyConfirmed;
+                }
+            }
 
-            throw;
+            return HandoverErrors.ConcurrentConfirmation;
         }
 
         return ToDetailDto(handover);
@@ -382,7 +403,7 @@ internal sealed class HandoverApiService : IHandoverApi
         return HandoverErrors.NotParticipant;
     }
 
-    private async Task<Result<int?>> SyncBookingOnConfirmedAsync(
+    private async Task<Result<(int? DistanceKm, VehicleReturnedLate? LateEvent)>> SyncBookingOnConfirmedAsync(
         HandoverEntity handover,
         BookingRentalDetailsDto details,
         int? pickupOdometer,
@@ -390,6 +411,7 @@ internal sealed class HandoverApiService : IHandoverApi
         CancellationToken ct)
     {
         int? distanceKm = handover.CalculateDrivenDistanceKm(pickupOdometer);
+        VehicleReturnedLate? lateEvent = null;
 
         if (handover.Type == HandoverType.Pickup)
         {
@@ -420,29 +442,60 @@ internal sealed class HandoverApiService : IHandoverApi
                 return overKmFeeResult.Error;
 
             var overKmFee = overKmFeeResult.Value;
+            decimal? lateReturnFee = null;
+
+            if (now > context.EndTime.AddMinutes(30))
+            {
+                var lateHours = (int)Math.Ceiling((now - context.EndTime).TotalHours);
+                var dailyRate = details.TotalRentAmount / context.GetBillableDays();
+                var computedLateFee = Math.Round(lateHours * (dailyRate / 24m), 0, MidpointRounding.AwayFromZero);
+                if (computedLateFee > 0m)
+                    lateReturnFee = computedLateFee;
+
+                lateEvent = new VehicleReturnedLate(
+                    Guid.CreateVersion7(),
+                    now,
+                    handover.BookingId,
+                    context.VehicleId,
+                    context.CustomerId,
+                    context.OwnerId,
+                    context.EndTime,
+                    now,
+                    lateHours,
+                    lateReturnFee ?? 0m);
+            }
 
             var completeResult = await _bookingApi.CompleteTripAsync(
                 handover.BookingId,
                 overKmFee > 0 ? overKmFee : null,
+                lateReturnFee > 0 ? lateReturnFee : null,
                 now,
                 ct);
             if (completeResult.IsFailure)
                 return completeResult.Error;
 
-            if (overKmFee is > 0m && _paymentsApi is not null)
+            var totalSurcharge = (overKmFee ?? 0m) + (lateReturnFee ?? 0m);
+            if (totalSurcharge > 0m && _paymentsApi is not null)
             {
                 try
                 {
+                    var surchargeReason = (overKmFee > 0m, lateReturnFee > 0m) switch
+                    {
+                        (true, true) => $"Over-km ({overKmFee:0} VND) and late return ({lateReturnFee:0} VND) surcharges",
+                        (true, false) => $"Over-km surcharge ({overKmFee:0} VND)",
+                        _ => $"Late return surcharge ({lateReturnFee:0} VND)"
+                    };
+
                     var deductResult = await _paymentsApi.DeductDepositForBookingAsync(
                         handover.BookingId,
-                        overKmFee.Value,
-                        $"Over-km surcharge ({overKmFee.Value:0} VND)",
+                        totalSurcharge,
+                        surchargeReason,
                         ct);
                     if (deductResult.IsFailure)
                     {
                         _logger.LogWarning(
-                            "Could not auto-deduct over-km fee ({OverKmFee}) from deposit for Booking {BookingId}: {ErrorCode} {ErrorMessage}",
-                            overKmFee.Value,
+                            "Could not auto-deduct surcharge ({Surcharge}) from deposit for Booking {BookingId}: {ErrorCode} {ErrorMessage}",
+                            totalSurcharge,
                             handover.BookingId,
                             deductResult.Error.Code,
                             deductResult.Error.Message);
@@ -452,14 +505,14 @@ internal sealed class HandoverApiService : IHandoverApi
                 {
                     _logger.LogWarning(
                         ex,
-                        "Exception auto-deducting over-km fee ({OverKmFee}) from deposit for Booking {BookingId}.",
-                        overKmFee.Value,
+                        "Exception auto-deducting surcharge ({Surcharge}) from deposit for Booking {BookingId}.",
+                        totalSurcharge,
                         handover.BookingId);
                 }
             }
         }
 
-        return Result<int?>.Success(distanceKm);
+        return Result<(int? DistanceKm, VehicleReturnedLate? LateEvent)>.Success((distanceKm, lateEvent));
     }
 
     private async Task<Result<decimal?>> CalculateOverKmFeeAsync(
@@ -564,7 +617,7 @@ internal sealed class HandoverApiService : IHandoverApi
             photo.FileHash,
             urlResult.IsSuccess ? urlResult.Value : string.Empty,
             photo.ClientCapturedAt,
-            photo.ClientCapturedAt);
+            photo.CreatedAt);
     }
 
     private static bool IsUniqueViolation(DbUpdateException exception) =>

@@ -46,7 +46,16 @@ internal sealed class HandoverConfiguration : IEntityTypeConfiguration<HandoverE
         builder.Property(h => h.ConfirmedByOwnerAt)
             .HasColumnName("confirmed_by_owner_at");
 
+        builder.Property(h => h.CustomerSignatureToken)
+            .HasMaxLength(256)
+            .HasColumnName("customer_signature_token");
+
+        builder.Property(h => h.OwnerSignatureToken)
+            .HasMaxLength(256)
+            .HasColumnName("owner_signature_token");
+
         builder.Ignore(h => h.ConfirmedAt);
+        builder.Ignore(h => h.HasAnyConfirmation);
 
         builder.Property(h => h.Version)
             .IsRowVersion()

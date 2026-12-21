@@ -41,6 +41,16 @@ namespace CarRental.Modules.Handover.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("confirmed_by_owner_at");
 
+                    b.Property<string>("CustomerSignatureToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("customer_signature_token");
+
+                    b.Property<string>("OwnerSignatureToken")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("owner_signature_token");
+
                     b.Property<DateTimeOffset>("ServerReceivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("server_received_at");
@@ -129,6 +139,10 @@ namespace CarRental.Modules.Handover.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("corner");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<string>("FileHash")
                         .IsRequired()

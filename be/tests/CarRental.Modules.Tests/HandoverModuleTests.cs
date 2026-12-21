@@ -20,7 +20,8 @@ public class HandoverModuleTests
         var ctx = new HandoverContext(BookingId, VehicleId, CustomerId, OwnerId, Now, Now.AddDays(3));
         if (!isActive)
         {
-            ctx.Deactivate();
+            typeof(HandoverContext).GetProperty(nameof(HandoverContext.IsActive))!
+                .SetValue(ctx, false);
         }
         return ctx;
     }

@@ -27,6 +27,8 @@ internal class Handover : AggregateRoot<HandoverId>
     public HandoverStatus Status { get; private set; }
     public DateTimeOffset? ConfirmedByCustomerAt { get; private set; }
     public DateTimeOffset? ConfirmedByOwnerAt { get; private set; }
+    public string? CustomerSignatureToken { get; private set; }
+    public string? OwnerSignatureToken { get; private set; }
     public VehicleCondition? Condition { get; private set; }
 
     public DateTimeOffset? ConfirmedAt =>
@@ -142,7 +144,7 @@ internal class Handover : AggregateRoot<HandoverId>
         return trimmed.Length == Sha256HexLength && trimmed.All(Uri.IsHexDigit);
     }
 
-    public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt)
+    public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt, DateTimeOffset? serverCreatedAt = null)
     {
         var mutableResult = EnsureMutable();
         if (mutableResult.IsFailure)
@@ -159,7 +161,7 @@ internal class Handover : AggregateRoot<HandoverId>
         var existing = _photos.FirstOrDefault(p => p.Corner == corner);
         if (existing != null)
         {
-            existing.Replace(trimmedKey, normalizedHash, clientCapturedAt);
+            existing.Replace(trimmedKey, normalizedHash, clientCapturedAt, serverCreatedAt);
             return Result.Success();
         }
 
@@ -169,7 +171,8 @@ internal class Handover : AggregateRoot<HandoverId>
             corner,
             trimmedKey,
             normalizedHash,
-            clientCapturedAt));
+            clientCapturedAt,
+            serverCreatedAt ?? clientCapturedAt));
 
         return Result.Success();
     }
@@ -186,13 +189,17 @@ internal class Handover : AggregateRoot<HandoverId>
         if (fuelLevel < 0 || fuelLevel > 100)
             return HandoverErrors.InvalidFuel;
 
+        var trimmedNote = damageNote?.Trim();
+        if (trimmedNote is { Length: > 1000 })
+            return HandoverErrors.DamageNoteTooLong;
+
         if (Condition is null)
         {
-            Condition = new VehicleCondition(Id, odo, fuelLevel, damageNote?.Trim());
+            Condition = new VehicleCondition(Id, odo, fuelLevel, trimmedNote);
         }
         else
         {
-            Condition.Update(odo, fuelLevel, damageNote?.Trim());
+            Condition.Update(odo, fuelLevel, trimmedNote);
         }
 
         return Result.Success();
@@ -204,7 +211,8 @@ internal class Handover : AggregateRoot<HandoverId>
         Guid customerId,
         Guid ownerId,
         DateTimeOffset now,
-        int? pickupOdometer = null)
+        int? pickupOdometer = null,
+        string? signatureToken = null)
     {
         if (actorId != customerId && actorId != ownerId)
             return HandoverErrors.NotParticipant;
@@ -215,6 +223,16 @@ internal class Handover : AggregateRoot<HandoverId>
 
         if (Status != HandoverStatus.Draft)
             return HandoverErrors.AlreadyConfirmed;
+
+        if ((role == HandoverConfirmationRole.Customer && ConfirmedByCustomerAt.HasValue)
+            || (role == HandoverConfirmationRole.Owner && ConfirmedByOwnerAt.HasValue))
+        {
+            return HandoverErrors.AlreadyConfirmed;
+        }
+
+        var trimmedToken = string.IsNullOrWhiteSpace(signatureToken) ? null : signatureToken.Trim();
+        if (trimmedToken is { Length: > 256 })
+            return HandoverErrors.SignatureTokenTooLong;
 
         if (Condition == null)
             return HandoverErrors.MissingCondition;
@@ -231,10 +249,12 @@ internal class Handover : AggregateRoot<HandoverId>
         if (role == HandoverConfirmationRole.Customer)
         {
             ConfirmedByCustomerAt = now;
+            CustomerSignatureToken = trimmedToken;
         }
         else
         {
             ConfirmedByOwnerAt = now;
+            OwnerSignatureToken = trimmedToken;
         }
 
         if (ConfirmedByCustomerAt.HasValue && ConfirmedByOwnerAt.HasValue)

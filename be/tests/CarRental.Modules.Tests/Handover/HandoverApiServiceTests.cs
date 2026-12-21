@@ -57,7 +57,7 @@ public class HandoverApiServiceTests
             });
 
         var allErrors = fieldErrors.Concat(propertyErrors).Concat(methodErrors).ToList();
-        allErrors.Should().HaveCount(23);
+        allErrors.Should().HaveCount(26);
 
         foreach (var (name, error) in allErrors)
         {
@@ -350,7 +350,7 @@ public class HandoverApiServiceTests
         pickupCustConfirm.Value.IsConfirmedByOwner.Should().BeFalse();
         pickupCustConfirm.Value.FinalizedAt.Should().BeNull();
         harness.BookingApiMock.Verify(x => x.StartTripAsync(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
-        harness.OutboxMock.Verify(x => x.PublishAsync(It.IsAny<HandoverConfirmed>(), It.IsAny<CancellationToken>()), Times.Never);
+        harness.OutboxMock.Verify(x => x.PublishRangeAsync(It.IsAny<IEnumerable<IIntegrationEvent>>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // Owner confirms second -> Confirmed, StartTripAsync called, HandoverConfirmed published
         harness.AdvanceTime(TimeSpan.FromMinutes(5));
@@ -361,13 +361,13 @@ public class HandoverApiServiceTests
         pickupOwnerConfirm.Value.FinalizedAt.Should().NotBeNull();
         harness.BookingApiMock.Verify(x => x.StartTripAsync(harness.BookingId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
         harness.OutboxMock.Verify(
-            x => x.PublishAsync(
-                It.Is<HandoverConfirmed>(e =>
+            x => x.PublishRangeAsync(
+                It.Is<IEnumerable<IIntegrationEvent>>(evts => evts.OfType<HandoverConfirmed>().Any(e =>
                     e.BookingId == harness.BookingId &&
                     e.Type == "Pickup" &&
                     e.Odometer == 10_000 &&
                     e.FuelLevel == 100 &&
-                    e.DistanceKm == null),
+                    e.DistanceKm == null)),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -383,16 +383,16 @@ public class HandoverApiServiceTests
         retCustConfirm.IsSuccess.Should().BeTrue();
         retCustConfirm.Value.Status.Should().Be("Confirmed");
         harness.BookingApiMock.Verify(
-            x => x.CompleteTripAsync(harness.BookingId, 750_000m, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            x => x.CompleteTripAsync(harness.BookingId, 750_000m, null, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
             Times.Once);
         harness.OutboxMock.Verify(
-            x => x.PublishAsync(
-                It.Is<HandoverConfirmed>(e =>
+            x => x.PublishRangeAsync(
+                It.Is<IEnumerable<IIntegrationEvent>>(evts => evts.OfType<HandoverConfirmed>().Any(e =>
                     e.BookingId == harness.BookingId &&
                     e.Type == "Return" &&
                     e.Odometer == 10_550 &&
                     e.FuelLevel == 80 &&
-                    e.DistanceKm == 550),
+                    e.DistanceKm == 550)),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -417,7 +417,7 @@ public class HandoverApiServiceTests
 
         retConfirm.IsSuccess.Should().BeTrue();
         harness.BookingApiMock.Verify(
-            x => x.CompleteTripAsync(harness.BookingId, null, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            x => x.CompleteTripAsync(harness.BookingId, null, null, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -494,7 +494,7 @@ public class HandoverApiServiceTests
         second.IsFailure.Should().BeTrue();
         second.Error.Code.Should().Be("booking.window_expired");
         harness.OutboxMock.Verify(
-            x => x.PublishAsync(It.IsAny<HandoverConfirmed>(), It.IsAny<CancellationToken>()),
+            x => x.PublishRangeAsync(It.IsAny<IEnumerable<IIntegrationEvent>>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -524,7 +524,7 @@ public class HandoverApiServiceTests
         confirmResult.IsSuccess.Should().BeTrue();
         harness.PricingApiMock.Verify(x => x.GetPricingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         harness.BookingApiMock.Verify(
-            x => x.CompleteTripAsync(harness.BookingId, 500_000m, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            x => x.CompleteTripAsync(harness.BookingId, 500_000m, null, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
             Times.Once);
         harness.PaymentsApiMock.Verify(
             x => x.DeductDepositForBookingAsync(harness.BookingId, 500_000m, It.IsAny<string>(), It.IsAny<CancellationToken>()),
@@ -555,7 +555,7 @@ public class HandoverApiServiceTests
         confirmResult.IsFailure.Should().BeTrue();
         confirmResult.Error.Code.Should().Be("pricing.unavailable");
         harness.BookingApiMock.Verify(
-            x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -590,6 +590,130 @@ public class HandoverApiServiceTests
         conflict.IsFailure.Should().BeTrue();
         conflict.Error.Code.Should().Be("handover.concurrent_photo_upload");
         conflict.Error.Type.Should().Be(ErrorType.Conflict);
+    }
+
+    [Fact]
+    public async Task UpdateCondition_ReturnOdoLessThanPickup_ShouldFailEarly()
+    {
+        var harness = CreateHarness();
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_500, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(pickup.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        harness.SetBookingStatus("InProgress");
+        var ret = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Return"))).Value;
+        var res = await harness.Service.UpdateConditionAsync(ret.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_200, 90, null));
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("handover.odometer_decreased");
+    }
+
+    [Fact]
+    public void RequestValidators_ShouldEnforceDamageNoteAndSignatureTokenLimits()
+    {
+        var condValidator = new UpdateVehicleConditionRequestValidator();
+        condValidator.Validate(new UpdateVehicleConditionRequest(100, 80, new string('d', 1001))).IsValid.Should().BeFalse();
+
+        var confirmValidator = new ConfirmHandoverRequestValidator();
+        confirmValidator.Validate(new ConfirmHandoverRequest("Customer", new string('s', 257))).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_DuplicateSameParty_ShouldReturnAlreadyConfirmed()
+    {
+        var harness = CreateHarness();
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+
+        (await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", "sig-1"))).IsSuccess.Should().BeTrue();
+        var duplicate = await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", "sig-2"));
+
+        duplicate.IsFailure.Should().BeTrue();
+        duplicate.Error.Code.Should().Be("handover.already_confirmed");
+    }
+
+    [Fact]
+    public async Task ConfirmAsync_LateReturnOverGracePeriod_ShouldChargeLateFeeAndPublishVehicleReturnedLate()
+    {
+        var harness = CreateHarness();
+        var pickup = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Pickup"))).Value;
+        await harness.Service.UpdateConditionAsync(pickup.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_000, 100, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, pickup.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(pickup.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        await harness.Service.ConfirmAsync(pickup.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        harness.SetBookingStatus("InProgress");
+        // Booking is 2 days (TotalRent = 1,200,000 => dailyRate = 600,000 => hourly = 25,000). Return 2h10m late => ceil = 3h => 75,000 VND.
+        harness.AdvanceTime(TimeSpan.FromDays(2).Add(TimeSpan.FromHours(2)).Add(TimeSpan.FromMinutes(10)));
+        var ret = (await harness.Service.CreateAsync(harness.OwnerId, new CreateHandoverRequest(harness.BookingId, "Return"))).Value;
+        await harness.Service.UpdateConditionAsync(ret.Id, harness.OwnerId, new UpdateVehicleConditionRequest(10_100, 90, null));
+        await UploadAllMandatoryPhotosAsync(harness.Service, ret.Id, harness.OwnerId);
+        await harness.Service.ConfirmAsync(ret.Id, harness.CustomerId, new ConfirmHandoverRequest("Customer", null));
+        var confirmResult = await harness.Service.ConfirmAsync(ret.Id, harness.OwnerId, new ConfirmHandoverRequest("Owner", null));
+
+        confirmResult.IsSuccess.Should().BeTrue();
+        harness.BookingApiMock.Verify(
+            x => x.CompleteTripAsync(harness.BookingId, null, 75_000m, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        harness.OutboxMock.Verify(
+            x => x.PublishRangeAsync(
+                It.Is<IEnumerable<IIntegrationEvent>>(evts => evts.OfType<VehicleReturnedLate>().Any(e =>
+                    e.BookingId == harness.BookingId && e.LateHours == 3 && e.LateReturnFee == 75_000m)),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task UploadPhotoFileAsync_WhenSaveThrowsUnexpectedException_ShouldDeleteUploadedOrphan()
+    {
+        var bookingId = Guid.NewGuid();
+        var customerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var orphanKey = $"handover/{bookingId:N}/orphan.jpg";
+
+        var clockMock = new Mock<TimeProvider>();
+        clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
+        var dbContextMock = new Mock<HandoverDbContext>(new DbContextOptionsBuilder<HandoverDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Boom"));
+
+        var context = new HandoverContext(bookingId, Guid.NewGuid(), customerId, ownerId, Now, Now.AddDays(2), 250, 5_000m);
+        var handover = HandoverEntity.Start(context, HandoverType.Pickup, "Paid", customerId, Now).Value;
+        var repoMock = new Mock<IHandoverRepository>();
+        repoMock.Setup(x => x.GetByIdAsync(handover.Id, It.IsAny<CancellationToken>())).ReturnsAsync(handover);
+        var bookingApiMock = new Mock<IBookingApi>();
+        bookingApiMock.Setup(x => x.IsParticipantAsync(bookingId, customerId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var storageMock = new Mock<IImageStorage>();
+        storageMock.Setup(x => x.UploadAsync(It.IsAny<UploadRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new UploadResult(orphanKey, new string('a', 64), 8, "image/jpeg")));
+        storageMock.Setup(x => x.DeleteAsync(orphanKey, StorageVisibility.Private, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
+        var service = new HandoverApiService(
+            dbContextMock.Object,
+            repoMock.Object,
+            bookingApiMock.Object,
+            Mock.Of<IPricingApi>(),
+            Mock.Of<IEventOutbox>(),
+            clockMock.Object,
+            storageMock.Object,
+            Mock.Of<CarRental.Modules.Payments.Contracts.IPaymentsApi>());
+
+        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0x33, 0x44 };
+        await using var stream = new MemoryStream(imageBytes);
+        var act = () => service.UploadPhotoFileAsync(
+            handover.Id.Value,
+            customerId,
+            new UploadHandoverPhotoFileRequest("FrontLeft", stream, "fl.jpg", "image/jpeg", Now.AddHours(-1)));
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        storageMock.Verify(
+            x => x.DeleteAsync(orphanKey, StorageVisibility.Private, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     private static async Task UploadAllMandatoryPhotosAsync(HandoverApiService service, Guid handoverId, Guid actorId)
@@ -681,6 +805,8 @@ public class HandoverApiServiceTests
             .ReturnsAsync(Result.Success());
         bookingApiMock.Setup(x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success());
+        bookingApiMock.Setup(x => x.CompleteTripAsync(It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<decimal?>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
 
         var pricingApiMock = new Mock<IPricingApi>();
         var feeRules = overKmFeePerKm.HasValue
@@ -706,6 +832,8 @@ public class HandoverApiServiceTests
 
         var outboxMock = new Mock<IEventOutbox>();
         outboxMock.Setup(x => x.PublishAsync(It.IsAny<HandoverConfirmed>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        outboxMock.Setup(x => x.PublishRangeAsync(It.IsAny<IEnumerable<IIntegrationEvent>>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         var imageStorage = new InMemoryImageStorage(clockMock.Object);
