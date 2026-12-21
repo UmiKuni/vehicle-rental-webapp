@@ -19,6 +19,11 @@ internal interface IVehicleCalendarRepository
         DateTimeOffset now,
         CancellationToken ct = default);
 
+    Task<IReadOnlySet<Guid>> GetUnavailableVehicleIdsAsync(
+        DateTimeRange range,
+        DateTimeOffset now,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<CalendarEntry>> GetActiveOverlappingEntriesAsync(
         Guid vehicleId,
         DateTimeRange range,

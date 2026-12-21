@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CarRental.BuildingBlocks.Results;
 using CarRental.BuildingBlocks.Validation;
+using CarRental.Modules.Audit.Contracts;
 using CarRental.Modules.Handover.Contracts;
 using CarRental.Modules.Handover.Contracts.Dtos;
 using FluentValidation;
@@ -25,9 +26,20 @@ public static class HandoverEndpoints
             CreateHandoverRequest request,
             ClaimsPrincipal principal,
             IHandoverApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.CreateAsync(GetUserId(principal), request, ct))
-                .ToCreatedHttpResult(dto => $"/api/handovers/{dto.Id}"))
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "CreateHandover",
+                entityName: "Handover",
+                getEntityId: dto => dto.Id.ToString(),
+                execute: () => api.CreateAsync(actorId, request, ct),
+                captureAfterState: dto => new { dto.Id, dto.BookingId, dto.Type, dto.Status },
+                actorId: actorId,
+                ct: ct);
+            return result.ToCreatedHttpResult(dto => $"/api/handovers/{dto.Id}");
+        })
         .WithValidation<CreateHandoverRequest>()
         .WithName("CreateHandover")
         .WithSummary("Tạo biên bản giao nhận xe (Pickup / Return)")
@@ -79,8 +91,21 @@ public static class HandoverEndpoints
             UpdateVehicleConditionRequest request,
             ClaimsPrincipal principal,
             IHandoverApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.UpdateConditionAsync(id, GetUserId(principal), request, ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "UpdateHandoverCondition",
+                entityName: "Handover",
+                getEntityId: condition => condition.HandoverId.ToString(),
+                execute: () => api.UpdateConditionAsync(id, actorId, request, ct),
+                captureBeforeState: async () => (await api.GetByIdAsync(id, actorId, ct: ct)).Value,
+                captureAfterState: condition => new { condition.Odo, condition.FuelLevel, condition.DamageNote },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithValidation<UpdateVehicleConditionRequest>()
         .WithName("UpdateVehicleCondition")
         .WithSummary("Cập nhật số Km Odo, % nhiên liệu & hư hại")
@@ -203,8 +228,27 @@ public static class HandoverEndpoints
             ConfirmHandoverRequest request,
             ClaimsPrincipal principal,
             IHandoverApi api,
+            IAuditRecorder auditRecorder,
             CancellationToken ct) =>
-            (await api.ConfirmAsync(id, GetUserId(principal), request, ct)).ToHttpResult())
+        {
+            var actorId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "ConfirmHandover",
+                entityName: "Handover",
+                getEntityId: handover => handover.Id.ToString(),
+                execute: () => api.ConfirmAsync(id, actorId, request, ct),
+                captureBeforeState: async () => (await api.GetByIdAsync(id, actorId, ct: ct)).Value,
+                captureAfterState: handover => new
+                {
+                    handover.Status,
+                    handover.IsConfirmedByOwner,
+                    handover.IsConfirmedByCustomer,
+                    handover.FinalizedAt
+                },
+                actorId: actorId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
         .WithValidation<ConfirmHandoverRequest>()
         .WithName("ConfirmHandover")
         .WithSummary("Chủ xe & Khách ký chốt (bất biến dữ liệu BR-13)")

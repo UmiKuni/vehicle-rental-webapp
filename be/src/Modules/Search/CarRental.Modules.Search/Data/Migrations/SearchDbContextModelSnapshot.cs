@@ -4,6 +4,7 @@ using CarRental.Modules.Search.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using NetTopologySuite.Geometries;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
@@ -21,13 +22,13 @@ namespace CarRental.Modules.Search.Data.Migrations
                 .HasAnnotation("ProductVersion", "9.0.2")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "postgis");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("CarRental.Modules.Search.Entities.VehicleSearchDocument", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("vehicle_id");
 
@@ -47,6 +48,10 @@ namespace CarRental.Modules.Search.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("brand");
+
+                    b.Property<Point>("GeoLocation")
+                        .HasColumnType("geography(Point, 4326)")
+                        .HasColumnName("geo_location");
 
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean")
@@ -74,6 +79,11 @@ namespace CarRental.Modules.Search.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("price_from");
+
+                    b.Property<string>("PrimaryImageKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("primary_image_key");
 
                     b.Property<int>("Seats")
                         .HasColumnType("integer")
@@ -105,7 +115,24 @@ namespace CarRental.Modules.Search.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Brand");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Brand"), "GIN");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Brand"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("GeoLocation");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("GeoLocation"), "GIST");
+
+                    b.HasIndex("Model");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Model"), "GIN");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Model"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("VehicleType");
+
+                    b.HasIndex("VehicleType", "Transmission", "Seats", "PriceFrom", "AverageRating")
+                        .HasFilter("is_published = true AND price_from IS NOT NULL");
 
                     b.ToTable("vehicle_search_documents", "search");
                 });

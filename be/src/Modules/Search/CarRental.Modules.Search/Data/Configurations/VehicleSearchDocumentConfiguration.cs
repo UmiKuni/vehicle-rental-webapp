@@ -12,6 +12,7 @@ public sealed class VehicleSearchDocumentConfiguration : IEntityTypeConfiguratio
 
         builder.HasKey(d => d.Id);
         builder.Property(d => d.Id)
+            .ValueGeneratedNever()
             .HasColumnName("vehicle_id");
 
         builder.OwnsOne(d => d.Location, loc =>
@@ -22,6 +23,13 @@ public sealed class VehicleSearchDocumentConfiguration : IEntityTypeConfiguratio
                 .HasColumnName("location_lon");
         });
         builder.Navigation(d => d.Location).IsRequired(false);
+
+        builder.Property(d => d.GeoLocation)
+            .HasColumnType("geography(Point, 4326)")
+            .HasColumnName("geo_location");
+
+        builder.HasIndex(d => d.GeoLocation)
+            .HasMethod("GIST");
 
         builder.Property(d => d.Brand)
             .IsRequired()
@@ -54,6 +62,21 @@ public sealed class VehicleSearchDocumentConfiguration : IEntityTypeConfiguratio
             .IsRequired()
             .HasMaxLength(500)
             .HasColumnName("address");
+
+        builder.Property(d => d.PrimaryImageKey)
+            .HasMaxLength(512)
+            .HasColumnName("primary_image_key");
+
+        builder.HasIndex(d => new { d.VehicleType, d.Transmission, d.Seats, d.PriceFrom, d.AverageRating })
+            .HasFilter("is_published = true AND price_from IS NOT NULL");
+
+        builder.HasIndex(d => d.Brand)
+            .HasMethod("GIN")
+            .HasOperators("gin_trgm_ops");
+
+        builder.HasIndex(d => d.Model)
+            .HasMethod("GIN")
+            .HasOperators("gin_trgm_ops");
 
         builder.Property(d => d.PriceFrom)
             .HasPrecision(18, 2)

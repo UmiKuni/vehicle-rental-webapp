@@ -81,11 +81,17 @@ public sealed record GeoPoint : ValueObject
         var longitudeDelta = radiusKm /
             (111.045 * Math.Max(Math.Cos(ToRadians(Latitude)), 0.01));
 
+        var minLat = Math.Max(-90.0, Latitude - latitudeDelta);
+        var maxLat = Math.Min(90.0, Latitude + latitudeDelta);
+        var rawMinLon = Longitude - longitudeDelta;
+        var rawMaxLon = Longitude + longitudeDelta;
+        var crossesAntimeridianOrPole = minLat <= -90.0 || maxLat >= 90.0 || rawMinLon < -180.0 || rawMaxLon > 180.0;
+
         return (
-            Latitude - latitudeDelta,
-            Latitude + latitudeDelta,
-            Longitude - longitudeDelta,
-            Longitude + longitudeDelta);
+            minLat,
+            maxLat,
+            crossesAntimeridianOrPole ? -180.0 : rawMinLon,
+            crossesAntimeridianOrPole ? 180.0 : rawMaxLon);
     }
 
     private static double ToRadians(double degrees) => degrees * Math.PI / 180.0;

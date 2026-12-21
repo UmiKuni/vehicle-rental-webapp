@@ -35,6 +35,12 @@ namespace CarRental.Modules.Reviews.Data.Migrations
                         .HasColumnType("numeric(3,2)")
                         .HasColumnName("average_rating");
 
+                    b.Property<int>("RatingSum")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("rating_sum");
+
                     b.Property<int>("TotalReviews")
                         .HasColumnType("integer")
                         .HasColumnName("total_reviews");

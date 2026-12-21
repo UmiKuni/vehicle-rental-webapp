@@ -12,6 +12,7 @@ public class SupportTicket : AggregateRoot<TicketId>
 
     public Guid BookingId { get; private set; }
     public Guid ReporterId { get; private set; }
+    public Guid? CounterpartyId { get; private set; }
     public TicketStatus Status { get; private set; }
     public int? DepositToCustomerPercent { get; private set; }
     public string? ResolutionNote { get; private set; }
@@ -28,6 +29,7 @@ public class SupportTicket : AggregateRoot<TicketId>
         TicketId id,
         Guid bookingId,
         Guid reporterId,
+        Guid? counterpartyId,
         string firstMessage,
         string? attachmentKey,
         DateTimeOffset now)
@@ -35,6 +37,7 @@ public class SupportTicket : AggregateRoot<TicketId>
         Id = id;
         BookingId = bookingId;
         ReporterId = reporterId;
+        CounterpartyId = counterpartyId;
         Status = TicketStatus.Open;
         CreatedAt = now;
         UpdatedAt = now;
@@ -43,8 +46,8 @@ public class SupportTicket : AggregateRoot<TicketId>
             Guid.CreateVersion7(),
             id,
             reporterId,
-            firstMessage,
-            attachmentKey,
+            firstMessage.Trim(),
+            string.IsNullOrWhiteSpace(attachmentKey) ? null : attachmentKey.Trim(),
             now));
     }
 
@@ -53,7 +56,8 @@ public class SupportTicket : AggregateRoot<TicketId>
         Guid reporterId,
         string firstMessage,
         string? attachmentKey,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? counterpartyId = null)
     {
         if (bookingId == Guid.Empty)
             return Result.Failure<SupportTicket>(SupportErrors.InvalidBooking);
@@ -64,10 +68,17 @@ public class SupportTicket : AggregateRoot<TicketId>
         if (string.IsNullOrWhiteSpace(firstMessage))
             return Result.Failure<SupportTicket>(SupportErrors.EmptyMessage);
 
+        if (firstMessage.Trim().Length > 4000)
+            return Result.Failure<SupportTicket>(SupportErrors.MessageTooLong);
+
+        if (!string.IsNullOrWhiteSpace(attachmentKey) && attachmentKey.Trim().Length > 500)
+            return Result.Failure<SupportTicket>(SupportErrors.AttachmentKeyTooLong);
+
         var ticket = new SupportTicket(
             TicketId.New(),
             bookingId,
             reporterId,
+            counterpartyId,
             firstMessage,
             attachmentKey,
             now);
@@ -105,12 +116,18 @@ public class SupportTicket : AggregateRoot<TicketId>
         if (string.IsNullOrWhiteSpace(content))
             return Result.Failure(SupportErrors.EmptyMessage);
 
+        if (content.Trim().Length > 4000)
+            return Result.Failure(SupportErrors.MessageTooLong);
+
+        if (!string.IsNullOrWhiteSpace(attachmentKey) && attachmentKey.Trim().Length > 500)
+            return Result.Failure(SupportErrors.AttachmentKeyTooLong);
+
         _messages.Add(new TicketMessage(
             Guid.CreateVersion7(),
             Id,
             senderId,
-            content,
-            attachmentKey,
+            content.Trim(),
+            string.IsNullOrWhiteSpace(attachmentKey) ? null : attachmentKey.Trim(),
             now));
 
         UpdatedAt = now;
@@ -147,6 +164,9 @@ public class SupportTicket : AggregateRoot<TicketId>
 
         if (string.IsNullOrWhiteSpace(note))
             return Result.Failure(SupportErrors.MissingResolutionNote);
+
+        if (note.Trim().Length > 2000)
+            return Result.Failure(SupportErrors.ResolutionNoteTooLong);
 
         Status = TicketStatus.Resolved;
         DepositToCustomerPercent = depositToCustomerPercent;

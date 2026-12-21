@@ -12,12 +12,18 @@ public class UserActionTokenConfiguration : IEntityTypeConfiguration<UserActionT
 
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id)
+            .ValueGeneratedNever()
             .HasColumnName("id");
 
         builder.Property(t => t.UserId)
             .HasConversion(id => id.Value, val => UserId.From(val))
             .IsRequired()
             .HasColumnName("user_id");
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(t => t.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.Property(t => t.Type)
             .HasConversion<string>()

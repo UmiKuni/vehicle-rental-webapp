@@ -1,4 +1,5 @@
 using CarRental.BuildingBlocks.Results;
+using CarRental.Modules.Audit.Contracts.Dtos;
 using CarRental.Modules.Audit.Data.Repositories;
 using CarRental.Modules.Audit.Entities;
 using Microsoft.AspNetCore.Builder;
@@ -27,12 +28,24 @@ public static class AuditEndpoints
             DateTimeOffset? to = null,
             CancellationToken ct = default) =>
         {
-            var normalizedPage = page < 1 ? 1 : page;
-            var normalizedPageSize = pageSize is < 1 or > 100 ? 10 : pageSize;
+            if (page < 1 || pageSize is < 1 or > 100)
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.invalid_paging", "Page must be >= 1 and pageSize must be between 1 and 100."))
+                    .ToHttpResult();
+            }
+
+            if (from.HasValue && to.HasValue && from.Value > to.Value)
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.invalid_date_range", "'from' must be less than or equal to 'to'."))
+                    .ToHttpResult();
+            }
+
             var (items, totalCount) =
                 await repository.GetPagedAsync(
-                    normalizedPage,
-                    normalizedPageSize,
+                    page,
+                    pageSize,
                     actorId,
                     entityName,
                     entityId,
@@ -41,15 +54,16 @@ public static class AuditEndpoints
                     to,
                     ct);
 
-            return Results.Ok(new PagedResult<AuditLogEntry>(
-                items,
+            return Results.Ok(new PagedResult<AuditLogEntryDto>(
+                items.Select(ToDto).ToList(),
                 totalCount,
-                normalizedPage,
-                normalizedPageSize));
+                page,
+                pageSize));
         })
         .WithName("GetPagedAuditEntries")
         .WithSummary("Get audit entries paged with optional filters")
-        .Produces<PagedResult<AuditLogEntry>>(StatusCodes.Status200OK);
+        .Produces<PagedResult<AuditLogEntryDto>>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
 
         group.MapGet("/{id:guid}", async (
             Guid id,
@@ -58,29 +72,107 @@ public static class AuditEndpoints
         {
             var entry = await repository.GetByIdAsync(id, ct);
             return entry is null
-                ? Results.NotFound()
-                : Results.Ok(entry);
+                ? Results.Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "Audit entry not found.",
+                    detail: $"Audit entry '{id}' was not found.")
+                : Results.Ok(ToDto(entry));
         })
         .WithName("GetAuditEntry")
-        .WithSummary("Get an audit entry by ID");
+        .WithSummary("Get an audit entry by ID")
+        .Produces<AuditLogEntryDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/entity/{entityName}/{entityId}", async (
             string entityName,
             string entityId,
             IAuditLogRepository repository,
-            CancellationToken ct) =>
-            Results.Ok(await repository.GetByEntityAsync(entityName, entityId, ct)))
+            int page = 1,
+            int pageSize = 20,
+            CancellationToken ct = default) =>
+        {
+            if (string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(entityId))
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.invalid_entity", "Entity name and entity ID must not be empty."))
+                    .ToHttpResult();
+            }
+
+            if (page < 1 || pageSize is < 1 or > 100)
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.invalid_paging", "Page must be >= 1 and pageSize must be between 1 and 100."))
+                    .ToHttpResult();
+            }
+
+            var (items, totalCount) = await repository.GetPagedAsync(
+                page,
+                pageSize,
+                entityName: entityName.Trim(),
+                entityId: entityId.Trim(),
+                ct: ct);
+
+            return Results.Ok(new PagedResult<AuditLogEntryDto>(
+                items.Select(ToDto).ToList(),
+                totalCount,
+                page,
+                pageSize));
+        })
         .WithName("GetAuditHistoryByEntity")
-        .WithSummary("Get audit history for an entity");
+        .WithSummary("Get audit history for an entity")
+        .Produces<PagedResult<AuditLogEntryDto>>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
 
         group.MapGet("/actor/{actorId:guid}", async (
             Guid actorId,
             IAuditLogRepository repository,
-            CancellationToken ct) =>
-            Results.Ok(await repository.GetByActorAsync(actorId, ct)))
+            int page = 1,
+            int pageSize = 20,
+            CancellationToken ct = default) =>
+        {
+            if (actorId == Guid.Empty)
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.empty_actor_id", "Actor ID must not be empty."))
+                    .ToHttpResult();
+            }
+
+            if (page < 1 || pageSize is < 1 or > 100)
+            {
+                return Result.Failure<PagedResult<AuditLogEntryDto>>(
+                    Error.Validation("audit.invalid_paging", "Page must be >= 1 and pageSize must be between 1 and 100."))
+                    .ToHttpResult();
+            }
+
+            var (items, totalCount) = await repository.GetPagedAsync(
+                page,
+                pageSize,
+                actorId: actorId,
+                ct: ct);
+
+            return Results.Ok(new PagedResult<AuditLogEntryDto>(
+                items.Select(ToDto).ToList(),
+                totalCount,
+                page,
+                pageSize));
+        })
         .WithName("GetAuditHistoryByActor")
-        .WithSummary("Get audit history for an actor");
+        .WithSummary("Get audit history for an actor")
+        .Produces<PagedResult<AuditLogEntryDto>>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest);
 
         return app;
     }
+
+    private static AuditLogEntryDto ToDto(AuditLogEntry entry) =>
+        new(
+            entry.Id,
+            entry.Timestamp,
+            entry.ActorId,
+            entry.IpAddress,
+            entry.Action,
+            entry.EntityName,
+            entry.EntityId,
+            entry.BeforeState,
+            entry.AfterState);
 }

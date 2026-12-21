@@ -55,6 +55,10 @@ public interface IAvailabilityApi
         DateTimeRange range,
         CancellationToken ct = default);
 
+    Task<Result<IReadOnlySet<Guid>>> GetUnavailableVehicleIdsAsync(
+        DateTimeRange range,
+        CancellationToken ct = default);
+
     Task<Result<IReadOnlyList<CalendarEntryDto>>> GetCalendarAsync(
         Guid vehicleId,
         DateTimeOffset? from = null,

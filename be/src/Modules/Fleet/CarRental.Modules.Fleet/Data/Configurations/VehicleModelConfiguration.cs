@@ -13,6 +13,7 @@ public class VehicleModelConfiguration : IEntityTypeConfiguration<VehicleModel>
 
         builder.HasKey(m => m.Id);
         builder.Property(m => m.Id)
+            .ValueGeneratedNever()
             .HasColumnName("id");
 
         builder.Property(m => m.BrandId)
@@ -21,10 +22,23 @@ public class VehicleModelConfiguration : IEntityTypeConfiguration<VehicleModel>
 
         builder.HasIndex(m => m.BrandId);
 
+        builder.HasOne<VehicleBrand>()
+            .WithMany()
+            .HasForeignKey(m => m.BrandId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(m => m.Name)
             .IsRequired()
             .HasMaxLength(100)
             .HasColumnName("name");
+
+        builder.Property<string>("normalized_name")
+            .IsRequired()
+            .HasComputedColumnSql("lower(name)", stored: true);
+
+        builder.HasIndex(nameof(VehicleModel.BrandId), "normalized_name")
+            .IsUnique()
+            .HasDatabaseName("IX_vehicle_models_brand_id_normalized_name");
 
         builder.Property(m => m.VehicleType)
             .HasConversion<string>()

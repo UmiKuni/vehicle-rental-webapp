@@ -8,6 +8,7 @@ using CarRental.Modules.Reviews.Data;
 using CarRental.Modules.Reviews.Entities;
 using CarRental.Modules.Reviews.Errors;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CarRental.Modules.Reviews.Services;
 
@@ -57,9 +58,33 @@ internal sealed class ReviewsApiService : IReviewsApi
 
         summary.AddRating(reviewResult.Value.Rating);
         _dbContext.Reviews.Add(reviewResult.Value);
-        await SaveChangesAndPublishSummaryAsync(summary, ct);
+        try
+        {
+            await SaveChangesAndPublishSummaryAsync(summary, ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return Result.Failure<ReviewDto>(ReviewsErrors.AlreadyReviewed);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure<ReviewDto>(ReviewsErrors.ConcurrencyConflict);
+        }
 
         return Result.Success(ToDto(reviewResult.Value));
+    }
+
+    public async Task<Result<ReviewDto>> GetByIdAsync(
+        Guid reviewId,
+        CancellationToken ct = default)
+    {
+        var review = await _dbContext.Reviews
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == ReviewId.From(reviewId) && item.Status == ReviewStatus.Published, ct);
+
+        return review is null
+            ? Result.Failure<ReviewDto>(ReviewsErrors.NotFound)
+            : Result.Success(ToDto(review));
     }
 
     public async Task<Result<PagedResult<ReviewDto>>> GetVehicleReviewsAsync(
@@ -121,13 +146,20 @@ internal sealed class ReviewsApiService : IReviewsApi
             .FirstOrDefaultAsync(item => item.Id == review.VehicleId, ct);
         summary?.RemoveRating(review.Rating);
 
-        if (summary is not null)
+        try
         {
-            await SaveChangesAndPublishSummaryAsync(summary, ct);
+            if (summary is not null)
+            {
+                await SaveChangesAndPublishSummaryAsync(summary, ct);
+            }
+            else
+            {
+                await _dbContext.SaveChangesAsync(ct);
+            }
         }
-        else
+        catch (DbUpdateConcurrencyException)
         {
-            await _dbContext.SaveChangesAsync(ct);
+            return Result.Failure(ReviewsErrors.ConcurrencyConflict);
         }
 
         return Result.Success();
@@ -156,7 +188,14 @@ internal sealed class ReviewsApiService : IReviewsApi
         }
 
         summary.AddRating(review.Rating);
-        await SaveChangesAndPublishSummaryAsync(summary, ct);
+        try
+        {
+            await SaveChangesAndPublishSummaryAsync(summary, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure(ReviewsErrors.ConcurrencyConflict);
+        }
         return Result.Success();
     }
 

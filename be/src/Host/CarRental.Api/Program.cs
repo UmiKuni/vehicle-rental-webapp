@@ -16,6 +16,7 @@ using CarRental.Modules.Fleet.Endpoints;
 using CarRental.Modules.Handover;
 using CarRental.Modules.Handover.Endpoints;
 using CarRental.Modules.Notifications;
+using CarRental.Modules.Notifications.Endpoints;
 using CarRental.Modules.Notifications.Hubs;
 using CarRental.Modules.Payments;
 using CarRental.Modules.Payments.Endpoints;
@@ -128,6 +129,30 @@ builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"])
     .AddCheck<RedisHealthCheck>("redis", tags: ["ready"]);
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+
+    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+    foreach (var proxy in knownProxies)
+    {
+        if (IPAddress.TryParse(proxy, out var ip))
+        {
+            options.KnownProxies.Add(ip);
+        }
+    }
+
+    var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+    foreach (var network in knownNetworks)
+    {
+        if (Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(network, out var parsedNetwork))
+        {
+            options.KnownNetworks.Add(parsedNetwork);
+        }
+    }
+});
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
@@ -205,6 +230,7 @@ app.MapReviewsEndpoints();
 app.MapSupportEndpoints();
 app.MapReportingEndpoints();
 app.MapAuditEndpoints();
+app.MapNotificationsEndpoints();
 app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();

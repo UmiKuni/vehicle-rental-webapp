@@ -49,7 +49,6 @@ namespace CarRental.Modules.Users.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Users.Entities.ExternalLogin", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -94,6 +93,11 @@ namespace CarRental.Modules.Users.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("document_number");
 
                     b.Property<string>("LicenseClass")
                         .HasMaxLength(16)
@@ -175,7 +179,6 @@ namespace CarRental.Modules.Users.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Users.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -214,6 +217,8 @@ namespace CarRental.Modules.Users.Data.Migrations
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("refresh_tokens", "users");
                 });
@@ -282,7 +287,6 @@ namespace CarRental.Modules.Users.Data.Migrations
             modelBuilder.Entity("CarRental.Modules.Users.Entities.UserActionToken", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -356,6 +360,24 @@ namespace CarRental.Modules.Users.Data.Migrations
                     b.HasOne("CarRental.Modules.Users.Entities.User", null)
                         .WithOne("OwnerProfile")
                         .HasForeignKey("CarRental.Modules.Users.Entities.OwnerProfile", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("CarRental.Modules.Users.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CarRental.Modules.Users.Entities.UserActionToken", b =>
+                {
+                    b.HasOne("CarRental.Modules.Users.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

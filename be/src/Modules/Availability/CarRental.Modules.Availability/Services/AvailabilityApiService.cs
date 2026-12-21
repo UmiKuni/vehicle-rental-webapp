@@ -61,6 +61,17 @@ internal sealed class AvailabilityApiService : IAvailabilityApi
         return !hasOverlap;
     }
 
+    public async Task<Result<IReadOnlySet<Guid>>> GetUnavailableVehicleIdsAsync(
+        DateTimeRange range,
+        CancellationToken ct = default)
+    {
+        if (range is null)
+            return Result.Failure<IReadOnlySet<Guid>>(AvailabilityErrors.InvalidRange);
+
+        var ids = await _repository.GetUnavailableVehicleIdsAsync(range, _clock.GetUtcNow(), ct);
+        return Result.Success(ids);
+    }
+
     public async Task<Result<AvailabilityCheckResultDto>> CheckVehicleAvailabilityAsync(
         Guid vehicleId,
         DateTimeRange range,

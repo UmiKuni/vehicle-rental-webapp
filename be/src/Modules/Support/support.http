@@ -1,2 +1,14 @@
-# No HTTP endpoints are currently mapped for the Support module.
-# Support tickets are currently written through module services and event handlers.
+@baseUrl = http://localhost:8080
+@accessToken = replace-with-access-token
+
+### Upload support evidence; replace the sample path with a valid local image or PDF.
+POST {{baseUrl}}/api/support/evidence
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=SupportEvidenceBoundary
+
+--SupportEvidenceBoundary
+Content-Disposition: form-data; name="file"; filename="evidence.jpg"
+Content-Type: image/jpeg
+
+< ./evidence.jpg
+--SupportEvidenceBoundary--

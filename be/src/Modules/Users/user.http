@@ -178,9 +178,9 @@ Authorization: Bearer {{customerToken}}
 
 ###
 
-### Admin: List all pending document verifications
+### Admin: List pending document verifications (paginated)
 # @name getPendingVerifications
-GET {{baseUrl}}/api/users/verifications/pending
+GET {{baseUrl}}/api/users/verifications/pending?page=1&pageSize=20
 Accept: application/json
 Authorization: Bearer {{adminToken}}
 
@@ -188,7 +188,7 @@ Authorization: Bearer {{adminToken}}
 
 ### Admin: Review and approve an identity document
 # Replace {{documentId}} with the actual document GUID from getPendingVerifications or user verification status
-@documentId = {{getPendingVerifications.response.body.$[1].documentId}}
+@documentId = {{getPendingVerifications.response.body.$.items[0].documentId}}
 
 PUT {{baseUrl}}/api/users/{{customerId}}/documents/{{documentId}}/verify
 Content-Type: application/json

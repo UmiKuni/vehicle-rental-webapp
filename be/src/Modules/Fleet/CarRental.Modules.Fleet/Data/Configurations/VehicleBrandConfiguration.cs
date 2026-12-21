@@ -12,6 +12,7 @@ public class VehicleBrandConfiguration : IEntityTypeConfiguration<VehicleBrand>
 
         builder.HasKey(b => b.Id);
         builder.Property(b => b.Id)
+            .ValueGeneratedNever()
             .HasColumnName("id");
 
         builder.Property(b => b.Name)
@@ -19,7 +20,12 @@ public class VehicleBrandConfiguration : IEntityTypeConfiguration<VehicleBrand>
             .HasMaxLength(100)
             .HasColumnName("name");
 
-        builder.HasIndex(b => b.Name)
-            .IsUnique();
+        builder.Property<string>("normalized_name")
+            .IsRequired()
+            .HasComputedColumnSql("lower(name)", stored: true);
+
+        builder.HasIndex("normalized_name")
+            .IsUnique()
+            .HasDatabaseName("IX_vehicle_brands_normalized_name");
     }
 }

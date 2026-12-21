@@ -26,16 +26,16 @@ public sealed class BookingExpiredConsumer(
 
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            $"Booking expired: {@event.Reason}",
-            $"booking-expired:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             $"Booking expired: {@event.Reason}",
             $"inapp:booking-expired:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            $"Booking expired: {@event.Reason}",
+            $"booking-expired:{@event.EventId}:{booking.Value.CustomerId}",
             @event.OccurredAt,
             cancellationToken);
     }

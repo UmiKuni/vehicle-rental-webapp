@@ -143,12 +143,17 @@ public static class UsersModule
                         {
                             var db = services.GetRequiredService<UsersDbContext>();
                             snapshot = await db.Users.AsNoTracking()
+                                .IgnoreAutoIncludes()
                                 .Where(u => u.Id == UserId.From(userId))
                                 .Select(u => new UserAuthSnapshot(
                                     u.Status,
                                     u.Role,
-                                    u.IsIdVerified,
-                                    u.IsDriverLicenseVerified,
+                                    u.IdentityDocuments.Any(d =>
+                                        d.Type == Contracts.Enums.DocumentType.CCCD &&
+                                        d.VerificationStatus == Contracts.Enums.DocumentVerificationStatus.Verified),
+                                    u.IdentityDocuments.Any(d =>
+                                        d.Type == Contracts.Enums.DocumentType.GPLX &&
+                                        d.VerificationStatus == Contracts.Enums.DocumentVerificationStatus.Verified),
                                     u.EmailVerified))
                                 .FirstOrDefaultAsync(ct);
 
@@ -181,11 +186,16 @@ public static class UsersModule
                     },
                     OnForbidden = async context =>
                     {
-                        if (context.HttpContext.User.Identity?.IsAuthenticated == true &&
+                        var endpoint = context.HttpContext.GetEndpoint();
+                        var authorizeData = endpoint?.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>() ?? [];
+                        var requiresVerifiedOnly = authorizeData.Any(a =>
+                            string.Equals(a.Policy, "AuthenticatedUser", StringComparison.Ordinal));
+
+                        if (requiresVerifiedOnly &&
+                            context.HttpContext.User.Identity?.IsAuthenticated == true &&
                             !string.Equals(context.HttpContext.User.FindFirstValue("verified_user"), "true", StringComparison.Ordinal))
                         {
                             context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                            context.Response.ContentType = "application/problem+json";
                             var problem = new ProblemDetails
                             {
                                 Title = "Forbidden",
@@ -193,7 +203,11 @@ public static class UsersModule
                                 Status = StatusCodes.Status403Forbidden
                             };
                             problem.Extensions["errorCode"] = "users.verification_required";
-                            await context.Response.WriteAsJsonAsync(problem, context.HttpContext.RequestAborted);
+                            await context.Response.WriteAsJsonAsync(
+                                problem,
+                                options: null,
+                                contentType: "application/problem+json",
+                                cancellationToken: context.HttpContext.RequestAborted);
                         }
                     }
                 };

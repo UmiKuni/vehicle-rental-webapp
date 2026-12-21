@@ -11,6 +11,10 @@ public interface IReviewsApi
         CreateReviewDto request,
         CancellationToken ct = default);
 
+    Task<Result<ReviewDto>> GetByIdAsync(
+        Guid reviewId,
+        CancellationToken ct = default);
+
     Task<Result<PagedResult<ReviewDto>>> GetVehicleReviewsAsync(
         Guid vehicleId,
         int page = 1,

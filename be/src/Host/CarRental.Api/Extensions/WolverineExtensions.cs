@@ -1,8 +1,12 @@
 using CarRental.BuildingBlocks.Messaging;
 using CarRental.Modules.Audit.EventHandlers;
 using CarRental.Modules.Availability.EventHandlers;
+using CarRental.Modules.Fleet.Contracts.Events;
 using CarRental.Modules.Payments.EventHandlers;
+using CarRental.Modules.Pricing.Contracts.Events;
 using CarRental.Modules.Reporting.EventHandlers;
+using CarRental.Modules.Reviews.Contracts.Events;
+using CarRental.Modules.Reviews.EventHandlers;
 using CarRental.Modules.Search.EventHandlers;
 using Microsoft.EntityFrameworkCore;
 using Wolverine;
@@ -79,7 +83,12 @@ public static class WolverineExtensions
             opts.Discovery.IncludeType<PaymentSucceededConsumer>();
             opts.Discovery.IncludeType<PaymentRefundedConsumer>();
             opts.Discovery.IncludeType<ReportingBookingLifecycleHandlers>();
+            opts.Discovery.IncludeType<BookingCompletedHandler>();
             opts.LocalQueue("search-events").MaximumParallelMessages(1);
+            opts.PublishMessage<VehiclePublished>().ToLocalQueue("search-events");
+            opts.PublishMessage<VehicleUnpublished>().ToLocalQueue("search-events");
+            opts.PublishMessage<PricingUpdated>().ToLocalQueue("search-events");
+            opts.PublishMessage<RatingSummaryUpdated>().ToLocalQueue("search-events");
             opts.LocalQueue("availability-events");
             opts.LocalQueue("payments-events");
             opts.LocalQueue("reporting-events").MaximumParallelMessages(1);

@@ -6,7 +6,7 @@ namespace CarRental.Modules.Users.Entities;
 
 public class RefreshToken : Entity<Guid>
 {
-    public Guid UserId { get; private set; }
+    public UserId UserId { get; private set; }
     public string TokenHash { get; private set; } = string.Empty;
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
@@ -20,7 +20,7 @@ public class RefreshToken : Entity<Guid>
 
     public RefreshToken(
         Guid id,
-        Guid userId,
+        UserId userId,
         string tokenHash,
         DateTimeOffset expiresAt,
         string? deviceInfo,
