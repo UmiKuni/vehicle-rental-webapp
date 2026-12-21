@@ -271,4 +271,57 @@ public class PricingDomainTests
 
         refundPercentage.Should().Be(100m);
     }
+
+    [Fact]
+    public void Create_And_SetFeeRule_WithMismatchedCurrency_ShouldFail()
+    {
+        var vehicleId = Guid.NewGuid();
+        var planMismatchWeekend = PricingPlan.Create(
+            vehicleId,
+            new Money(500_000, "VND"),
+            new Money(50, "USD"),
+            new Money(5_000_000, "VND"),
+            300,
+            Now);
+        planMismatchWeekend.IsFailure.Should().BeTrue();
+        planMismatchWeekend.Error.Code.Should().Be("pricing.currency_mismatch");
+
+        var planMismatchHourly = PricingPlan.Create(
+            vehicleId,
+            new Money(500_000, "VND"),
+            new Money(700_000, "VND"),
+            new Money(5_000_000, "VND"),
+            300,
+            Now,
+            hourlyRate: new Money(10, "USD"));
+        planMismatchHourly.IsFailure.Should().BeTrue();
+        planMismatchHourly.Error.Code.Should().Be("pricing.currency_mismatch");
+
+        var validPlan = PricingPlan.Create(
+            vehicleId,
+            new Money(500_000, "VND"),
+            new Money(700_000, "VND"),
+            new Money(5_000_000, "VND"),
+            300,
+            Now).Value;
+        var feeResult = validPlan.SetFeeRule(FeeType.Cleaning, new Money(10, "USD"), Now);
+        feeResult.IsFailure.Should().BeTrue();
+        feeResult.Error.Code.Should().Be("pricing.currency_mismatch");
+    }
+
+    [Fact]
+    public void Create_WithCheaperHourlyRateTimes24_ShouldRaisePricingUpdatedWithEffectiveDailyMin()
+    {
+        var plan = PricingPlan.Create(
+            Guid.NewGuid(),
+            new Money(600_000, "VND"),
+            new Money(800_000, "VND"),
+            new Money(5_000_000, "VND"),
+            300,
+            Now,
+            hourlyRate: new Money(20_000, "VND")).Value; // 20_000 * 24 = 480_000 < 600_000
+
+        var updatedEvent = plan.DomainEvents.OfType<PricingUpdated>().Should().ContainSingle().Subject;
+        updatedEvent.PriceFrom.Should().Be(480_000);
+    }
 }

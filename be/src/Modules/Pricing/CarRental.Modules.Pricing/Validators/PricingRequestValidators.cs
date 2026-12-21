@@ -73,5 +73,23 @@ internal sealed class ConfigurePricingDtoValidator : AbstractValidator<Configure
             .Must(fee => fee is null || fee.Amount >= 0)
             .WithErrorCode(PricingErrors.InvalidFeeAmount.Code)
             .WithMessage(PricingErrors.InvalidFeeAmount.Message);
+
+        RuleFor(x => x)
+            .Must(HasConsistentCurrencies)
+            .WithErrorCode(PricingErrors.CurrencyMismatch.Code)
+            .WithMessage(PricingErrors.CurrencyMismatch.Message);
+    }
+
+    private static bool HasConsistentCurrencies(ConfigurePricingDto dto)
+    {
+        if (dto.WeekdayRate is null || dto.WeekendRate is null || dto.DepositAmount is null)
+            return true;
+
+        var currency = dto.WeekdayRate.Currency;
+        return string.Equals(dto.WeekendRate.Currency, currency, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(dto.DepositAmount.Currency, currency, StringComparison.OrdinalIgnoreCase)
+               && (dto.HourlyRate is null || string.Equals(dto.HourlyRate.Currency, currency, StringComparison.OrdinalIgnoreCase))
+               && (dto.OverKmFee is null || string.Equals(dto.OverKmFee.Currency, currency, StringComparison.OrdinalIgnoreCase))
+               && (dto.CleaningFee is null || string.Equals(dto.CleaningFee.Currency, currency, StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -29,4 +29,6 @@ internal static class PricingErrors
     public static Error AmountOverflow => Error.Validation("pricing.amount_overflow", "Calculated quote amount exceeds the supported maximum.");
 
     public static Error ConcurrentModification => Error.Conflict("pricing.concurrent_modification", "Pricing plan is being updated by another request. Please retry.");
+
+    public static Error CurrencyMismatch => Error.Validation("pricing.currency_mismatch", "All rates, deposit, and fee rules must use the same currency.");
 }

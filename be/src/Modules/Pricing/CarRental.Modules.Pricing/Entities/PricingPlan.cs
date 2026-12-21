@@ -118,6 +118,9 @@ internal class PricingPlan : AggregateRoot<Guid>
         if (amount is null || amount.Amount < 0)
             return PricingErrors.InvalidFeeAmount;
 
+        if (!string.Equals(amount.Currency, WeekdayRate.Currency, StringComparison.OrdinalIgnoreCase))
+            return PricingErrors.CurrencyMismatch;
+
         var existing = _feeRules.FirstOrDefault(f => f.Type == type);
         if (existing is null)
         {
@@ -142,15 +145,16 @@ internal class PricingPlan : AggregateRoot<Guid>
         var configObj = new
         {
             VehicleId,
+            Currency = WeekdayRate.Currency,
             HourlyRate = HourlyRate?.Amount,
             WeekdayRate = WeekdayRate.Amount,
             WeekendRate = WeekendRate.Amount,
             DepositAmount = DepositAmount.Amount,
             KmLimit,
-            FeeRules = _feeRules.Select(f => new { Type = f.Type.ToString(), Amount = f.Amount.Amount })
+            FeeRules = _feeRules.Select(f => new { Type = f.Type.ToString(), Amount = f.Amount.Amount, Currency = f.Amount.Currency })
         };
         var json = JsonSerializer.Serialize(configObj);
-        return new PricingPlanVersion(Guid.CreateVersion7(), VehicleId, json, now);
+        return new PricingPlanVersion(Guid.CreateVersion7(), VehicleId, json, now, WeekdayRate.Currency);
     }
 
     public Result<Quote> CalculateQuote(DateTimeRange period)
@@ -205,12 +209,23 @@ internal class PricingPlan : AggregateRoot<Guid>
         if (kmLimit <= 0)
             return PricingErrors.InvalidKmLimit;
 
+        var currency = weekdayRate.Currency;
+        if (!string.Equals(weekendRate.Currency, currency, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(depositAmount.Currency, currency, StringComparison.OrdinalIgnoreCase)
+            || (hourlyRate is not null && !string.Equals(hourlyRate.Currency, currency, StringComparison.OrdinalIgnoreCase)))
+        {
+            return PricingErrors.CurrencyMismatch;
+        }
+
         return Result.Success();
     }
 
     private void RaisePricingUpdated(DateTimeOffset now)
     {
-        var minPrice = Math.Min(WeekdayRate.Amount, WeekendRate.Amount);
+        var dailyMin = Math.Min(WeekdayRate.Amount, WeekendRate.Amount);
+        var minPrice = HourlyRate is not null
+            ? Math.Min(dailyMin, HourlyRate.Amount <= long.MaxValue / 24 ? HourlyRate.Amount * 24 : dailyMin)
+            : dailyMin;
         Raise(new PricingUpdated(Guid.CreateVersion7(), now, VehicleId, minPrice));
     }
 
