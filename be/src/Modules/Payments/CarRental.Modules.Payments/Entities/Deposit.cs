@@ -51,8 +51,8 @@ internal class Deposit : AggregateRoot<DepositId>
 
     public Money GetRefundedAmount() => Status switch
     {
-        DepositStatus.Released => Amount,
-        DepositStatus.Deducted => Money.Of(Math.Max(0L, Amount.Amount - DeductedAmount.Amount), Amount.Currency),
+        DepositStatus.Released or DepositStatus.Deducted =>
+            Money.Of(Math.Max(0L, Amount.Amount - (DeductedAmount?.Amount ?? 0L)), Amount.Currency),
         _ => Money.Zero(Amount.Currency)
     };
 
@@ -114,10 +114,39 @@ internal class Deposit : AggregateRoot<DepositId>
         return Result.Success();
     }
 
+    public Result ApplyPendingDeduction(Money amount, string? reason = null)
+    {
+        if (Status != DepositStatus.Held)
+            return Result.Failure(PaymentsErrors.DepositInvalidState("Held", Status));
+
+        if (IsFrozen)
+            return Result.Failure(PaymentsErrors.Frozen);
+
+        if (amount is null || amount.Amount <= 0)
+            return Result.Failure(PaymentsErrors.InvalidDeduction);
+
+        var current = DeductedAmount?.Amount ?? 0L;
+        var updated = Math.Min(Amount.Amount, current + amount.Amount);
+        DeductedAmount = Money.Of(updated, Amount.Currency);
+
+        var trimmedReason = NormalizeNote(reason);
+        if (trimmedReason is not null)
+        {
+            Notes = string.IsNullOrWhiteSpace(Notes)
+                ? trimmedReason
+                : NormalizeNote($"{Notes}; {trimmedReason}");
+        }
+
+        return Result.Success();
+    }
+
     public Result Deduct(Money amount, DateTimeOffset now, string? reason = null)
     {
         if (Status != DepositStatus.Held)
             return Result.Failure(PaymentsErrors.DepositInvalidState("Held", Status));
+
+        if (IsFrozen)
+            return Result.Failure(PaymentsErrors.Frozen);
 
         if (amount == null || amount.Amount <= 0)
             return Result.Failure(PaymentsErrors.InvalidDeduction);
@@ -137,6 +166,9 @@ internal class Deposit : AggregateRoot<DepositId>
         if (Status != DepositStatus.Held)
             return Result.Failure(PaymentsErrors.DepositInvalidState("Held", Status));
 
+        if (IsFrozen)
+            return Result.Failure(PaymentsErrors.Frozen);
+
         Status = DepositStatus.Forfeited;
         DeductedAmount = Amount;
         Notes = NormalizeNote(reason);
@@ -144,8 +176,14 @@ internal class Deposit : AggregateRoot<DepositId>
         return Result.Success();
     }
 
-    private static string? NormalizeNote(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NormalizeNote(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var trimmed = value.Trim();
+        return trimmed.Length > 500 ? trimmed[..500] : trimmed;
+    }
 
     public Result SettleByRuling(int depositToCustomerPercent, DateTimeOffset now)
     {

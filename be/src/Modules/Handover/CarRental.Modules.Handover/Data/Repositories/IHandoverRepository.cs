@@ -17,4 +17,6 @@ internal interface IHandoverRepository
     void Add(HandoverEntity handover);
 
     void AddContext(HandoverContext context);
+
+    void ClearChangeTracker();
 }

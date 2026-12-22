@@ -13,9 +13,14 @@ internal class Payment : AggregateRoot<PaymentId>
     public PaymentStatus Status { get; private set; }
     public string? GatewayReferenceId { get; private set; }
     public string? GatewayTransactionId { get; private set; }
+    public string? GatewayCurrency { get; private set; }
+    public decimal? GatewayAmount { get; private set; }
+    public decimal? ExchangeRateSnapshot { get; private set; }
+    public string? GatewayPayDate { get; private set; }
     public PaymentMethod Method { get; private set; }
     public string? FailureReason { get; private set; }
     public Money DepositPortion { get; private set; } = null!;
+    public Money DepositRefundedAmount { get; private set; } = null!;
     public Money RefundedAmount { get; private set; } = null!;
     public string? RefundTransactionId { get; private set; }
     public string? RefundReason { get; private set; }
@@ -24,7 +29,24 @@ internal class Payment : AggregateRoot<PaymentId>
     public DateTimeOffset? RefundedAt { get; private set; }
 
     public bool HasDeposit => DepositPortion.Amount > 0;
+    public Money RentPortion => Money.Of(Math.Max(0L, Amount.Amount - DepositPortion.Amount), Amount.Currency);
+    public Money RentRefundedAmount => Money.Of(Math.Max(0L, (RefundedAmount?.Amount ?? 0L) - (DepositRefundedAmount?.Amount ?? 0L)), Amount.Currency);
     public Money RemainingRefundableAmount => Money.Of(Math.Max(0L, Amount.Amount - (RefundedAmount?.Amount ?? 0L)), Amount.Currency);
+    public Money RemainingRentRefundableAmount => Money.Of(Math.Max(0L, RentPortion.Amount - RentRefundedAmount.Amount), Amount.Currency);
+    public Money RemainingDepositRefundableAmount => Money.Of(Math.Max(0L, DepositPortion.Amount - (DepositRefundedAmount?.Amount ?? 0L)), Amount.Currency);
+
+    public Money CalculateCancellationRentRefundPortion(Money refundAmount)
+    {
+        var rentRefund = Math.Min(RentPortion.Amount, Math.Max(0L, refundAmount.Amount - DepositPortion.Amount));
+        return Money.Of(rentRefund, Amount.Currency);
+    }
+
+    public Money CalculateManualRentRefundPortion(Money refundAmount, Money? priorRefundedAmount)
+    {
+        var remainingRent = Math.Max(0L, RentPortion.Amount - (priorRefundedAmount?.Amount ?? 0L));
+        var rentRefund = Math.Min(refundAmount.Amount, remainingRent);
+        return Money.Of(rentRefund, Amount.Currency);
+    }
     public bool CanBeRefunded =>
         Status is PaymentStatus.Success or PaymentStatus.PartiallyRefunded
         && !string.IsNullOrWhiteSpace(GatewayTransactionId)
@@ -43,6 +65,7 @@ internal class Payment : AggregateRoot<PaymentId>
         BookingId = bookingId;
         Amount = amount;
         DepositPortion = depositPortion;
+        DepositRefundedAmount = Money.Zero(amount.Currency);
         RefundedAmount = Money.Zero(amount.Currency);
         Status = PaymentStatus.Pending;
         Method = PaymentMethod.Transfer;
@@ -105,7 +128,14 @@ internal class Payment : AggregateRoot<PaymentId>
         GatewayReferenceId = string.IsNullOrWhiteSpace(referenceId) ? null : referenceId.Trim();
     }
 
-    public Result MarkSuccess(string gatewayTransactionId, DateTimeOffset now)
+    public void SetGatewayQuoteSnapshot(string? currency, decimal? amount, decimal? exchangeRate)
+    {
+        GatewayCurrency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        GatewayAmount = amount;
+        ExchangeRateSnapshot = exchangeRate;
+    }
+
+    public Result MarkSuccess(string gatewayTransactionId, DateTimeOffset now, string? gatewayPayDate = null)
     {
         if (Status != PaymentStatus.Pending)
             return Result.Failure(PaymentsErrors.InvalidState("Pending", Status));
@@ -115,6 +145,7 @@ internal class Payment : AggregateRoot<PaymentId>
 
         Status = PaymentStatus.Success;
         GatewayTransactionId = gatewayTransactionId.Trim();
+        GatewayPayDate = string.IsNullOrWhiteSpace(gatewayPayDate) ? null : gatewayPayDate.Trim();
         CompletedAt = now;
 
         return Result.Success();
@@ -154,7 +185,11 @@ internal class Payment : AggregateRoot<PaymentId>
         return Money.Of(clamped, Amount.Currency);
     }
 
-    public Result ValidateRefund(Money refundAmount, string reason)
+    public Result ValidateRefund(
+        Money refundAmount,
+        string reason,
+        long? maxRefundableCap = null,
+        long reservedPendingAmount = 0)
     {
         if (Status != PaymentStatus.Success && Status != PaymentStatus.PartiallyRefunded)
             return PaymentsErrors.InvalidState("Success or PartiallyRefunded", Status);
@@ -168,14 +203,23 @@ internal class Payment : AggregateRoot<PaymentId>
         if (string.IsNullOrWhiteSpace(reason))
             return PaymentsErrors.RefundReasonRequired;
 
-        var currentRefunded = RefundedAmount?.Amount ?? 0;
-        if (currentRefunded + refundAmount.Amount > Amount.Amount)
+        if (reason.Trim().Length > 500)
+            return PaymentsErrors.RefundReasonTooLong;
+
+        var baseRemaining = maxRefundableCap ?? RemainingRefundableAmount.Amount;
+        var effectiveRemaining = Math.Max(0L, baseRemaining - Math.Max(0L, reservedPendingAmount));
+        if (refundAmount.Amount > effectiveRemaining)
             return PaymentsErrors.RefundExceedsAmount;
 
         return Result.Success();
     }
 
-    public Result Refund(Money refundAmount, string refundTransactionId, string reason, DateTimeOffset now)
+    public Result Refund(
+        Money refundAmount,
+        string refundTransactionId,
+        string reason,
+        DateTimeOffset now,
+        bool isDepositRefund = false)
     {
         var validation = ValidateRefund(refundAmount, reason);
         if (validation.IsFailure)
@@ -187,6 +231,13 @@ internal class Payment : AggregateRoot<PaymentId>
         var currentRefunded = RefundedAmount?.Amount ?? 0;
         var totalRefunded = currentRefunded + refundAmount.Amount;
         RefundedAmount = Money.Of(totalRefunded, Amount.Currency);
+
+        if (isDepositRefund)
+        {
+            var currentDepositRefunded = DepositRefundedAmount?.Amount ?? 0;
+            DepositRefundedAmount = Money.Of(Math.Min(DepositPortion.Amount, currentDepositRefunded + refundAmount.Amount), Amount.Currency);
+        }
+
         RefundTransactionId = refundTransactionId.Trim();
         RefundReason = reason.Trim();
         RefundedAt = now;

@@ -2,10 +2,12 @@ using CarRental.Modules.Bookings.Contracts.Events;
 using CarRental.Modules.Reviews.Data;
 using CarRental.Modules.Reviews.Entities;
 using Microsoft.EntityFrameworkCore;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Reviews.EventHandlers;
 
-internal sealed class BookingCompletedHandler
+[WolverineHandler]
+public sealed class BookingCompletedHandler
 {
     public async Task Handle(
         BookingCompleted @event,

@@ -63,14 +63,15 @@ internal class CancellationPolicySnapshot : Entity<BookingId>
             }
             else
             {
-                // Default fallback: >= 48h: 0%, >= 24h: 30%, < 24h: 100%
+                // Default fallback aligned with Pricing CancellationPolicy.Standard:
+                // >= 48h: 0% penalty, >= 24h: 50% penalty, < 24h: 100% penalty
                 if (timeUntilStart.TotalHours >= 48)
                 {
                     penaltyPercent = 0m;
                 }
                 else if (timeUntilStart.TotalHours >= 24)
                 {
-                    penaltyPercent = 30m;
+                    penaltyPercent = 50m;
                 }
                 else
                 {
@@ -80,7 +81,7 @@ internal class CancellationPolicySnapshot : Entity<BookingId>
         }
         catch
         {
-            penaltyPercent = timeUntilStart.TotalHours >= 24 ? 30m : 100m;
+            penaltyPercent = timeUntilStart.TotalHours >= 48 ? 0m : timeUntilStart.TotalHours >= 24 ? 50m : 100m;
         }
 
         penaltyPercent = Math.Clamp(penaltyPercent, 0m, 100m);

@@ -1,5 +1,6 @@
 using CarRental.Modules.Users.Errors;
 using CarRental.BuildingBlocks.Domain;
+using CarRental.BuildingBlocks.Domain.ValueObjects;
 using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Users.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts.Enums;
@@ -68,10 +69,36 @@ public class User : AggregateRoot<UserId>
         if (string.IsNullOrWhiteSpace(email))
             return Result.Failure(UsersErrors.InvalidEmail);
 
+        var trimmedEmail = email.Trim();
+        if (trimmedEmail.Contains(' ', StringComparison.Ordinal) ||
+            !System.Net.Mail.MailAddress.TryCreate(trimmedEmail, out var mailAddress) ||
+            !mailAddress.Host.Contains('.', StringComparison.Ordinal))
+        {
+            return Result.Failure(UsersErrors.InvalidEmail);
+        }
+
         if (string.IsNullOrWhiteSpace(phone))
             return Result.Failure(UsersErrors.InvalidPhone);
 
+        var phoneResult = PhoneNumber.Create(phone);
+        if (phoneResult.IsFailure)
+            return Result.Failure(phoneResult.Error);
+
         return Result.Success();
+    }
+
+    public static Result ValidatePasswordStrength(string? password)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 8)
+            return Result.Failure(UsersErrors.InvalidPassword);
+
+        var hasUpper = password.Any(char.IsUpper);
+        var hasLower = password.Any(char.IsLower);
+        var hasDigit = password.Any(char.IsDigit);
+
+        return hasUpper && hasLower && hasDigit
+            ? Result.Success()
+            : Result.Failure(UsersErrors.InvalidPassword);
     }
 
     public static Result<User> RegisterExternal(
@@ -228,7 +255,11 @@ public class User : AggregateRoot<UserId>
         return Result.Success();
     }
 
-    public Result SubmitIdentityDocument(DocumentType type, string? storageKey, LicenseClass? licenseClass = null)
+    public Result SubmitIdentityDocument(
+        DocumentType type,
+        string? storageKey,
+        LicenseClass? licenseClass = null,
+        string? documentNumber = null)
     {
         if (Status == UserStatus.Banned)
             return Result.Failure(UsersErrors.BannedDocuments);
@@ -237,6 +268,7 @@ public class User : AggregateRoot<UserId>
             return Result.Failure(UsersErrors.InvalidLicenseClass);
 
         var effectiveClass = type == DocumentType.GPLX ? licenseClass : null;
+        var normalizedNumber = string.IsNullOrWhiteSpace(documentNumber) ? null : documentNumber.Trim();
 
         if (!string.IsNullOrWhiteSpace(storageKey))
         {
@@ -246,43 +278,65 @@ public class User : AggregateRoot<UserId>
                 var exactMatch = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == effectiveClass);
                 if (exactMatch is not null)
                 {
-                    exactMatch.UpdateStorageKey(normalizedKey);
+                    exactMatch.UpdateStorageKey(normalizedKey, normalizedNumber);
                     return Result.Success();
                 }
 
                 var unclassified = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == null);
                 if (unclassified is not null)
                 {
-                    unclassified.UpdateStorageKeyAndLicenseClass(normalizedKey, effectiveClass);
+                    unclassified.UpdateStorageKeyAndLicenseClass(normalizedKey, effectiveClass, normalizedNumber);
                     return Result.Success();
                 }
 
-                _identityDocuments.Add(new IdentityDocument(Guid.CreateVersion7(), Id, DocumentType.GPLX, normalizedKey, effectiveClass));
+                _identityDocuments.Add(new IdentityDocument(Guid.CreateVersion7(), Id, DocumentType.GPLX, normalizedKey, effectiveClass, normalizedNumber));
                 return Result.Success();
             }
 
-            return AddIdentityDocument(type, normalizedKey, effectiveClass);
+            var addResult = AddIdentityDocument(type, normalizedKey, effectiveClass);
+            if (addResult.IsSuccess && normalizedNumber is not null)
+            {
+                FindMatchingDocument(type, effectiveClass)?.UpdateDocumentNumber(normalizedNumber);
+            }
+            return addResult;
         }
 
         if (type == DocumentType.GPLX && effectiveClass.HasValue)
         {
             var exactMatch = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == effectiveClass);
             if (exactMatch is not null)
+            {
+                if (exactMatch.VerificationStatus == DocumentVerificationStatus.Rejected)
+                    return Result.Failure(UsersErrors.DocumentMissing);
+
+                if (normalizedNumber is not null)
+                    exactMatch.UpdateDocumentNumber(normalizedNumber);
                 return Result.Success();
+            }
 
             var unclassified = _identityDocuments.FirstOrDefault(d => d.Type == DocumentType.GPLX && d.LicenseClass == null);
             if (unclassified is not null)
             {
+                if (unclassified.VerificationStatus == DocumentVerificationStatus.Rejected)
+                    return Result.Failure(UsersErrors.DocumentMissing);
+
                 unclassified.SetLicenseClass(effectiveClass);
+                if (normalizedNumber is not null)
+                    unclassified.UpdateDocumentNumber(normalizedNumber);
                 return Result.Success();
             }
 
             return Result.Failure(UsersErrors.DocumentMissing);
         }
 
-        return _identityDocuments.Any(document => document.Type == type)
-            ? Result.Success()
-            : Result.Failure(UsersErrors.DocumentMissing);
+        var existingDoc = _identityDocuments.FirstOrDefault(document => document.Type == type);
+        if (existingDoc is null || existingDoc.VerificationStatus == DocumentVerificationStatus.Rejected)
+            return Result.Failure(UsersErrors.DocumentMissing);
+
+        if (normalizedNumber is not null)
+            existingDoc.UpdateDocumentNumber(normalizedNumber);
+
+        return Result.Success();
     }
 
     public Result VerifyDocumentByTypeMock(DocumentType type, string? storageKey = null, LicenseClass? licenseClass = null)
@@ -390,6 +444,12 @@ public class User : AggregateRoot<UserId>
 
     public Result Ban(Guid adminId, string reason)
     {
+        if (adminId == Guid.Empty || Id.Value == adminId)
+            return Result.Failure(UsersErrors.CannotBanSelf);
+
+        if (Role == UserRole.Admin)
+            return Result.Failure(UsersErrors.CannotBanAdmin);
+
         Status = UserStatus.Banned;
         return Result.Success();
     }

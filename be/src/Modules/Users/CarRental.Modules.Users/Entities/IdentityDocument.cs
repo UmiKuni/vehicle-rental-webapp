@@ -14,6 +14,7 @@ public class IdentityDocument : Entity<Guid>
     public DocumentVerificationStatus VerificationStatus { get; private set; }
     public string? RejectReason { get; private set; }
     public LicenseClass? LicenseClass { get; private set; }
+    public string? DocumentNumber { get; private set; }
 
     private IdentityDocument() { }
 
@@ -22,7 +23,8 @@ public class IdentityDocument : Entity<Guid>
         UserId userId,
         DocumentType type,
         string storageKey,
-        LicenseClass? licenseClass = null)
+        LicenseClass? licenseClass = null,
+        string? documentNumber = null)
     {
         Id = id;
         UserId = userId;
@@ -31,6 +33,7 @@ public class IdentityDocument : Entity<Guid>
         VerificationStatus = DocumentVerificationStatus.Pending;
         RejectReason = null;
         LicenseClass = type == DocumentType.GPLX ? licenseClass : null;
+        DocumentNumber = string.IsNullOrWhiteSpace(documentNumber) ? null : documentNumber.Trim();
     }
 
     internal Result Verify(bool ok, string? reason)
@@ -69,19 +72,29 @@ public class IdentityDocument : Entity<Guid>
             : UsersErrors.InvalidLicenseNumber);
     }
 
-    internal void UpdateStorageKey(string storageKey)
+    internal void UpdateStorageKey(string storageKey, string? documentNumber = null)
     {
         StorageKey = storageKey;
+        if (!string.IsNullOrWhiteSpace(documentNumber))
+            DocumentNumber = documentNumber.Trim();
         VerificationStatus = DocumentVerificationStatus.Pending;
         RejectReason = null;
     }
 
-    internal void UpdateStorageKeyAndLicenseClass(string storageKey, LicenseClass? licenseClass)
+    internal void UpdateStorageKeyAndLicenseClass(string storageKey, LicenseClass? licenseClass, string? documentNumber = null)
     {
         StorageKey = storageKey;
         LicenseClass = Type == DocumentType.GPLX ? licenseClass : null;
+        if (!string.IsNullOrWhiteSpace(documentNumber))
+            DocumentNumber = documentNumber.Trim();
         VerificationStatus = DocumentVerificationStatus.Pending;
         RejectReason = null;
+    }
+
+    internal void UpdateDocumentNumber(string documentNumber)
+    {
+        if (!string.IsNullOrWhiteSpace(documentNumber))
+            DocumentNumber = documentNumber.Trim();
     }
 
     internal void SetLicenseClass(LicenseClass? licenseClass)

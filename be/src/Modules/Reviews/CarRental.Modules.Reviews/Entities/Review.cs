@@ -60,6 +60,9 @@ public class Review : AggregateRoot<ReviewId>
         if (string.IsNullOrWhiteSpace(content))
             return Result.Failure<Review>(ReviewsErrors.EmptyContent);
 
+        if (content.Trim().Length > 2000)
+            return Result.Failure<Review>(ReviewsErrors.ContentTooLong);
+
         booking.MarkReviewed();
         return Result.Success(new Review(
             ReviewId.New(),
@@ -78,6 +81,9 @@ public class Review : AggregateRoot<ReviewId>
 
         if (string.IsNullOrWhiteSpace(reason))
             return Result.Failure(ReviewsErrors.MissingReason);
+
+        if (reason.Trim().Length > 500)
+            return Result.Failure(ReviewsErrors.ReasonTooLong);
 
         if (Status != ReviewStatus.Published)
             return Result.Failure(ReviewsErrors.InvalidState);

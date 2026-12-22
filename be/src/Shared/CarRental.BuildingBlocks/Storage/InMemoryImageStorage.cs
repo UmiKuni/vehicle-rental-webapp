@@ -84,6 +84,17 @@ public sealed class InMemoryImageStorage : IImageStorage
     public bool Contains(string storageKey) =>
         !string.IsNullOrWhiteSpace(storageKey) && _entries.ContainsKey(storageKey.Trim());
 
+    public void SeedIfMissing(string storageKey, byte[] bytes, string contentType, StorageVisibility visibility = StorageVisibility.Public)
+    {
+        var keyResult = StorageValidation.ValidateStorageKey(storageKey);
+        if (keyResult.IsFailure)
+            return;
+
+        _entries.TryAdd(
+            keyResult.Value,
+            new StoredEntry(bytes, contentType, Convert.ToHexStringLower(SHA256.HashData(bytes)), visibility));
+    }
+
     public byte[]? GetBytes(string storageKey) =>
         !string.IsNullOrWhiteSpace(storageKey) && _entries.TryGetValue(storageKey.Trim(), out var entry)
             ? entry.Bytes

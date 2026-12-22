@@ -23,9 +23,11 @@ public static class ResultHttpExtensions
             ErrorType.Validation   => (StatusCodes.Status400BadRequest, "Validation Error"),
             ErrorType.Unauthorized => (StatusCodes.Status401Unauthorized, "Unauthorized"),
             ErrorType.Forbidden    => (StatusCodes.Status403Forbidden, "Forbidden"),
-            ErrorType.NotFound     => (StatusCodes.Status404NotFound, "Resource Not Found"),
-            ErrorType.Conflict     => (StatusCodes.Status409Conflict, "Resource Conflict"),
-            _                      => (StatusCodes.Status400BadRequest, "Bad Request")
+            ErrorType.NotFound        => (StatusCodes.Status404NotFound, "Resource Not Found"),
+            ErrorType.Conflict        => (StatusCodes.Status409Conflict, "Resource Conflict"),
+            ErrorType.ExternalFailure => (StatusCodes.Status502BadGateway, "Bad Gateway"),
+            ErrorType.Internal        => (StatusCodes.Status500InternalServerError, "Internal Server Error"),
+            _                         => (StatusCodes.Status400BadRequest, "Bad Request")
         };
 
         return HttpResults.Problem(

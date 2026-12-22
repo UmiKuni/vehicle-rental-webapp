@@ -1,6 +1,7 @@
 using CarRental.Modules.Handover.Errors;
 using CarRental.BuildingBlocks.Domain;
 using CarRental.BuildingBlocks.Results;
+using CarRental.BuildingBlocks.Storage;
 using CarRental.Modules.Handover.Contracts.Enums;
 
 namespace CarRental.Modules.Handover.Entities;
@@ -26,6 +27,8 @@ internal class Handover : AggregateRoot<HandoverId>
     public HandoverStatus Status { get; private set; }
     public DateTimeOffset? ConfirmedByCustomerAt { get; private set; }
     public DateTimeOffset? ConfirmedByOwnerAt { get; private set; }
+    public string? CustomerSignatureToken { get; private set; }
+    public string? OwnerSignatureToken { get; private set; }
     public VehicleCondition? Condition { get; private set; }
 
     public DateTimeOffset? ConfirmedAt =>
@@ -103,34 +106,73 @@ internal class Handover : AggregateRoot<HandoverId>
         return false;
     }
 
-    public Result EnsureMutable() =>
-        Status == HandoverStatus.Draft ? Result.Success() : HandoverErrors.Immutable;
+    public const int MaxStorageKeyLength = 500;
+    public const int Sha256HexLength = 64;
 
-    public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt)
+    public bool HasAnyConfirmation => ConfirmedByCustomerAt.HasValue || ConfirmedByOwnerAt.HasValue;
+
+    public Result EnsureMutable() =>
+        Status == HandoverStatus.Draft && !HasAnyConfirmation
+            ? Result.Success()
+            : HandoverErrors.Immutable;
+
+    public static bool IsValidStorageKeyForBooking(Guid bookingId, string? storageKey)
+    {
+        if (bookingId == Guid.Empty || string.IsNullOrWhiteSpace(storageKey))
+            return false;
+
+        var trimmed = storageKey.Trim();
+        if (trimmed.Length > MaxStorageKeyLength)
+            return false;
+
+        if (trimmed.Any(c => char.IsWhiteSpace(c) || c is '?' or '#' or '%'))
+            return false;
+
+        if (StorageValidation.ValidateStorageKey(trimmed).IsFailure)
+            return false;
+
+        var expectedPrefix = $"handover/{bookingId:N}/";
+        return trimmed.StartsWith(expectedPrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsValidSha256Hex(string? fileHash)
+    {
+        if (string.IsNullOrWhiteSpace(fileHash))
+            return false;
+
+        var trimmed = fileHash.Trim();
+        return trimmed.Length == Sha256HexLength && trimmed.All(Uri.IsHexDigit);
+    }
+
+    public Result AddPhoto(PhotoCorner corner, string storageKey, string fileHash, DateTimeOffset clientCapturedAt, DateTimeOffset? serverCreatedAt = null)
     {
         var mutableResult = EnsureMutable();
         if (mutableResult.IsFailure)
             return mutableResult.Error;
 
-        if (string.IsNullOrWhiteSpace(storageKey))
+        if (!IsValidStorageKeyForBooking(BookingId, storageKey))
             return HandoverErrors.InvalidPhoto;
 
-        if (string.IsNullOrWhiteSpace(fileHash))
+        if (!IsValidSha256Hex(fileHash))
             return HandoverErrors.MissingHash;
 
+        var trimmedKey = storageKey.Trim();
+        var normalizedHash = fileHash.Trim().ToLowerInvariant();
         var existing = _photos.FirstOrDefault(p => p.Corner == corner);
         if (existing != null)
         {
-            _photos.Remove(existing);
+            existing.Replace(trimmedKey, normalizedHash, clientCapturedAt, serverCreatedAt);
+            return Result.Success();
         }
 
         _photos.Add(new HandoverPhoto(
             Guid.CreateVersion7(),
             Id,
             corner,
-            storageKey.Trim(),
-            fileHash.Trim(),
-            clientCapturedAt));
+            trimmedKey,
+            normalizedHash,
+            clientCapturedAt,
+            serverCreatedAt ?? clientCapturedAt));
 
         return Result.Success();
     }
@@ -147,13 +189,17 @@ internal class Handover : AggregateRoot<HandoverId>
         if (fuelLevel < 0 || fuelLevel > 100)
             return HandoverErrors.InvalidFuel;
 
+        var trimmedNote = damageNote?.Trim();
+        if (trimmedNote is { Length: > 1000 })
+            return HandoverErrors.DamageNoteTooLong;
+
         if (Condition is null)
         {
-            Condition = new VehicleCondition(Id, odo, fuelLevel, damageNote?.Trim());
+            Condition = new VehicleCondition(Id, odo, fuelLevel, trimmedNote);
         }
         else
         {
-            Condition.Update(odo, fuelLevel, damageNote?.Trim());
+            Condition.Update(odo, fuelLevel, trimmedNote);
         }
 
         return Result.Success();
@@ -165,7 +211,8 @@ internal class Handover : AggregateRoot<HandoverId>
         Guid customerId,
         Guid ownerId,
         DateTimeOffset now,
-        int? pickupOdometer = null)
+        int? pickupOdometer = null,
+        string? signatureToken = null)
     {
         if (actorId != customerId && actorId != ownerId)
             return HandoverErrors.NotParticipant;
@@ -176,6 +223,16 @@ internal class Handover : AggregateRoot<HandoverId>
 
         if (Status != HandoverStatus.Draft)
             return HandoverErrors.AlreadyConfirmed;
+
+        if ((role == HandoverConfirmationRole.Customer && ConfirmedByCustomerAt.HasValue)
+            || (role == HandoverConfirmationRole.Owner && ConfirmedByOwnerAt.HasValue))
+        {
+            return HandoverErrors.AlreadyConfirmed;
+        }
+
+        var trimmedToken = string.IsNullOrWhiteSpace(signatureToken) ? null : signatureToken.Trim();
+        if (trimmedToken is { Length: > 256 })
+            return HandoverErrors.SignatureTokenTooLong;
 
         if (Condition == null)
             return HandoverErrors.MissingCondition;
@@ -192,10 +249,12 @@ internal class Handover : AggregateRoot<HandoverId>
         if (role == HandoverConfirmationRole.Customer)
         {
             ConfirmedByCustomerAt = now;
+            CustomerSignatureToken = trimmedToken;
         }
         else
         {
             ConfirmedByOwnerAt = now;
+            OwnerSignatureToken = trimmedToken;
         }
 
         if (ConfirmedByCustomerAt.HasValue && ConfirmedByOwnerAt.HasValue)

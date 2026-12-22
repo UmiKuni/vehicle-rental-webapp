@@ -162,6 +162,26 @@ public class PaymentsModuleTests
     }
 
     [Fact]
+    public void DeductAndForfeit_WhenDepositIsFrozen_ShouldFailWithFrozenError()
+    {
+        var deposit = Deposit.Hold(BookingId, Money.Of(5_000_000), Now).Value;
+        deposit.Freeze().IsSuccess.Should().BeTrue();
+
+        var deductResult = deposit.Deduct(Money.Of(1_000_000), Now.AddDays(1), "Unauthorized owner deduction");
+        deductResult.IsFailure.Should().BeTrue();
+        deductResult.Error.Code.Should().Be("deposit.frozen");
+        deductResult.Error.Type.Should().Be(ErrorType.Conflict);
+        deposit.Status.Should().Be(DepositStatus.Held);
+        deposit.DeductedAmount.Amount.Should().Be(0);
+
+        var forfeitResult = deposit.Forfeit(Now.AddDays(1), "Unauthorized owner forfeit");
+        forfeitResult.IsFailure.Should().BeTrue();
+        forfeitResult.Error.Code.Should().Be("deposit.frozen");
+        forfeitResult.Error.Type.Should().Be(ErrorType.Conflict);
+        deposit.Status.Should().Be(DepositStatus.Held);
+    }
+
+    [Fact]
     public void SettleByRuling_With100Percent_ShouldRelease()
     {
         var deposit = Deposit.Hold(BookingId, Money.Of(5_000_000), Now).Value;

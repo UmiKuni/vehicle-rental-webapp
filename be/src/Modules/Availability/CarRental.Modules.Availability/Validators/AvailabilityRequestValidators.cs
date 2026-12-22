@@ -26,5 +26,11 @@ internal sealed class BlockScheduleRequestValidator : AbstractValidator<BlockSch
             .Must(type => type is null || VehicleCalendar.IsBlockEntryType(type.Value))
             .WithErrorCode(AvailabilityErrors.InvalidBlockType.Code)
             .WithMessage(AvailabilityErrors.InvalidBlockType.Message);
+
+        RuleFor(x => x.Reason)
+            .MaximumLength(500)
+            .When(x => x.Reason is not null)
+            .WithErrorCode(AvailabilityErrors.ReasonTooLong.Code)
+            .WithMessage(AvailabilityErrors.ReasonTooLong.Message);
     }
 }

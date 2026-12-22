@@ -80,6 +80,14 @@ public sealed class TwilioSmsDeliveryProvider(
                 notification.Id.Value,
                 phone);
         }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "SMS notification {NotificationId} timed out",
+                notification.Id.Value);
+            throw new NotificationDeliveryException("Twilio SMS delivery timed out.", ex);
+        }
         catch (OperationCanceledException)
         {
             throw;

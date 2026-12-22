@@ -27,6 +27,12 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
             .IsRequired()
             .HasColumnName("type");
 
+        builder.Property(n => n.Subject)
+            .HasMaxLength(256)
+            .IsRequired()
+            .HasDefaultValue("CarRental notification")
+            .HasColumnName("subject");
+
         builder.Property(n => n.Content)
             .IsRequired()
             .HasColumnType("text")
@@ -52,6 +58,16 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
         builder.Property(n => n.SentAt)
             .HasColumnName("sent_at");
+
+        builder.Property(n => n.IsRead)
+            .IsRequired()
+            .HasDefaultValue(false)
+            .HasColumnName("is_read");
+
+        builder.Property(n => n.ReadAt)
+            .HasColumnName("read_at");
+
+        builder.HasIndex(n => new { n.UserId, n.Type, n.IsRead, n.CreatedAt });
 
         builder.Property(n => n.DedupKey)
             .IsRequired()

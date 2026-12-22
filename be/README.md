@@ -47,7 +47,7 @@ Tùy theo hình thức chạy dự án, bạn cần cài đặt các công cụ 
   - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (hỗ trợ Docker Compose v2+)
 - **Chạy trực tiếp mã nguồn trên máy (Local Dev):**
   - [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
-  - PostgreSQL 17 (kèm extensions `postgis`, `btree_gist`, `uuid-ossp`)
+  - PostgreSQL 17 (kèm extensions `postgis`, `btree_gist`, `uuid-ossp`, `pg_trgm`)
   - Redis 7+
 
 ---

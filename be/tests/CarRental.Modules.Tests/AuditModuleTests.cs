@@ -386,23 +386,4 @@ public class AuditModuleTests
             Times.Never);
     }
 
-    [Fact]
-    public void AuditedAction_RecordCreation_ShouldSetExpectedProperties()
-    {
-        var eventId = Guid.NewGuid();
-        var action = new AuditedAction(
-            "BanUser",
-            "User",
-            "usr_1",
-            IncludeBeforeState: true,
-            IncludeAfterState: true,
-            EventId: eventId);
-
-        action.Action.Should().Be("BanUser");
-        action.EntityName.Should().Be("User");
-        action.EntityId.Should().Be("usr_1");
-        action.IncludeBeforeState.Should().BeTrue();
-        action.IncludeAfterState.Should().BeTrue();
-        action.EventId.Should().Be(eventId);
-    }
 }

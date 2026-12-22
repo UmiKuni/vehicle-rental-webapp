@@ -38,6 +38,16 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
             .IsRequired()
             .HasColumnName("model_id");
 
+        builder.HasOne<VehicleBrand>()
+            .WithMany()
+            .HasForeignKey(v => v.BrandId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<VehicleModel>()
+            .WithMany()
+            .HasForeignKey(v => v.ModelId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(v => v.Transmission)
             .HasConversion<string>()
             .HasMaxLength(32)
@@ -83,8 +93,7 @@ public class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
             .HasColumnName("hidden_by_admin");
 
         builder.Property(v => v.Version)
-            .ValueGeneratedOnAddOrUpdate()
-            .IsConcurrencyToken(false)
+            .IsRowVersion()
             .HasColumnType("xid")
             .HasColumnName("xmin");
 

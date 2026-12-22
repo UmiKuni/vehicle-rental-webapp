@@ -21,21 +21,36 @@ public sealed class InMemoryCacheService : ICacheService
         _clock = clock ?? TimeProvider.System;
     }
 
-    public Task<T?> GetAsync<T>(string key, CancellationToken ct = default)
+    public async Task<T?> GetAsync<T>(string key, CancellationToken ct = default)
+    {
+        var (_, value) = await TryGetAsync<T>(key, ct);
+        return value;
+    }
+
+    private Task<(bool Found, T? Value)> TryGetAsync<T>(string key, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ct.ThrowIfCancellationRequested();
 
         if (!_entries.TryGetValue(key, out var item))
-            return Task.FromResult<T?>(default);
+            return Task.FromResult<(bool, T?)>((false, default));
 
         if (item.ExpiresAt <= _clock.GetUtcNow())
         {
             _entries.TryRemove(new KeyValuePair<string, CacheItem>(key, item));
-            return Task.FromResult<T?>(default);
+            return Task.FromResult<(bool, T?)>((false, default));
         }
 
-        return Task.FromResult(JsonSerializer.Deserialize<T>(item.JsonPayload, SerializerOptions));
+        try
+        {
+            var deserialized = JsonSerializer.Deserialize<T>(item.JsonPayload, SerializerOptions);
+            return Task.FromResult<(bool, T?)>((true, deserialized));
+        }
+        catch (JsonException)
+        {
+            _entries.TryRemove(new KeyValuePair<string, CacheItem>(key, item));
+            return Task.FromResult<(bool, T?)>((false, default));
+        }
     }
 
     public Task SetAsync<T>(string key, T value, TimeSpan ttl, CancellationToken ct = default)
@@ -61,9 +76,9 @@ public sealed class InMemoryCacheService : ICacheService
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
 
-        var cached = await GetAsync<T>(key, ct);
-        if (cached is not null)
-            return cached;
+        var (found, cached) = await TryGetAsync<T>(key, ct);
+        if (found)
+            return cached!;
 
         var created = await factory(ct);
         if (created is not null)

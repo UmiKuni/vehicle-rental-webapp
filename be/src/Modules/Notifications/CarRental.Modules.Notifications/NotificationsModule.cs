@@ -14,8 +14,9 @@ public static class NotificationsModule
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=carrental;Username=postgres;Password=postgres;Include Error Detail=true;";
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
 
         services.AddDbContext<NotificationsDbContext>(options =>
             options.UseNpgsql(connectionString, o =>
@@ -34,6 +35,7 @@ public static class NotificationsModule
         services.AddScoped<TwilioSmsDeliveryProvider>();
         services.AddScoped<INotificationDeliveryProvider, ExternalNotificationDeliveryProvider>();
         services.AddScoped<SignalRNotificationDeliveryProvider>();
+        services.AddSingleton<NotificationConnectionTracker>();
         services.AddSignalR();
 
         return services;

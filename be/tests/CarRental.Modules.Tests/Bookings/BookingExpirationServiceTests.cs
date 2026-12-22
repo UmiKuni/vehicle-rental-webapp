@@ -41,9 +41,9 @@ public class BookingExpirationServiceTests
         dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         var repoMock = new Mock<IBookingRepository>();
-        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([pendingId]);
-        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([confirmedId]);
         repoMock.Setup(x => x.GetByIdAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((BookingId id, CancellationToken _) => bookings.GetValueOrDefault(id.Value));
@@ -63,7 +63,7 @@ public class BookingExpirationServiceTests
         count.Should().Be(2);
         pendingBooking.Status.Should().Be(BookingStatus.Expired);
         confirmedBooking.Status.Should().Be(BookingStatus.Expired);
-        dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        dbContextMock.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
         availabilityMock.Verify(x => x.ReleaseHoldAsync(pendingBooking.VehicleId, pendingId.Value, It.IsAny<CancellationToken>()), Times.Once);
         availabilityMock.Verify(x => x.ReleaseHoldAsync(confirmedBooking.VehicleId, confirmedId.Value, It.IsAny<CancellationToken>()), Times.Once);
         outboxMock.Verify(x => x.PublishAsync(It.Is<BookingExpired>(e => e.BookingId == pendingId.Value), It.IsAny<CancellationToken>()), Times.Once);
@@ -71,13 +71,66 @@ public class BookingExpirationServiceTests
     }
 
     [Fact]
+    public async Task ExpireOnceAsync_WhenFirstBookingThrowsConcurrency_ShouldStillExpireSecondBooking()
+    {
+        var firstId = BookingId.New();
+        var firstBooking = CreateBooking(firstId, Now.AddHours(-13));
+
+        var secondId = BookingId.New();
+        var secondBooking = CreateBooking(secondId, Now.AddHours(-14));
+
+        var bookings = new Dictionary<Guid, Booking>
+        {
+            [firstId.Value] = firstBooking,
+            [secondId.Value] = secondBooking
+        };
+
+        var saveCall = 0;
+        var dbContextMock = new Mock<BookingDbContext>(new DbContextOptionsBuilder<BookingDbContext>().Options);
+        dbContextMock.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                saveCall++;
+                if (saveCall == 1)
+                    throw new DbUpdateConcurrencyException("Simulated OCC on first booking");
+                return 1;
+            });
+
+        var repoMock = new Mock<IBookingRepository>();
+        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([firstId, secondId]);
+        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        repoMock.Setup(x => x.GetByIdAsync(It.IsAny<BookingId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BookingId id, CancellationToken _) => bookings.GetValueOrDefault(id.Value));
+
+        var availabilityMock = new Mock<IAvailabilityApi>();
+        availabilityMock.Setup(x => x.ReleaseHoldAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success());
+
+        var outboxMock = new Mock<IEventOutbox>();
+        outboxMock.Setup(x => x.PublishAsync(It.IsAny<BookingExpired>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var service = CreateExpirationService(repoMock.Object, dbContextMock.Object, availabilityMock.Object, outboxMock.Object);
+
+        var count = await service.ExpireOnceAsync();
+
+        count.Should().Be(1);
+        secondBooking.Status.Should().Be(BookingStatus.Expired);
+        outboxMock.Verify(x => x.PublishAsync(It.Is<BookingExpired>(e => e.BookingId == firstId.Value), It.IsAny<CancellationToken>()), Times.Never);
+        outboxMock.Verify(x => x.PublishAsync(It.Is<BookingExpired>(e => e.BookingId == secondId.Value), It.IsAny<CancellationToken>()), Times.Once);
+        availabilityMock.Verify(x => x.ReleaseHoldAsync(secondBooking.VehicleId, secondId.Value, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExpireOnceAsync_WhenNoneExpired_ShouldReturnZeroWithoutSaving()
     {
         var dbContextMock = new Mock<BookingDbContext>(new DbContextOptionsBuilder<BookingDbContext>().Options);
         var repoMock = new Mock<IBookingRepository>();
-        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var availabilityMock = new Mock<IAvailabilityApi>();
@@ -100,9 +153,9 @@ public class BookingExpirationServiceTests
 
         var dbContextMock = new Mock<BookingDbContext>(new DbContextOptionsBuilder<BookingDbContext>().Options);
         var repoMock = new Mock<IBookingRepository>();
-        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredPendingIdsAsync(Now.AddHours(-12), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([freshId]);
-        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<CancellationToken>()))
+        repoMock.Setup(x => x.GetExpiredConfirmedIdsAsync(Now, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         repoMock.Setup(x => x.GetByIdAsync(freshId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(freshBooking);

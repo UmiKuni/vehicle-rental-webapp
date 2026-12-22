@@ -41,10 +41,13 @@ internal sealed class StripePaymentGateway(
             .ToLowerInvariant();
         var unitAmount = ToStripeMinorUnits(request.Amount, currency);
         var minExpiresAt = request.Now.AddMinutes(30);
+        if (request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < minExpiresAt)
+            return PaymentsErrors.StripeDeadlineTooShort;
+
         var ttlMinutes = Math.Max(30, opts.CheckoutTtlMinutes);
         var defaultExpiresAt = request.Now.AddMinutes(ttlMinutes);
         var expiresAt = request.MaxExpiresAt.HasValue && request.MaxExpiresAt.Value < defaultExpiresAt
-            ? (request.MaxExpiresAt.Value > minExpiresAt ? request.MaxExpiresAt.Value : minExpiresAt)
+            ? request.MaxExpiresAt.Value
             : defaultExpiresAt;
 
         var separator = request.ReturnUrl.Contains('?', StringComparison.Ordinal) ? "&" : "?";
@@ -238,7 +241,9 @@ internal sealed class StripePaymentGateway(
             httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.SecretKey.Trim());
             httpRequest.Headers.TryAddWithoutValidation(
                 "Idempotency-Key",
-                $"refund-{request.PaymentId:N}-{Guid.CreateVersion7():N}");
+                !string.IsNullOrWhiteSpace(request.IdempotencyKey)
+                    ? request.IdempotencyKey.Trim()
+                    : $"refund-{request.PaymentId:N}-{Guid.CreateVersion7():N}");
             httpRequest.Content = new FormUrlEncodedContent(form);
 
             using var response = await client.SendAsync(httpRequest, ct);

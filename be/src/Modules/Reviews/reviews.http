@@ -1,2 +1,56 @@
-# No HTTP endpoints are currently mapped for the Reviews module.
-# Reviews are currently written through module services and event handlers.
+@baseUrl = http://localhost:8080
+@accessToken = replace-with-access-token
+@bookingId = replace-with-booking-guid
+@vehicleId = replace-with-vehicle-guid
+@reviewId = replace-with-review-guid
+
+### Create a review after completing the booking
+POST {{baseUrl}}/api/reviews/bookings/{{bookingId}}
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "rating": 5,
+  "content": "The vehicle was clean and the pickup was straightforward."
+}
+
+###
+
+### Get a review
+GET {{baseUrl}}/api/reviews/{{reviewId}}
+Accept: application/json
+
+###
+
+### List vehicle reviews
+GET {{baseUrl}}/api/reviews/vehicles/{{vehicleId}}?page=1&pageSize=10
+Accept: application/json
+
+###
+
+### Get the vehicle rating summary
+GET {{baseUrl}}/api/reviews/vehicles/{{vehicleId}}/summary
+Accept: application/json
+
+###
+
+### Hide a review using the current JSON request contract
+PUT {{baseUrl}}/api/reviews/{{reviewId}}/hide
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "reason": "The review contains personal information."
+}
+
+###
+
+### Legacy compatibility: hide a review using the query-string contract
+PUT {{baseUrl}}/api/reviews/{{reviewId}}/hide?reason=The%20review%20contains%20personal%20information.
+Authorization: Bearer {{accessToken}}
+
+###
+
+### Restore a review
+PUT {{baseUrl}}/api/reviews/{{reviewId}}/restore
+Authorization: Bearer {{accessToken}}

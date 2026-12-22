@@ -96,7 +96,7 @@ public class BookingsIntegrationTests : IntegrationTestBase
         // 1. Create booking
         var createResponse = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "123 Nguyen Hue, D1, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, start, end, "123 Nguyen Hue, D1, HCMC"));
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await createResponse.Content.ReadFromJsonAsync<BookingDetailDto>();
@@ -111,7 +111,7 @@ public class BookingsIntegrationTests : IntegrationTestBase
         // 2. Overlapping booking request returns 409 Conflict due to availability hold
         var overlapResponse = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start.AddHours(6), end.AddHours(6), "District 3, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, start.AddHours(6), end.AddHours(6), "District 3, HCMC"));
         overlapResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         // 3. GetMyBookings
@@ -154,7 +154,7 @@ public class BookingsIntegrationTests : IntegrationTestBase
 
         var createResponse = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC"));
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await createResponse.Content.ReadFromJsonAsync<BookingDetailDto>())!;
 
@@ -191,7 +191,7 @@ public class BookingsIntegrationTests : IntegrationTestBase
 
         var createResponse = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 7, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, start, end, "District 7, HCMC"));
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await createResponse.Content.ReadFromJsonAsync<BookingDetailDto>())!;
 
@@ -238,10 +238,10 @@ public class BookingsIntegrationTests : IntegrationTestBase
         {
             customer1Client.PostAsJsonAsync(
                 "/api/bookings",
-                new CreateBookingRequest(vehicleId, overlapStart, overlapEnd, "District 1, HCMC", false, null)),
+                new CreateBookingRequest(vehicleId, overlapStart, overlapEnd, "District 1, HCMC")),
             customer2Client.PostAsJsonAsync(
                 "/api/bookings",
-                new CreateBookingRequest(vehicleId, overlapStart, overlapEnd, "District 3, HCMC", false, null))
+                new CreateBookingRequest(vehicleId, overlapStart, overlapEnd, "District 3, HCMC"))
         };
 
         var overlapResponses = await Task.WhenAll(overlapTasks);
@@ -258,10 +258,10 @@ public class BookingsIntegrationTests : IntegrationTestBase
         {
             customer1Client.PostAsJsonAsync(
                 "/api/bookings",
-                new CreateBookingRequest(vehicleId, slotAStart, slotAEnd, "District 1, HCMC", false, null)),
+                new CreateBookingRequest(vehicleId, slotAStart, slotAEnd, "District 1, HCMC")),
             customer2Client.PostAsJsonAsync(
                 "/api/bookings",
-                new CreateBookingRequest(vehicleId, slotBStart, slotBEnd, "District 3, HCMC", false, null))
+                new CreateBookingRequest(vehicleId, slotBStart, slotBEnd, "District 3, HCMC"))
         };
 
         var nonOverlapResponses = await Task.WhenAll(nonOverlapTasks);
@@ -286,7 +286,7 @@ public class BookingsIntegrationTests : IntegrationTestBase
 
         var createResponse = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null));
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC"));
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await createResponse.Content.ReadFromJsonAsync<BookingDetailDto>())!;
 
@@ -338,19 +338,19 @@ public class BookingsIntegrationTests : IntegrationTestBase
         // 1. Invalid purpose -> 400
         var invalidResp = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "InvalidPurpose"));
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", Purpose: "InvalidPurpose"));
         invalidResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // 2. Other without PurposeNote -> 400
         var missingNoteResp = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: " "));
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", Purpose: "Other", PurposeNote: " "));
         missingNoteResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // 3. Valid Other with PurposeNote -> 201 and persisted across GET detail and list
         var createResp = await customerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", false, null, Purpose: "Other", PurposeNote: "Company team offsite"));
+            new CreateBookingRequest(vehicleId, start, end, "District 1, HCMC", Purpose: "Other", PurposeNote: "Company team offsite"));
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var created = await createResp.Content.ReadFromJsonAsync<BookingDetailDto>();
@@ -392,14 +392,14 @@ public class BookingsIntegrationTests : IntegrationTestBase
 
         var carAttempt = await a1CustomerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(carId, start, end, "District 1, HCMC", false, null));
+            new CreateBookingRequest(carId, start, end, "District 1, HCMC"));
         carAttempt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var carErrorBody = await carAttempt.Content.ReadAsStringAsync();
         carErrorBody.Should().Contain("booking.incompatible_driver_license");
 
         var bikeAttempt = await a1CustomerClient.PostAsJsonAsync(
             "/api/bookings",
-            new CreateBookingRequest(motorbikeId, start, end, "District 1, HCMC", false, null));
+            new CreateBookingRequest(motorbikeId, start, end, "District 1, HCMC"));
         bikeAttempt.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var created = await bikeAttempt.Content.ReadFromJsonAsync<BookingDetailDto>();

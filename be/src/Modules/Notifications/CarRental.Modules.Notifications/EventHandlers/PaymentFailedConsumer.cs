@@ -2,12 +2,14 @@ using CarRental.Modules.Payments.Contracts.Events;
 using CarRental.Modules.Bookings.Contracts;
 using CarRental.Modules.Notifications.Contracts.Enums;
 using CarRental.Modules.Notifications.Services;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="PaymentFailed"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class PaymentFailedConsumer(
     NotificationDeliveryService notifications,
     IBookingApi bookings)
@@ -24,16 +26,16 @@ public sealed class PaymentFailedConsumer(
 
         await notifications.CreateAndDeliverAsync(
             booking.Value.CustomerId,
-            NotificationType.Email,
-            $"Payment failed for booking {@event.BookingId}: {@event.Reason}",
-            $"payment-failed:{@event.EventId}:{booking.Value.CustomerId}",
-            @event.OccurredAt,
-            cancellationToken);
-        await notifications.CreateAndDeliverAsync(
-            booking.Value.CustomerId,
             NotificationType.InApp,
             $"Payment failed for booking {@event.BookingId}: {@event.Reason}",
             $"inapp:payment-failed:{@event.EventId}:{booking.Value.CustomerId}",
+            @event.OccurredAt,
+            cancellationToken);
+        await notifications.DeliverExternalAsync(
+            booking.Value.CustomerId,
+            NotificationType.Email,
+            $"Payment failed for booking {@event.BookingId}: {@event.Reason}",
+            $"payment-failed:{@event.EventId}:{booking.Value.CustomerId}",
             @event.OccurredAt,
             cancellationToken);
     }

@@ -14,4 +14,5 @@ public sealed record VehicleSearchResultDto(
     decimal AverageRating,
     int TotalReviews,
     double DistanceKm,
-    string VehicleType = "Car");
+    string VehicleType = "Car",
+    string? PrimaryImageUrl = null);

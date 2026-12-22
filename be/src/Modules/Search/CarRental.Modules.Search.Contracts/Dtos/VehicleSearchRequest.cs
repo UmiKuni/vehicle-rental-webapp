@@ -12,7 +12,9 @@ public sealed record VehicleSearchRequest(
     double? RadiusKm = null,
     int Page = 1,
     int PageSize = 20,
-    string? VehicleType = null);
+    string? VehicleType = null,
+    DateTimeOffset? StartTime = null,
+    DateTimeOffset? EndTime = null);
 
 public sealed record PagedVehicleSearchResultDto(
     IReadOnlyList<VehicleSearchResultDto> Items,

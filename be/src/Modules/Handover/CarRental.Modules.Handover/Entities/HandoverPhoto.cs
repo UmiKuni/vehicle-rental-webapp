@@ -10,6 +10,7 @@ internal class HandoverPhoto : Entity<Guid>
     public string StorageKey { get; private set; } = string.Empty;
     public string FileHash { get; private set; } = string.Empty;
     public DateTimeOffset ClientCapturedAt { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
 
     private HandoverPhoto() { }
 
@@ -19,7 +20,8 @@ internal class HandoverPhoto : Entity<Guid>
         PhotoCorner corner,
         string storageKey,
         string fileHash,
-        DateTimeOffset clientCapturedAt)
+        DateTimeOffset clientCapturedAt,
+        DateTimeOffset? createdAt = null)
     {
         Id = id;
         HandoverId = handoverId;
@@ -27,5 +29,15 @@ internal class HandoverPhoto : Entity<Guid>
         StorageKey = storageKey;
         FileHash = fileHash;
         ClientCapturedAt = clientCapturedAt;
+        CreatedAt = createdAt ?? clientCapturedAt;
+    }
+
+    public void Replace(string storageKey, string fileHash, DateTimeOffset clientCapturedAt, DateTimeOffset? updatedAt = null)
+    {
+        StorageKey = storageKey;
+        FileHash = fileHash;
+        ClientCapturedAt = clientCapturedAt;
+        if (updatedAt.HasValue)
+            CreatedAt = updatedAt.Value;
     }
 }

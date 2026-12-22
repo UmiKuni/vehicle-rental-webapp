@@ -30,7 +30,7 @@ public sealed class SmtpEmailDeliveryProvider(
         using var message = new MailMessage
         {
             From = new MailAddress(_options.FromAddress, _options.FromName),
-            Subject = $"CarRental notification: {notification.Type}",
+            Subject = notification.Subject,
             Body = notification.Content,
             IsBodyHtml = false
         };

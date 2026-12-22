@@ -4,9 +4,12 @@ using CarRental.Modules.Audit.Data;
 using CarRental.Modules.Audit.Data.Repositories;
 using CarRental.Modules.Audit.Entities;
 using Microsoft.EntityFrameworkCore;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Audit.EventHandlers;
 
+[WolverineHandler]
+[StickyHandler("audit-events")]
 public sealed class AuditCommandHandlers
 {
     public async Task Handle(

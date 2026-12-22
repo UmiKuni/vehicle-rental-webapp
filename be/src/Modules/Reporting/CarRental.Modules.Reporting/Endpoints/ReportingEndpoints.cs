@@ -52,13 +52,15 @@ public static class ReportingEndpoints
             int? year,
             ClaimsPrincipal principal,
             IReportingQueries queries,
-            CancellationToken ct) =>
+            CancellationToken ct,
+            int page = 1,
+            int pageSize = 20) =>
         {
             var targetOwnerResult = ResolveTargetOwnerId(principal, ownerId);
             if (targetOwnerResult.IsFailure)
                 return targetOwnerResult.Error.ToProblemResult();
 
-            return (await queries.GetOwnerRevenueAsync(targetOwnerResult.Value, month, year, ct)).ToHttpResult();
+            return (await queries.GetOwnerRevenueAsync(targetOwnerResult.Value, month, year, page, pageSize, ct)).ToHttpResult();
         })
         .WithName("GetOwnerRevenueReport")
         .RequireAuthorization("AuthenticatedUser")

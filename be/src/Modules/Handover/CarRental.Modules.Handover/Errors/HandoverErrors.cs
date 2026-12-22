@@ -74,4 +74,16 @@ internal static class HandoverErrors
 
     public static Error BookingWindowExpired =>
         Error.Conflict("handover.booking_window_expired", "Cannot start pickup handover after the booking end time has passed.");
+
+    public static Error ConcurrentPhotoUpload =>
+        Error.Conflict("handover.concurrent_photo_upload", "A photo for this corner was uploaded concurrently. Please retry.");
+
+    public static Error ConcurrentConfirmation =>
+        Error.Conflict("handover.concurrent_confirmation", "Another confirmation was submitted concurrently. Please refresh and retry.");
+
+    public static Error DamageNoteTooLong =>
+        Error.Validation("handover.damage_note_too_long", "Damage note must not exceed 1000 characters.");
+
+    public static Error SignatureTokenTooLong =>
+        Error.Validation("handover.signature_token_too_long", "Signature token must not exceed 256 characters.");
 }

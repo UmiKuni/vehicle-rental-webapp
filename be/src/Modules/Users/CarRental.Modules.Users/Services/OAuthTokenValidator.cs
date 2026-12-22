@@ -1,9 +1,14 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json.Serialization;
 using CarRental.BuildingBlocks.Results;
 using CarRental.Modules.Users.Contracts.Dtos;
 using CarRental.Modules.Users.Errors;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 
 namespace CarRental.Modules.Users.Services;
 
@@ -22,11 +27,28 @@ public interface IOAuthTokenValidator
         CancellationToken ct = default);
 }
 
-internal sealed class GoogleOAuthTokenValidator(
-    IHttpClientFactory httpClientFactory,
-    IOptions<OAuthOptions> options) : IOAuthTokenValidator
+internal sealed class GoogleOAuthTokenValidator : IOAuthTokenValidator
 {
-    private readonly GoogleOAuthOptions _google = options.Value.Google;
+    private const string GoogleMetadataAddress = "https://accounts.google.com/.well-known/openid-configuration";
+    private static readonly string[] ValidIssuers = ["https://accounts.google.com", "accounts.google.com"];
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly GoogleOAuthOptions _google;
+    private readonly IConfigurationManager<OpenIdConnectConfiguration> _configurationManager;
+
+    public GoogleOAuthTokenValidator(
+        IHttpClientFactory httpClientFactory,
+        IOptions<OAuthOptions> options)
+    {
+        _httpClientFactory = httpClientFactory;
+        _google = options.Value.Google;
+
+        var httpClient = _httpClientFactory.CreateClient("Users.OAuth");
+        _configurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(
+            GoogleMetadataAddress,
+            new OpenIdConnectConfigurationRetriever(),
+            new HttpDocumentRetriever(httpClient));
+    }
 
     public async Task<Result<ExternalUserIdentity>> ValidateAsync(
         string provider,
@@ -52,30 +74,48 @@ internal sealed class GoogleOAuthTokenValidator(
         if (string.IsNullOrWhiteSpace(idToken))
             return Result.Failure<ExternalUserIdentity>(UsersErrors.InvalidOAuthToken);
 
-        var client = httpClientFactory.CreateClient("Users.OAuth");
-        using var response = await client.GetAsync(
-            $"https://oauth2.googleapis.com/tokeninfo?id_token={Uri.EscapeDataString(idToken)}",
-            ct);
+        try
+        {
+            var oidcConfig = await _configurationManager.GetConfigurationAsync(ct);
+            var validationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuers = ValidIssuers,
+                ValidateAudience = true,
+                ValidAudience = _google.ClientId,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKeys = oidcConfig.SigningKeys,
+                ClockSkew = TimeSpan.FromMinutes(2)
+            };
 
-        if (!response.IsSuccessStatusCode)
-            return Result.Failure<ExternalUserIdentity>(UsersErrors.InvalidOAuthToken);
+            var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+            var principal = handler.ValidateToken(idToken, validationParameters, out _);
 
-        var payload = await response.Content.ReadFromJsonAsync<GoogleTokenInfoResponse>(ct);
-        if (payload is null ||
-            string.IsNullOrWhiteSpace(payload.Sub) ||
-            string.IsNullOrWhiteSpace(payload.Email) ||
-            !string.Equals(payload.Aud, _google.ClientId, StringComparison.Ordinal))
+            var sub = principal.FindFirstValue("sub");
+            var email = principal.FindFirstValue("email");
+            if (string.IsNullOrWhiteSpace(sub) || string.IsNullOrWhiteSpace(email))
+                return Result.Failure<ExternalUserIdentity>(UsersErrors.InvalidOAuthToken);
+
+            var emailVerifiedClaim = principal.FindFirstValue("email_verified");
+            var emailVerified = string.Equals(emailVerifiedClaim, "true", StringComparison.OrdinalIgnoreCase);
+            var fullName = principal.FindFirstValue("name");
+
+            return Result.Success(new ExternalUserIdentity(
+                "google",
+                sub,
+                email.Trim().ToLowerInvariant(),
+                emailVerified,
+                fullName));
+        }
+        catch (SecurityTokenException)
         {
             return Result.Failure<ExternalUserIdentity>(UsersErrors.InvalidOAuthToken);
         }
-
-        var emailVerified = string.Equals(payload.EmailVerified, "true", StringComparison.OrdinalIgnoreCase);
-        return Result.Success(new ExternalUserIdentity(
-            "google",
-            payload.Sub,
-            payload.Email.Trim().ToLowerInvariant(),
-            emailVerified,
-            payload.Name));
+        catch (ArgumentException)
+        {
+            return Result.Failure<ExternalUserIdentity>(UsersErrors.InvalidOAuthToken);
+        }
     }
 
     private async Task<Result<string>> ExchangeCodeForIdTokenAsync(OAuthLoginDto dto, CancellationToken ct)
@@ -84,7 +124,7 @@ internal sealed class GoogleOAuthTokenValidator(
             string.IsNullOrWhiteSpace(dto.RedirectUri))
             return Result.Failure<string>(UsersErrors.InvalidOAuthToken);
 
-        if (_google.AllowedRedirectUris.Length > 0 &&
+        if (_google.AllowedRedirectUris.Length == 0 ||
             !_google.AllowedRedirectUris.Contains(dto.RedirectUri, StringComparer.OrdinalIgnoreCase))
             return Result.Failure<string>(UsersErrors.InvalidOAuthToken);
 
@@ -100,7 +140,7 @@ internal sealed class GoogleOAuthTokenValidator(
         if (!string.IsNullOrWhiteSpace(dto.CodeVerifier))
             form["code_verifier"] = dto.CodeVerifier;
 
-        var client = httpClientFactory.CreateClient("Users.OAuth");
+        var client = _httpClientFactory.CreateClient("Users.OAuth");
         using var response = await client.PostAsync(
             "https://oauth2.googleapis.com/token",
             new FormUrlEncodedContent(form),
@@ -114,24 +154,6 @@ internal sealed class GoogleOAuthTokenValidator(
             return Result.Failure<string>(UsersErrors.InvalidOAuthToken);
 
         return Result.Success(tokenPayload.IdToken);
-    }
-
-    private sealed class GoogleTokenInfoResponse
-    {
-        [JsonPropertyName("sub")]
-        public string? Sub { get; set; }
-
-        [JsonPropertyName("email")]
-        public string? Email { get; set; }
-
-        [JsonPropertyName("email_verified")]
-        public string? EmailVerified { get; set; }
-
-        [JsonPropertyName("name")]
-        public string? Name { get; set; }
-
-        [JsonPropertyName("aud")]
-        public string? Aud { get; set; }
     }
 
     private sealed class GoogleTokenExchangeResponse

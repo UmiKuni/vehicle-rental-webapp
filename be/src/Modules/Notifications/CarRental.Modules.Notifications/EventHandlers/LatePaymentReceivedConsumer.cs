@@ -3,12 +3,14 @@ using CarRental.Modules.Notifications.Contracts.Enums;
 using CarRental.Modules.Notifications.Services;
 using CarRental.Modules.Payments.Contracts.Enums;
 using CarRental.Modules.Payments.Contracts.Events;
+using Wolverine.Attributes;
 
 namespace CarRental.Modules.Notifications.EventHandlers;
 
 /// <summary>
 /// Wolverine consumer for <see cref="LatePaymentReceivedForExpiredBooking"/>.
 /// </summary>
+[StickyHandler("notifications-events")]
 public sealed class LatePaymentReceivedConsumer(
     NotificationDeliveryService notifications,
     IBookingApi bookings)

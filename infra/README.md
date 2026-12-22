@@ -7,7 +7,7 @@ Declarative Azure infrastructure for the `.NET 9` CarRental API (`be/src/Host/Ca
 - `infra/providers.tf` — Terraform (`>= 1.6.0`) and `hashicorp/azurerm` (`~> 4.0`) provider configuration
 - `infra/backend.tf` — Azure Blob Storage remote state backend (`azurerm`)
 - `infra/variables.tf` — Input variable definitions and validation rules
-- `infra/main.tf` — Resource Group, ACR, PostgreSQL Flexible Server 17 (`POSTGIS`, `BTREE_GIST`, `UUID-OSSP`), Log Analytics, Container Apps Environment & App, Key Vault, and two Azure Static Web Apps (`carrental-<env>-fe` and `carrental-<env>-admin`)
+- `infra/main.tf` — Resource Group, ACR, PostgreSQL Flexible Server 17 (`POSTGIS`, `BTREE_GIST`, `UUID-OSSP`, `PG_TRGM`), Log Analytics, Container Apps Environment & App, Key Vault, and two Azure Static Web Apps (`carrental-<env>-fe` and `carrental-<env>-admin`)
 - `infra/outputs.tf` — Exported endpoints, Static Web App URLs/tokens, and resource identifiers
 - `infra/terraform.tfvars.example` — Safe template for local secret/override configuration
 - `infra/SECRETS_SETUP.md` — Detailed setup guide for obtaining and configuring all secrets, webhooks, OAuth, and GitHub Actions variables
