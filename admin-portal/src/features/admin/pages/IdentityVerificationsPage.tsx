@@ -18,6 +18,11 @@ interface PendingVerification {
   accessUrl?: string | null
 }
 
+interface PendingVerificationPage {
+  items: PendingVerification[]
+  totalPages: number
+}
+
 interface ReviewRequest {
   document: PendingVerification
   approved: boolean
@@ -31,9 +36,23 @@ export default function IdentityVerificationsPage() {
   const [failedImages, setFailedImages] = useState<{ updatedAt: number; documentIds: Set<string> }>(() => ({ updatedAt: 0, documentIds: new Set() }))
   const documents = useQuery({
     queryKey: ['admin', 'identity-verifications'],
-    queryFn: async () => (await apiClient.get<PendingVerification[]>('/users/verifications/pending')).data,
+    queryFn: async () => {
+      const pageSize = 100
+      const firstPage = await apiClient.get<PendingVerificationPage>('/users/verifications/pending', {
+        params: { page: 1, pageSize },
+      })
+      const items = [...firstPage.data.items]
+      for (let page = 2; page <= firstPage.data.totalPages; page += 1) {
+        const response = await apiClient.get<PendingVerificationPage>('/users/verifications/pending', {
+          params: { page, pageSize },
+        })
+        items.push(...response.data.items)
+      }
+      return items
+    },
     staleTime: 0,
   })
+  const pendingDocuments = documents.data ?? []
   const hasImageFailed = (documentId: string) =>
     failedImages.updatedAt === documents.dataUpdatedAt && failedImages.documentIds.has(documentId)
   const review = useMutation({
@@ -75,7 +94,7 @@ export default function IdentityVerificationsPage() {
         </section>
       ) : documents.isPending ? (
         <div className="grid gap-4 lg:grid-cols-2">{[0, 1].map((item) => <div key={item} className="h-80 animate-pulse rounded-2xl bg-white" />)}</div>
-      ) : documents.data.length === 0 ? (
+      ) : pendingDocuments.length === 0 ? (
         <section className="rounded-2xl border border-[#e3e9e9] bg-white px-5 py-14 text-center">
           <span className="mx-auto grid size-12 place-items-center rounded-xl bg-[#eef5ef] text-[#39734f]"><ShieldCheck size={22} /></span>
           <h2 className="mb-0 mt-4 text-base font-bold text-[#20312c]">Everything is reviewed</h2>
@@ -83,7 +102,7 @@ export default function IdentityVerificationsPage() {
         </section>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
-          {documents.data.map((document) => (
+          {pendingDocuments.map((document) => (
             <article key={document.documentId} className="overflow-hidden rounded-2xl border border-[#e3e9e9] bg-white shadow-[0_3px_14px_#18312b08]">
               <div className="flex items-start justify-between gap-3 border-b border-[#e8eeea] px-5 py-4">
                 <div className="flex min-w-0 items-start gap-3">
