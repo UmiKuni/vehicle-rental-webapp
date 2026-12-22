@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { isAxiosError } from 'axios'
 import { ArrowLeft, Camera, CheckCircle2, Fuel, Gauge, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import apiClient from '@/shared/lib/axios'
@@ -100,6 +101,32 @@ export default function HandoverPage() {
     return () => { active = false }
   }, [bookingId, handoverType])
 
+  // Keep an open inspection current while the other participant is reviewing it.
+  // The server is authoritative, and this lets the UI lock as soon as their
+  // confirmation lands without requiring the user to attempt an edit first.
+  useEffect(() => {
+    if (!handoverId || detail?.status.toLowerCase() === 'confirmed' || detail?.isConfirmedByOwner || detail?.isConfirmedByCustomer) return
+    let active = true
+    const syncDetail = async () => {
+      try {
+        const { data } = await apiClient.get<HandoverDetail>(`/handovers/${handoverId}`)
+        if (!active) return
+        const hasConfirmation = data.status.toLowerCase() === 'confirmed' || data.isConfirmedByOwner || data.isConfirmedByCustomer
+        if (hasConfirmation) applyDetail(data)
+        else setDetail(data)
+      } catch {
+        // Keep the current record visible if a background refresh briefly fails.
+      }
+    }
+    const interval = window.setInterval(() => void syncDetail(), 10_000)
+    window.addEventListener('focus', syncDetail)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', syncDetail)
+    }
+  }, [handoverId, detail?.status, detail?.isConfirmedByOwner, detail?.isConfirmedByCustomer])
+
   const createHandover = async () => {
     setPending(true)
     setError('')
@@ -131,8 +158,14 @@ export default function HandoverPage() {
         photos: [...current.photos.filter((photo) => photo.corner !== corner), data],
       } : current)
       toast.success('Inspection photo uploaded.')
-    } catch {
-      setError('Could not upload this photo. Please retry.')
+    } catch (error) {
+      const code = isAxiosError(error) ? (error.response?.data as { errorCode?: string } | undefined)?.errorCode : undefined
+      setError(code === 'handover.immutable'
+        ? 'This inspection is locked because one participant has already confirmed it.'
+        : code === 'handover.concurrent_photo_upload'
+          ? 'This photo was changed at the same time by the other participant. Reload the inspection and try again.'
+          : 'Could not upload this photo. Please retry.')
+      if (code === 'handover.immutable') void load()
     } finally {
       setUploadingCorner(null)
     }
@@ -158,8 +191,16 @@ export default function HandoverPage() {
       applyDetail(data)
       const bothConfirmed = data.isConfirmedByOwner && data.isConfirmedByCustomer
       toast.success(bothConfirmed ? 'Handover confirmed by both parties.' : `Your confirmation was submitted. Waiting for the ${isOwner ? 'customer' : 'owner'}.`)
-    } catch {
-      setError('Could not submit your confirmation. Check the inspection details and try again.')
+    } catch (error) {
+      const code = isAxiosError(error) ? (error.response?.data as { errorCode?: string } | undefined)?.errorCode : undefined
+      setError(code === 'handover.odometer_decreased'
+        ? 'The return odometer cannot be lower than the pickup reading.'
+        : code === 'handover.immutable' || code === 'handover.already_confirmed'
+          ? 'This inspection has already been confirmed and is now locked.'
+          : code === 'handover.concurrent_confirmation'
+            ? 'The other participant confirmed at the same time. Reload the inspection to see the latest status.'
+            : 'Could not submit your confirmation. Check the inspection details and try again.')
+      if (code === 'handover.immutable' || code === 'handover.already_confirmed' || code === 'handover.concurrent_confirmation') void load()
     } finally {
       setPending(false)
     }
@@ -170,6 +211,8 @@ export default function HandoverPage() {
   const isConfirmed = detail?.status.toLowerCase() === 'confirmed'
   const myConfirmation = isOwner ? detail?.isConfirmedByOwner ?? false : detail?.isConfirmedByCustomer ?? false
   const otherConfirmation = isOwner ? detail?.isConfirmedByCustomer ?? false : detail?.isConfirmedByOwner ?? false
+  const hasAnyConfirmation = myConfirmation || otherConfirmation
+  const immutable = isConfirmed || hasAnyConfirmation
 
   return (
     <main className="space-y-5 px-4 pt-5 pb-28">
@@ -177,8 +220,8 @@ export default function HandoverPage() {
       <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#1a8a9d]">Vehicle handover</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">{title}</h1><p className="mt-1 text-sm text-muted-foreground">Record the vehicle's condition together before completing the handover.</p></div>{detail && <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${isConfirmed ? 'bg-emerald-500/10 text-emerald-700' : 'bg-amber-500/10 text-amber-700'}`}>{isConfirmed ? 'Confirmed' : myConfirmation ? `Waiting for ${isOwner ? 'customer' : 'owner'}` : otherConfirmation ? 'Waiting for your confirmation' : 'Draft'}</span>}</div>
       <section className="rounded-2xl border border-border bg-card p-4"><h2 className="text-sm font-bold text-foreground">Trip information</h2><p className="mt-1 font-mono text-xs text-muted-foreground">{bookingId}</p><div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck size={15} className="text-[#1a8a9d]" /> Both parties should inspect and confirm the vehicle's condition.</div></section>
       {loading ? <div className="h-24 animate-pulse rounded-2xl bg-muted" /> : loadError ? <div className="space-y-3 rounded-2xl border border-destructive/20 p-4"><p role="alert" className="text-sm text-destructive">{loadError}</p><button type="button" onClick={() => { setLoading(true); void load() }} className="text-sm font-semibold text-[#1a8a9d]">Retry</button></div> : !handoverId ? <button onClick={() => void createHandover()} disabled={pending} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1a8a9d] text-sm font-bold text-white hover:bg-[#147485] disabled:opacity-50">{pending && <LoaderCircle size={16} className="animate-spin" />}Start inspection</button> : <>
-        <section className="space-y-4 rounded-2xl border border-border bg-card p-4"><h2 className="text-sm font-bold text-foreground">Vehicle condition</h2><label className="block space-y-1.5"><span className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Gauge size={15} className="text-[#1a8a9d]" />Odometer reading</span><input type="number" min="0" step="1" inputMode="numeric" value={odo} onChange={(event) => setOdo(event.target.value)} disabled={isConfirmed || myConfirmation} className="h-12 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" placeholder="e.g. 15420" /></label><label className="block space-y-1.5"><span className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Fuel size={15} className="text-[#1a8a9d]" />Fuel level (%)</span><input type="number" min="0" max="100" step="1" inputMode="numeric" value={fuel} onChange={(event) => setFuel(event.target.value)} disabled={isConfirmed || myConfirmation} className="h-12 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" /></label><label className="block space-y-1.5"><span className="text-xs font-semibold text-foreground">Damage or notes</span><textarea value={damageNote} onChange={(event) => setDamageNote(event.target.value)} disabled={isConfirmed || myConfirmation} rows={3} maxLength={500} placeholder="Describe any vehicle issues" className="w-full resize-y rounded-xl border border-border bg-background px-3 py-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" /></label></section>
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4"><div><h2 className="text-sm font-bold text-foreground">Condition photos</h2><p className="mt-1 text-xs text-muted-foreground">Upload each photo to the handover record. JPG, PNG or WEBP up to 10 MB.</p></div><div className="grid grid-cols-2 gap-2">{PHOTO_SLOTS.map(({ corner, label }) => { const photo = photos.find((item) => item.corner === corner); const isUploading = uploadingCorner === corner; return <label key={corner} className="relative flex aspect-[4/3] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/30 text-center hover:border-[#1a8a9d]">{photo?.viewUrl ? <img src={resolvePrivateStorageUrl(photo.viewUrl)} alt={label} className="absolute inset-0 size-full object-cover" /> : <><Camera size={19} className="text-[#1a8a9d}" /><span className="mt-2 px-2 text-[11px] font-semibold text-muted-foreground">{label}</span></>}{isUploading && <span className="absolute inset-0 grid place-items-center bg-black/50 text-xs font-semibold text-white">Uploading…</span>}<input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" capture="environment" disabled={isConfirmed || myConfirmation || !!uploadingCorner} className="sr-only" onChange={(event) => { void uploadPhoto(corner, event.target.files?.[0]); event.target.value = '' }} /></label> })}</div></section>
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-4"><h2 className="text-sm font-bold text-foreground">Vehicle condition</h2>{hasAnyConfirmation && <p className="m-0 rounded-lg bg-amber-500/10 p-3 text-xs leading-5 text-amber-800">This inspection is locked because one participant has confirmed. You can still submit your confirmation.</p>}<label className="block space-y-1.5"><span className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Gauge size={15} className="text-[#1a8a9d]" />Odometer reading</span><input type="number" min="0" step="1" inputMode="numeric" value={odo} onChange={(event) => setOdo(event.target.value)} disabled={immutable} className="h-12 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" placeholder="e.g. 15420" /></label><label className="block space-y-1.5"><span className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Fuel size={15} className="text-[#1a8a9d]" />Fuel level (%)</span><input type="number" min="0" max="100" step="1" inputMode="numeric" value={fuel} onChange={(event) => setFuel(event.target.value)} disabled={immutable} className="h-12 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" /></label><label className="block space-y-1.5"><span className="text-xs font-semibold text-foreground">Damage or notes</span><textarea value={damageNote} onChange={(event) => setDamageNote(event.target.value)} disabled={immutable} rows={3} maxLength={1000} placeholder="Describe any vehicle issues" className="w-full resize-y rounded-xl border border-border bg-background px-3 py-3 text-sm outline-none focus:border-[#1a8a9d] disabled:opacity-60" /></label></section>
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-4"><div><h2 className="text-sm font-bold text-foreground">Condition photos</h2><p className="mt-1 text-xs text-muted-foreground">Upload each photo to the handover record. JPG, PNG or WEBP up to 10 MB.</p></div><div className="grid grid-cols-2 gap-2">{PHOTO_SLOTS.map(({ corner, label }) => { const photo = photos.find((item) => item.corner === corner); const isUploading = uploadingCorner === corner; return <label key={corner} className={`relative flex aspect-[4/3] flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/30 text-center ${immutable ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:border-[#1a8a9d]'}`}>{photo?.viewUrl ? <img src={resolvePrivateStorageUrl(photo.viewUrl)} alt={label} className="absolute inset-0 size-full object-cover" /> : <><Camera size={19} className="text-[#1a8a9d}" /><span className="mt-2 px-2 text-[11px] font-semibold text-muted-foreground">{label}</span></>}{isUploading && <span className="absolute inset-0 grid place-items-center bg-black/50 text-xs font-semibold text-white">Uploading…</span>}<input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" capture="environment" disabled={immutable || !!uploadingCorner} className="sr-only" onChange={(event) => { void uploadPhoto(corner, event.target.files?.[0]); event.target.value = '' }} /></label> })}</div></section>
         {missingPhotoSlots.length > 0 && !myConfirmation && !isConfirmed && <p className="text-xs text-muted-foreground">Upload all five required photos before confirming: {missingPhotoSlots.map((slot) => slot.label).join(', ')}.</p>}
         <button onClick={() => void saveAndConfirm()} disabled={pending || isConfirmed || myConfirmation || missingPhotoSlots.length > 0 || uploadingCorner !== null} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1a8a9d] text-sm font-bold text-white hover:bg-[#147485] disabled:opacity-50">{pending ? <LoaderCircle size={16} className="animate-spin" /> : <CheckCircle2 size={17} />}{isConfirmed ? 'Confirmed by both parties' : myConfirmation ? `Waiting for ${isOwner ? 'customer' : 'owner'} confirmation` : `Save and confirm as ${isOwner ? 'owner' : 'customer'}`}</button>
       </>}

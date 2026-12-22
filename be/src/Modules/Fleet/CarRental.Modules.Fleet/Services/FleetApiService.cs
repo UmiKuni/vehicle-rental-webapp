@@ -117,23 +117,57 @@ public sealed class FleetApiService : IFleetApi
     public async Task<Result<PagedResult<VehicleSummaryDto>>> GetPendingVehiclesAsync(
         int page = 1,
         int pageSize = 20,
+        string? search = null,
+        string sortBy = "plate",
+        string sortDirection = "asc",
         CancellationToken ct = default)
     {
         if (page < 1 || pageSize is < 1 or > 100)
             return Result.Failure<PagedResult<VehicleSummaryDto>>(
                 Error.Validation("fleet.invalid_paging", "Page must be at least 1 and page size must be between 1 and 100."));
 
-        var query = _dbContext.Vehicles.AsNoTracking()
-            .Where(v => v.Status == VehicleStatus.PendingApproval)
-            .OrderBy(v => v.Id);
+        sortBy = sortBy.Trim().ToLowerInvariant();
+        sortDirection = sortDirection.Trim().ToLowerInvariant();
+        if (sortBy is not ("plate" or "vehicle" or "address"))
+            return Result.Failure<PagedResult<VehicleSummaryDto>>(
+                Error.Validation("fleet.invalid_sort", "Sort by must be plate, vehicle, or address."));
+        if (sortDirection is not ("asc" or "desc"))
+            return Result.Failure<PagedResult<VehicleSummaryDto>>(
+                Error.Validation("fleet.invalid_sort_direction", "Sort direction must be asc or desc."));
+
+        var query =
+            from vehicle in _dbContext.Vehicles.AsNoTracking()
+            where vehicle.Status == VehicleStatus.PendingApproval
+            join brand in _dbContext.VehicleBrands.AsNoTracking() on vehicle.BrandId equals brand.Id
+            join model in _dbContext.VehicleModels.AsNoTracking() on vehicle.ModelId equals model.Id
+            select new { Vehicle = vehicle, BrandName = brand.Name, ModelName = model.Name };
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(item =>
+                item.Vehicle.PlateNumber.ToLower().Contains(term) ||
+                item.BrandName.ToLower().Contains(term) ||
+                item.ModelName.ToLower().Contains(term) ||
+                item.Vehicle.Address.ToLower().Contains(term));
+        }
 
         var totalCount = await query.CountAsync(ct);
-        var vehicles = await query
+        IQueryable<Vehicle> orderedVehicles = sortBy switch
+        {
+            "vehicle" when sortDirection == "desc" => query.OrderByDescending(item => item.BrandName).ThenByDescending(item => item.ModelName).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle),
+            "vehicle" => query.OrderBy(item => item.BrandName).ThenBy(item => item.ModelName).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle),
+            "address" when sortDirection == "desc" => query.OrderByDescending(item => item.Vehicle.Address).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle),
+            "address" => query.OrderBy(item => item.Vehicle.Address).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle),
+            "plate" when sortDirection == "desc" => query.OrderByDescending(item => item.Vehicle.PlateNumber).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle),
+            _ => query.OrderBy(item => item.Vehicle.PlateNumber).ThenBy(item => item.Vehicle.Id).Select(item => item.Vehicle)
+        };
+        var vehicles = await orderedVehicles
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
 
-        var summaries = await ToSummariesAsync(vehicles, ct);
+        var summaries = await ToSummariesAsync(vehicles, ct, includeAllImages: true);
         return Result.Success(new PagedResult<VehicleSummaryDto>(summaries, totalCount, page, pageSize));
     }
 
@@ -1036,7 +1070,8 @@ public sealed class FleetApiService : IFleetApi
 
     private async Task<IReadOnlyList<VehicleSummaryDto>> ToSummariesAsync(
         IReadOnlyList<Vehicle> vehicles,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool includeAllImages = false)
     {
         var brandIds = vehicles.Select(vehicle => vehicle.BrandId).Distinct().ToArray();
         var modelIds = vehicles.Select(vehicle => vehicle.ModelId).Distinct().ToArray();
@@ -1050,7 +1085,8 @@ public sealed class FleetApiService : IFleetApi
         return vehicles.Select(vehicle => ToSummary(
             vehicle,
             brands.TryGetValue(vehicle.BrandId, out var brand) ? brand.Name : string.Empty,
-            models.TryGetValue(vehicle.ModelId, out var model) ? model.Name : string.Empty)).ToArray();
+            models.TryGetValue(vehicle.ModelId, out var model) ? model.Name : string.Empty,
+            includeAllImages)).ToArray();
     }
 
     private async Task<VehicleSummaryDto> ToSummaryAsync(Vehicle vehicle, CancellationToken ct)
@@ -1062,7 +1098,7 @@ public sealed class FleetApiService : IFleetApi
         return ToSummary(vehicle, brand?.Name ?? string.Empty, model?.Name ?? string.Empty);
     }
 
-    private VehicleSummaryDto ToSummary(Vehicle vehicle, string brandName, string modelName)
+    private VehicleSummaryDto ToSummary(Vehicle vehicle, string brandName, string modelName, bool includeAllImages = false)
     {
         var primaryImageKey = vehicle.Images.FirstOrDefault(image => image.IsPrimary)?.StorageKey;
         string? primaryImageUrl = null;
@@ -1074,7 +1110,7 @@ public sealed class FleetApiService : IFleetApi
         }
 
         var imageUrls = new List<string>();
-        if (vehicle.Status == VehicleStatus.Published && !vehicle.HiddenByAdmin)
+        if (includeAllImages || (vehicle.Status == VehicleStatus.Published && !vehicle.HiddenByAdmin))
         {
             foreach (var image in vehicle.Images.OrderByDescending(image => image.IsPrimary).ThenBy(image => image.Id))
             {

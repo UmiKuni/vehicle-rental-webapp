@@ -34,6 +34,7 @@ Changes for `FLT-01`–`FLT-07`:
 - Adds normalized brand/model uniqueness, internal foreign keys, client-generated ID configuration, and unique-constraint conflict handling.
 - Validates plate length and moderation reasons, checks owner role/status on vehicle creation, batches catalog reads when refreshing Search documents, and corrects model-update errors.
 - Adds audit coverage for owner vehicle operations.
+- Expands `GET /fleet/vehicles/pending` with server-side search across plate, make, model, and address, plus `sortBy` (`plate`, `vehicle`, or `address`) and `sortDirection` (`asc` or `desc`) while preserving pagination. Pending summaries now include every uploaded image URL in `imageUrls` for the admin review gallery; the endpoint remains restricted to admins.
 
 ## Notifications
 
