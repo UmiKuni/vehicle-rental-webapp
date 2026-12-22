@@ -96,7 +96,7 @@ function OwnerAvailabilityDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; 
     <form onSubmit={(event) => { event.preventDefault(); if (valid && !block.isPending) block.mutate() }} className="grid gap-3 rounded-xl bg-[#f6f9f7] p-3 sm:grid-cols-2">
       <Field label="Block starts"><NativeDateTimeInput required label="Block starts" type="datetime-local" value={startTime} onChange={setStartTime} className="bg-white" /></Field>
       <Field label="Block ends"><NativeDateTimeInput required label="Block ends" type="datetime-local" value={endTime} onChange={setEndTime} className="bg-white" /></Field>
-      <Field label="Reason"><input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} className={inputClass} placeholder="Personal use or scheduled service" /></Field>
+      <Field label="Reason"><input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} className={inputClass} placeholder="Personal use or scheduled service" /></Field>
       <Field label="Type"><select value={type} onChange={(event) => setType(event.target.value as 'OwnerBlocked' | 'Maintenance')} className={inputClass}><option value="OwnerBlocked">Personal use</option><option value="Maintenance">Maintenance</option></select></Field>
       <button type="submit" disabled={!valid || block.isPending || unblock.isPending} className="h-10 rounded-lg bg-[#20786d] px-4 text-xs font-bold text-white disabled:opacity-50 sm:col-span-2">{block.isPending ? 'Saving block…' : 'Block selected dates'}</button>
     </form>

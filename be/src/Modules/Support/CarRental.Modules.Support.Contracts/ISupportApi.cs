@@ -36,6 +36,13 @@ public interface ISupportApi
         bool isAdmin = false,
         CancellationToken ct = default);
 
+    Task<Result<SupportEvidenceUploadDto>> GetEvidenceUrlAsync(
+        Guid ticketId,
+        Guid messageId,
+        Guid actorId,
+        bool isAdmin = false,
+        CancellationToken ct = default);
+
     Task<Result<SupportTicketDto>> AddMessageAsync(
         Guid ticketId,
         Guid senderId,

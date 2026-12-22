@@ -9,7 +9,6 @@ import { ErrorState } from '@/shared/components/common/StateViews'
 
 interface FleetVehicle {
   vehicleId: string
-  ownerId: string
   plateNumber: string
   brandName: string
   modelName: string
@@ -151,11 +150,10 @@ export default function AdminVehiclesPage() {
           </div>
         ) : <div className="overflow-x-auto">
           <table className="w-full min-w-[780px] text-left text-sm">
-            <thead className="bg-[#f7f9f7] text-xs font-bold uppercase tracking-[.08em] text-[#58675e]"><tr><th className="px-5 py-2.5">Vehicle</th><th className="px-4 py-2.5">Plate</th><th className="px-4 py-2.5">Owner</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5">Seats</th><th className="px-5 py-2.5 text-right">Actions</th></tr></thead>
+            <thead className="bg-[#f7f9f7] text-xs font-bold uppercase tracking-[.08em] text-[#58675e]"><tr><th className="px-5 py-2.5">Vehicle</th><th className="px-4 py-2.5">Plate</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5">Seats</th><th className="px-5 py-2.5 text-right">Actions</th></tr></thead>
             <tbody>{rows.map((vehicle) => <tr key={vehicle.vehicleId} className="border-t border-[#e9eeea] text-[#263630] hover:bg-[#f8faf8]">
               <td className="px-5 py-3"><span className="flex items-center gap-3"><span className="size-12 shrink-0 overflow-hidden rounded-lg bg-[#edf6f4]">{vehicle.primaryImageUrl ? <img src={vehicle.primaryImageUrl} alt="" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-[10px] text-[#71817a]">No photo</span>}</span><span><strong className="block text-[14px] font-bold tracking-[-.015em] text-[#1d2c27]">{vehicle.brandName} {vehicle.modelName}</strong><span className="mt-0.5 block text-[11px] font-medium text-[#68776d]">{vehicle.transmission} · {vehicle.address}</span></span></span></td>
               <td className="px-4 py-3 font-mono text-[13px] font-semibold tabular-nums text-[#43534a]">{vehicle.plateNumber}</td>
-              <td className="max-w-36 truncate px-4 py-3 font-mono text-[11px] font-semibold text-[#5c6b62]" title={vehicle.ownerId}>{vehicle.ownerId}</td>
               <td className="px-4 py-3"><Badge variant={statusVariant(vehicle.status)} dot className="px-2 py-0.5 text-[11px] font-bold">{vehicle.status}</Badge></td>
               <td className="px-4 py-3 text-[13px] font-bold tabular-nums text-[#263630]">{vehicle.seats}</td>
               <td className="px-5 py-3"><div className="flex justify-end gap-1">

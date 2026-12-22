@@ -51,4 +51,8 @@ export const paymentApi = {
     const { data } = await apiClient.get<PaymentDetail>(`/payments/${paymentId}`)
     return data
   },
+  capturePayPalOrder: async (orderId: string) => {
+    const { data } = await apiClient.post<PaymentDetail>('/payments/paypal/capture', { orderId })
+    return data
+  },
 }
