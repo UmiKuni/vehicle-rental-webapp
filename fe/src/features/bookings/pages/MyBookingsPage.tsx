@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { isAxiosError } from 'axios'
-import { Car, Sparkles, Plus, ShieldCheck } from 'lucide-react'
+import { Car, Sparkles, Plus, ShieldCheck, LifeBuoy } from 'lucide-react'
 import { useBookings } from '../hooks/useBookings'
 import { BookingCard } from '../components/BookingCard'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
@@ -39,6 +39,7 @@ export default function MyBookingsPage() {
           Book a Vehicle
         </Link>
       </div>
+      <Link to={ROUTES.SUPPORT} className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"><LifeBuoy size={16} className="text-[#1a8a9d]" />Need help with a trip? Contact support</Link>
 
       {/* Segmented Tab */}
       <div className="grid grid-cols-2 p-1 bg-muted/60 rounded-2xl">
