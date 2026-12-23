@@ -6,7 +6,7 @@ Tài liệu này chỉ liệt kê các thay đổi ảnh hưởng trực tiếp 
 
 ## 1. Lịch xe (Availability Calendar)
 
-**Endpoint:** `GET /api/vehicles/{vehicleId}/calendar`
+**Endpoint:** `GET /api/availability/vehicles/{vehicleId}/calendar`
 
 - **Giới hạn khoảng ngày truy vấn:**
   - Nếu không truyền `from`/`to`: mặc định backend lấy **90 ngày** (`now` → `now + 90 ngày`, hoặc `to - 90 ngày` → `to`, hoặc `from` → `from + 90 ngày`).
@@ -129,31 +129,32 @@ Tài liệu này chỉ liệt kê các thay đổi ảnh hưởng trực tiếp 
 
 ### Cần sửa code
 
-- [ ] **Lịch xe (`GET /api/vehicles/{vehicleId}/calendar`):**
+- [x] **Lịch xe (`GET /api/availability/vehicles/{vehicleId}/calendar`):**
   - Giới hạn khoảng ngày `from`–`to` tối đa **180 ngày** trước khi gọi API và xử lý lỗi `availability.range_too_large` (`400`).
   - Xử lý an toàn `null` cho `expiresAt`, `bookingId`, `reason` ở màn hình công khai / người thuê.
   - Validate và xử lý lỗi khi khóa lịch ở quá khứ (`availability.past_date`) hoặc `reason` > 500 ký tự (`availability.reason_too_long`).
-- [ ] **Handover (`/api/handovers/...`):**
+- [x] **Handover (`/api/handovers/...`):**
   - Cập nhật điều kiện khóa chỉnh sửa/upload/chụp lại ảnh: chỉ cho sửa khi `status === 'Draft' && !confirmedByCustomerAt && !confirmedByOwnerAt`.
   - Xử lý lỗi `handover.odometer_decreased` khi cập nhật tình trạng trả xe, `handover.damage_note_too_long` (> 1000 ký tự), `handover.signature_token_too_long` (> 256 ký tự).
   - Xử lý lỗi `409` `handover.concurrent_photo_upload` (cho phép thử lại), `handover.concurrent_confirmation`, và `handover.already_confirmed`.
   - Nếu có gửi upload bằng JSON metadata (thay vì `multipart/form-data`): đảm bảo `storageKey` bắt đầu bằng `handover/{bookingId không dấu gạch ngang}/` (≤ 500 ký tự, không khoảng trắng/`?`/`#`/`%`) và `fileHash` là chuỗi SHA-256 hex 64 ký tự.
-- [ ] **Đặt xe & Báo giá (Pricing / Bookings):**
+- [x] **Đặt xe & Báo giá (Pricing / Bookings):**
   - Thêm validate giới hạn thời gian thuê tối đa **365 ngày** trên form đặt xe (`fe/src/features/vehicles/components/BookingModal.tsx`).
   - Hiển thị thông báo lỗi cụ thể khi `POST /pricing/quotes` trả về `pricing.period_too_long` hoặc `pricing.amount_overflow` (thay vì chỉ hiện `"Could not calculate the rental quote."`).
   - Xử lý HTTP `409` `pricing.concurrent_modification` khi lưu bảng giá xe (`fe/src/features/owner/pages/OwnerVehiclesPage.tsx`) với thông báo cho phép thử lại.
   - Validate độ dài `pickupLocation` ≤ 500 ký tự và `reason` (hủy / từ chối) ≤ 450 ký tự; bỏ gửi `includeInsurance`/`notes` khi dọn dẹp payload `CreateBookingRequest`.
   - Đọc `BookingCancellationResultDto` trả về từ `POST /api/bookings/{id}/admin-cancel`.
-- [ ] **Thanh toán & Tiền cọc (Payments):**
+  - FE hiện chưa có luồng gọi `admin-cancel`; endpoint này chưa được tích hợp vào UI. Các luồng đặt xe/chủ xe hiện có đã được rà theo API.
+- [x] **Thanh toán & Tiền cọc (Payments) — Stripe cutoff và PayPal capture đã được xử lý; không có UI hoàn tiền thủ công:**
   - Xử lý lỗi `400 payment.stripe_deadline_too_short` khi còn < 30 phút trước mốc cắt thanh toán (gợi ý người dùng chọn phương thức khác).
   - Giới hạn `reason` khi hoàn tiền thủ công ≤ 500 ký tự (`payment.refund_reason_too_long`) và hiển thị rõ giới hạn hoàn thủ công chỉ áp dụng cho phần tiền thuê khi cọc đang `Held`.
-- [ ] **Báo cáo & Doanh thu (Reporting):**
+- [x] **Báo cáo & Doanh thu (Reporting — dashboard Admin):**
   - Đảm bảo biểu đồ, trục Y, tooltip và formatter tiền tệ hiển thị đúng **số âm** (doanh thu ngày không còn bị ép về `0`).
   - Cập nhật ghi chú/tooltip KPI: doanh thu chỉ tính tiền thuê xe (không bao gồm tiền cọc và hoàn tiền thanh toán trễ).
   - Tùy chọn tích hợp phân trang `page`/`pageSize` cho `GET /api/reporting/owner/revenue`.
-- [ ] **Ảnh riêng tư (KYC / Handover):**
+- [x] **Ảnh riêng tư (KYC / Handover):**
   - Dùng trực tiếp `accessUrl` / `viewUrl` do API trả về, không gắn thêm tham số resize/transform ảnh.
-- [ ] **Ánh xạ mã lỗi chung (`problem+json`):**
+- [x] **Ánh xạ mã lỗi chung (`problem+json`):**
   - Bổ sung message thân thiện cho: `concurrency.conflict` (`409`), `domain.error` (`400`), `rate_limit.exceeded` (`429`, tôn trọng header `Retry-After`), `storage.private_transform_not_supported` (`400`), lỗi cổng bên ngoài (`502`), lỗi cấu hình nội bộ (`500`).
 
 ### Không cần sửa code FE

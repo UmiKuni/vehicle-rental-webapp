@@ -4,5 +4,6 @@ export const ROUTES = {
   ADMIN_CATALOG: '/catalog',
   USERS: '/users',
   ADMIN_VERIFICATIONS: '/verifications',
+  SUPPORT: '/support',
   AUDIT: '/audit',
 } as const

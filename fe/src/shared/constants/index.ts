@@ -19,6 +19,8 @@ export const ROUTES = {
   AUDIT: '/admin/audit',
   SEARCH: '/search',
   BOOKINGS: '/bookings',
+  SUPPORT: '/support',
+  OWNER_SUPPORT: '/owner/support',
   PROFILE: '/profile',
   PROFILE_EDIT: '/profile/edit',
   PROFILE_AUTH: '/profile/auth',

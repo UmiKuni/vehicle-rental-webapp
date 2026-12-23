@@ -108,7 +108,7 @@ resource "azurerm_container_registry" "acr" {
   tags                = local.common_tags
 }
 
-# 3. PostgreSQL Flexible Server (v17 + PostGIS + btree_gist + uuid-ossp)
+# 3. PostgreSQL Flexible Server (v17 + PostGIS + btree_gist + uuid-ossp + pg_trgm)
 resource "azurerm_postgresql_flexible_server" "postgres" {
   name                          = local.postgres_server_name
   resource_group_name           = azurerm_resource_group.main.name
@@ -148,7 +148,7 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "allow_azure" {
 resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
   name      = "azure.extensions"
   server_id = azurerm_postgresql_flexible_server.postgres.id
-  value     = "POSTGIS,BTREE_GIST,UUID-OSSP"
+  value     = "POSTGIS,BTREE_GIST,UUID-OSSP,PG_TRGM"
 }
 
 # 4. Log Analytics Workspace

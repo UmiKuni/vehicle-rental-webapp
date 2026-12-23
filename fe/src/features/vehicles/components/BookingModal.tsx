@@ -65,7 +65,8 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const [purpose, setPurpose] = useState<RentalPurpose>('Personal')
   const [purposeNote, setPurposeNote] = useState('')
   const [bookingLicenseError, setBookingLicenseError] = useState(false)
-  const validDates = startDate >= tomorrow && startDate <= maxStartDate && endDate > startDate
+  const rentalDays = Math.ceil((new Date(`${endDate}T00:00:00`).getTime() - new Date(`${startDate}T00:00:00`).getTime()) / 86_400_000)
+  const validDates = startDate >= tomorrow && startDate <= maxStartDate && endDate > startDate && rentalDays <= 365
   const availability = useQuery({
     queryKey: ['vehicle-availability', vehicle?.id, startDate, endDate],
     queryFn: () => availabilityApi.check(vehicle!.id, startDate, endDate),
@@ -78,6 +79,12 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
     enabled: !!vehicle && validDates,
     staleTime: 30_000,
   })
+  const quoteErrorCode = isAxiosError<ApiError>(quote.error) ? quote.error.response?.data?.errorCode : undefined
+  const quoteErrorMessage = quoteErrorCode === 'pricing.period_too_long'
+    ? 'Rental periods can be at most 365 days. Choose an earlier return date.'
+    : quoteErrorCode === 'pricing.amount_overflow'
+      ? 'The rental total is above the supported amount. Choose a shorter period or contact support.'
+      : 'Could not calculate the rental quote.'
   const eligibility = useQuery({
     queryKey: ['booking-eligibility', user?.id],
     queryFn: async () => (await apiClient.get<{ isEligible: boolean; ineligibilityReason?: string | null; verifiedLicenseClasses?: string[] | null }>(`/users/eligibility/${user!.id}`)).data,
@@ -246,8 +253,9 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
             totalAmount={totalAmount}
           />
           {validDates && quote.isLoading && <p className="text-xs text-muted-foreground">Calculating rental quote…</p>}
-          {quote.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not calculate the rental quote. <button type="button" className="underline" onClick={() => void quote.refetch()}>Try again</button></p>}
+          {quote.isError && <p role="alert" className="text-xs font-medium text-destructive">{quoteErrorMessage} <button type="button" className="underline" onClick={() => void quote.refetch()}>Try again</button></p>}
           {endDate <= startDate && <p role="alert" className="text-xs font-medium text-destructive">Return date must be after pickup date.</p>}
+          {endDate > startDate && rentalDays > 365 && <p role="alert" className="text-xs font-medium text-destructive">Rental periods can be at most 365 days.</p>}
           {startDate < tomorrow && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be at least tomorrow.</p>}
           {startDate > maxStartDate && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be within 30 days from today.</p>}
           {validDates && availability.isLoading && <p className="text-xs text-muted-foreground">Checking vehicle availability…</p>}

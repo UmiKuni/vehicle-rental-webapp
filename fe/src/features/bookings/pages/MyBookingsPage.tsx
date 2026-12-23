@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Car, Sparkles, Plus } from 'lucide-react'
+import { isAxiosError } from 'axios'
+import { Car, Sparkles, Plus, ShieldCheck, LifeBuoy } from 'lucide-react'
 import { useBookings } from '../hooks/useBookings'
 import { BookingCard } from '../components/BookingCard'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
@@ -11,12 +12,14 @@ type TabType = 'UPCOMING' | 'HISTORY'
 
 export default function MyBookingsPage() {
   const [activeTab, setActiveTab] = useState<TabType>('UPCOMING')
-  const { data: bookings = [], isLoading, isError, refetch } = useBookings()
+  const { data: bookings = [], isLoading, isError, error: bookingsError, refetch } = useBookings()
 
   const upcomingBookings = bookings.filter((b) => ['PENDING', 'CONFIRMED', 'PAID', 'ACTIVE', 'IN_PROGRESS'].includes(b.status))
   const historyBookings = bookings.filter((b) => ['COMPLETED', 'CANCELLED', 'REJECTED', 'EXPIRED'].includes(b.status))
 
   const currentList = activeTab === 'UPCOMING' ? upcomingBookings : historyBookings
+  const verificationRequired = isAxiosError(bookingsError) && bookingsError.response?.status === 403 &&
+    (bookingsError.response.data as { errorCode?: string } | undefined)?.errorCode === 'users.verification_required'
 
   return (
     <div className="space-y-4 pb-24 px-4 pt-4">
@@ -36,6 +39,7 @@ export default function MyBookingsPage() {
           Book a Vehicle
         </Link>
       </div>
+      <Link to={ROUTES.SUPPORT} className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"><LifeBuoy size={16} className="text-[#1a8a9d]" />Need help with a trip? Contact support</Link>
 
       {/* Segmented Tab */}
       <div className="grid grid-cols-2 p-1 bg-muted/60 rounded-2xl">
@@ -71,7 +75,18 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {isError && <ErrorState message="Could not load your bookings." onRetry={() => void refetch()} />}
+      {isError && (verificationRequired ? (
+        <div className="space-y-3 rounded-2xl border border-amber-300/60 bg-amber-500/10 p-4">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-amber-700" />
+            <div>
+              <p className="m-0 text-sm font-bold text-foreground">Verify your identity to view trips</p>
+              <p className="mb-0 mt-1 text-xs leading-5 text-muted-foreground">Your account needs verified CCCD and driver’s license documents before the Trips service can be accessed.</p>
+            </div>
+          </div>
+          <Link to={ROUTES.PROFILE_VERIFY} className="inline-flex min-h-10 items-center rounded-xl bg-[#1a8a9d] px-4 text-xs font-bold text-white hover:bg-[#147485]">Continue verification</Link>
+        </div>
+      ) : <ErrorState message="Could not load your bookings." onRetry={() => void refetch()} />)}
 
       {/* Empty State */}
       {!isLoading && !isError && currentList.length === 0 && (

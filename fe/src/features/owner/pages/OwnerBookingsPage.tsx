@@ -43,11 +43,13 @@ export default function OwnerBookingsPage() {
   const reject = (bookingId: string) => {
     const reason = window.prompt('Reason for rejecting this booking (required):')?.trim()
     if (!reason) return
+    if (reason.length > 450) return toast.error('Please keep the reason within 450 characters.')
     action.mutate({ bookingId, kind: 'reject', reason })
   }
   const ownerCancel = (bookingId: string) => {
     const reason = window.prompt('Reason for cancelling this confirmed/paid booking (required):')?.trim()
     if (!reason) return
+    if (reason.length > 450) return toast.error('Please keep the reason within 450 characters.')
     action.mutate({ bookingId, kind: 'owner-cancel', reason })
   }
   const selectedStatus = selected?.status.replace(/[_\s]/g, '').toUpperCase()

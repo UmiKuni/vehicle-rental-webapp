@@ -31,9 +31,14 @@ export default function BookingPaymentPage() {
       const result = await paymentApi.createCheckout(bookingId, method, `${window.location.origin}/payments/result?bookingId=${encodeURIComponent(bookingId)}`)
       setCheckout(result)
     } catch (requestError) {
-      const message = isAxiosError(requestError) && requestError.response?.status === 404
-        ? 'The payment service is not available yet. Please try again later.'
-        : 'Could not create a payment session. Please try again.'
+      const errorCode = isAxiosError(requestError)
+        ? (requestError.response?.data as { errorCode?: string } | undefined)?.errorCode
+        : undefined
+      const message = errorCode === 'payment.stripe_deadline_too_short'
+        ? 'Stripe checkout needs at least 30 minutes before the payment cutoff. Choose VNPay or another available payment method.'
+        : isAxiosError(requestError) && requestError.response?.status === 404
+          ? 'The payment service is not available yet. Please try again later.'
+          : 'Could not create a payment session. Please try again.'
       setError(message)
       toast.error(message)
     } finally {

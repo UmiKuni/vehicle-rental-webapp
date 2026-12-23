@@ -154,8 +154,11 @@ public static class FleetEndpoints
             IFleetApi api,
             CancellationToken ct,
             int page = 1,
-            int pageSize = 20) =>
-            (await api.GetPendingVehiclesAsync(page, pageSize, ct)).ToHttpResult())
+            int pageSize = 20,
+            string? search = null,
+            string sortBy = "plate",
+            string sortDirection = "asc") =>
+            (await api.GetPendingVehiclesAsync(page, pageSize, search, sortBy, sortDirection, ct)).ToHttpResult())
             .RequireAuthorization("AdminOnly")
             .Produces<PagedResult<VehicleSummaryDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest);

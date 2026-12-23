@@ -28,6 +28,7 @@ const NotificationsPage = lazy(() => import('@/features/notifications/pages/Noti
 const OwnerDashboardPage = lazy(() => import('@/features/owner/pages/OwnerDashboardPage'))
 const OwnerBookingsPage = lazy(() => import('@/features/owner/pages/OwnerBookingsPage'))
 const OwnerVehiclesPage = lazy(() => import('@/features/owner/pages/OwnerVehiclesPage'))
+const SupportPage = lazy(() => import('@/features/support/pages/SupportPage'))
 const OwnerLayout = lazy(() => import('@/app/layouts/OwnerLayout').then((module) => ({ default: module.OwnerLayout })))
 
 function PageLoader() {
@@ -67,6 +68,7 @@ const router = createBrowserRouter([
         { path: ROUTES.OWNER_DASHBOARD, element: wrap(OwnerDashboardPage) },
         { path: ROUTES.OWNER_BOOKINGS, element: wrap(OwnerBookingsPage) },
         { path: ROUTES.OWNER_VEHICLES, element: wrap(OwnerVehiclesPage) },
+        { path: ROUTES.OWNER_SUPPORT, element: wrap(SupportPage) },
         { path: '/owner/bookings/:bookingId/pickup', element: wrap(HandoverPage) },
         { path: '/owner/bookings/:bookingId/return', element: wrap(HandoverPage) },
       ],
@@ -96,6 +98,7 @@ const router = createBrowserRouter([
         element: <ProtectedRoute allowedRoles={['CUSTOMER']} />,
         children: [
           { path: ROUTES.BOOKINGS, element: wrap(MyBookingsPage) },
+          { path: ROUTES.SUPPORT, element: wrap(SupportPage) },
           { path: '/booking/:bookingId', element: wrap(BookingDetailPage) },
           { path: '/bookings/:bookingId', element: wrap(BookingDetailPage) },
           { path: '/bookings/:bookingId/payment', element: wrap(BookingPaymentPage) },
