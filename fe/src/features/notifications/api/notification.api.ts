@@ -35,3 +35,11 @@ export async function getAllNotifications(): Promise<NotificationDto[]> {
 
   return items
 }
+
+export async function markNotificationRead(id: string): Promise<void> {
+  await apiClient.put(`/notifications/${encodeURIComponent(id)}/read`)
+}
+
+export async function markAllNotificationsRead(): Promise<void> {
+  await apiClient.put('/notifications/read-all')
+}
