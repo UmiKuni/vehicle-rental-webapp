@@ -9,6 +9,6 @@ export default defineConfig({
   server: { 
     port: 3001,
     strictPort: true,
-    proxy: { '/api': { target: 'http://localhost:8081', changeOrigin: true } },
+    proxy: { '/api': { target: process.env.VITE_DEV_API_PROXY_TARGET || 'http://localhost:8080', changeOrigin: true } },
   },
 })
