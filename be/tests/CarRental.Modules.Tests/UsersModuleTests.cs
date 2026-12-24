@@ -1,9 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using CarRental.Modules.Users.Contracts.Enums;
+using CarRental.Modules.Users.Data;
 using CarRental.Modules.Users.Entities;
 using CarRental.Modules.Users.Services;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -309,15 +311,60 @@ public class UsersModuleTests
     public void SubmitOwnerOnboarding_Resubmit_ShouldUpdateTaxCodeAndResetPending()
     {
         var user = User.Register("owner@test.com", "0901234567", "pwd").Value;
-        user.SubmitOwnerOnboarding("0102030405");
+        user.SubmitOwnerOnboarding("0102030405", ["owner-docs/old.pdf"]);
         user.RejectOwner(Guid.NewGuid(), "Invalid tax code");
 
-        var resubmitResult = user.SubmitOwnerOnboarding("0999999999");
+        var resubmitResult = user.SubmitOwnerOnboarding("0999999999", [" owner-docs/new.pdf "]);
 
         resubmitResult.IsSuccess.Should().BeTrue();
         user.OwnerProfile!.TaxCode.Should().Be("0999999999");
+        user.OwnerProfile.BusinessDocKeys.Should().ContainSingle().Which.Should().Be("owner-docs/new.pdf");
         user.OwnerProfile.ApprovalStatus.Should().Be(OwnerApprovalStatus.Pending);
         user.OwnerProfile.RejectReason.Should().BeNull();
+    }
+
+    [Fact]
+    public void OwnerProfile_BusinessDocumentKeys_UsesStringJsonbConverter()
+    {
+        var options = new DbContextOptionsBuilder<UsersDbContext>()
+            .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused")
+            .Options;
+        using var dbContext = new UsersDbContext(options);
+        var property = dbContext.Model.FindEntityType(typeof(OwnerProfile))!
+            .FindProperty("_businessDocKeys")!;
+
+        property.ClrType.Should().Be(typeof(List<string>));
+        var converter = property.GetValueConverter()!;
+        converter.ProviderClrType.Should().Be(typeof(string));
+
+        var keys = new List<string> { "owner-docs/one.pdf", "owner-docs/two.png" };
+        var json = converter.ConvertToProvider(keys);
+        var roundTrip = converter.ConvertFromProvider(json);
+
+        roundTrip.Should().BeEquivalentTo(keys);
+    }
+
+    [Fact]
+    public void SubmitOwnerOnboarding_WhenPending_ShouldRejectDuplicateSubmission()
+    {
+        var user = User.Register("owner@test.com", "0901234567", "pwd").Value;
+        user.SubmitOwnerOnboarding("0102030405");
+
+        var result = user.SubmitOwnerOnboarding("0999999999");
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.owner_onboarding_pending");
+    }
+
+    [Fact]
+    public void SubmitOwnerOnboarding_WhenAdmin_ShouldRejectSubmission()
+    {
+        var user = User.RegisterAdmin("admin@test.com", "0901234567", "pwd").Value;
+
+        var result = user.SubmitOwnerOnboarding("0102030405");
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.invalid_role_for_owner_onboarding");
     }
 
     [Fact]
@@ -341,6 +388,30 @@ public class UsersModuleTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("users.invalid_tax_code");
+    }
+
+    [Fact]
+    public void SubmitOwnerOnboarding_WithTaxCodeLongerThan64Characters_ShouldFail()
+    {
+        var user = User.Register("owner@test.com", "0901234567", "pwd").Value;
+
+        var result = user.SubmitOwnerOnboarding(new string('1', 65));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.invalid_tax_code");
+    }
+
+    [Fact]
+    public void SubmitOwnerOnboarding_WithMoreThanFiveDocuments_ShouldFail()
+    {
+        var user = User.Register("owner@test.com", "0901234567", "pwd").Value;
+
+        var result = user.SubmitOwnerOnboarding(
+            "0102030405",
+            Enumerable.Range(1, 6).Select(index => $"owner-docs/{index}.pdf"));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.owner_documents_limit_exceeded");
     }
 
     [Fact]
@@ -377,6 +448,32 @@ public class UsersModuleTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error.Code.Should().Be("users.no_pending_owner_request");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void RejectOwner_WithoutReason_ShouldFail(string reason)
+    {
+        var user = User.Register("customer@test.com", "0901234567", "pwd").Value;
+        user.SubmitOwnerOnboarding("0102030405");
+
+        var result = user.RejectOwner(Guid.NewGuid(), reason);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.owner_reject_reason_required");
+    }
+
+    [Fact]
+    public void RejectOwner_WithReasonLongerThan500Characters_ShouldFail()
+    {
+        var user = User.Register("customer@test.com", "0901234567", "pwd").Value;
+        user.SubmitOwnerOnboarding("0102030405");
+
+        var result = user.RejectOwner(Guid.NewGuid(), new string('x', 501));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("users.invalid_owner_reject_reason");
     }
 
     [Fact]

@@ -135,8 +135,8 @@ public static class DevelopmentDataSeeder
 
             await SeedAdminAsync(users, passwordHasher);
             var owner = await SeedOwnerAsync(users, passwordHasher);
-            var customer = await SeedCustomerAsync(users, passwordHasher);
-            await SeedAdditionalCustomersAsync(users, passwordHasher);
+            var customer = await SeedCustomerAsync(users, passwordHasher, clock);
+            await SeedAdditionalCustomersAsync(users, passwordHasher, clock);
             await SeedFleetAsync(fleet, pricing, owner.Id.Value, clock, imageStorage);
             var vehicle = await fleet.Vehicles.FirstOrDefaultAsync(item => item.PlateNumber == SeedVehiclePlateNumber)
                 ?? await fleet.Vehicles.OrderBy(item => item.PlateNumber).FirstAsync();
@@ -245,11 +245,16 @@ public static class DevelopmentDataSeeder
 
     private static async Task<User> SeedCustomerAsync(
         UsersDbContext db,
-        PasswordHasher<object> passwordHasher)
+        PasswordHasher<object> passwordHasher,
+        TimeProvider clock)
     {
         var existing = await db.Users.FirstOrDefaultAsync(user => user.Email == CustomerEmail);
         if (existing is not null)
+        {
+            VerifySeedCustomerEmail(existing, clock);
+            await db.SaveChangesAsync();
             return existing;
+        }
 
         var result = User.Register(
             CustomerEmail,
@@ -263,6 +268,7 @@ public static class DevelopmentDataSeeder
         if (profileResult.IsFailure)
             throw new InvalidOperationException($"Could not create seed customer profile: {profileResult.Error.Message}");
 
+        VerifySeedCustomerEmail(customer, clock);
         db.Users.Add(customer);
         await db.SaveChangesAsync();
         return customer;
@@ -270,12 +276,17 @@ public static class DevelopmentDataSeeder
 
     private static async Task SeedAdditionalCustomersAsync(
         UsersDbContext db,
-        PasswordHasher<object> passwordHasher)
+        PasswordHasher<object> passwordHasher,
+        TimeProvider clock)
     {
         foreach (var seed in AdditionalCustomers)
         {
-            if (await db.Users.AnyAsync(user => user.Email == seed.Email))
+            var existing = await db.Users.FirstOrDefaultAsync(user => user.Email == seed.Email);
+            if (existing is not null)
+            {
+                VerifySeedCustomerEmail(existing, clock);
                 continue;
+            }
 
             var result = User.Register(
                 seed.Email,
@@ -289,12 +300,20 @@ public static class DevelopmentDataSeeder
             if (profileResult.IsFailure)
                 throw new InvalidOperationException($"Could not create seed customer profile {seed.Email}: {profileResult.Error.Message}");
 
+            VerifySeedCustomerEmail(customer, clock);
             SeedCustomerDocument(customer, DocumentType.CCCD, seed.IdStatus);
             SeedCustomerDocument(customer, DocumentType.GPLX, seed.DriverLicenseStatus);
             db.Users.Add(customer);
         }
 
         await db.SaveChangesAsync();
+    }
+
+    private static void VerifySeedCustomerEmail(User customer, TimeProvider clock)
+    {
+        var result = customer.MarkEmailVerified(clock.GetUtcNow());
+        if (result.IsFailure)
+            throw new InvalidOperationException($"Could not verify seed customer email {customer.Email}: {result.Error.Message}");
     }
 
     private static void SeedCustomerDocument(

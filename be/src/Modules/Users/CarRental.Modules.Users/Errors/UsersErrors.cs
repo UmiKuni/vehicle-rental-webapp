@@ -28,6 +28,24 @@ internal static class UsersErrors
 
     public static Error InvalidTaxCode => Error.Validation("users.invalid_tax_code", "Tax code is required for owner onboarding.");
 
+    public static Error InvalidOwnerTaxCode => Error.Validation("users.invalid_tax_code", "Tax code must not exceed 64 characters.");
+
+    public static Error InvalidRoleForOwnerOnboarding => Error.Conflict("users.invalid_role_for_owner_onboarding", "Only Customer accounts can apply to become an owner.");
+
+    public static Error AlreadyOwner => Error.Conflict("users.already_owner", "User already has the Owner role.");
+
+    public static Error OwnerOnboardingPending => Error.Conflict("users.owner_onboarding_pending", "An owner onboarding request is already pending.");
+
+    public static Error InvalidOwnerDocuments => Error.Validation("users.invalid_owner_documents", "Business document keys must not be empty.");
+
+    public static Error OwnerDocumentsLimitExceeded => Error.Validation("users.owner_documents_limit_exceeded", "At most five business documents may be submitted.");
+
+    public static Error OwnerOnboardingNotFound => Error.NotFound("users.owner_onboarding_not_found", "Owner onboarding profile not found.");
+
+    public static Error OwnerRejectReasonRequired => Error.Validation("users.owner_reject_reason_required", "A reason must be provided when rejecting an owner onboarding request.");
+
+    public static Error InvalidOwnerRejectReason => Error.Validation("users.invalid_owner_reject_reason", "The rejection reason must not exceed 500 characters.");
+
     public static Error BannedOwnerApproval => Error.Conflict("users.banned", "Cannot approve owner onboarding for a banned user.");
 
     public static Error NoPendingOwnerRequest => Error.Validation("users.no_pending_owner_request", "No pending owner onboarding request found.");

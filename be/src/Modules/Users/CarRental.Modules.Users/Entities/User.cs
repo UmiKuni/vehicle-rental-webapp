@@ -384,20 +384,57 @@ public class User : AggregateRoot<UserId>
 
     public Result SubmitOwnerOnboarding(string taxCode, IEnumerable<string>? businessDocKeys = null)
     {
+        var validationResult = ValidateOwnerOnboardingSubmission(taxCode);
+        if (validationResult.IsFailure)
+            return validationResult;
+
+        var normalizedDocumentKeys = (businessDocKeys ?? Array.Empty<string>())
+            .Select(key => key?.Trim() ?? string.Empty)
+            .ToList();
+        if (normalizedDocumentKeys.Any(string.IsNullOrWhiteSpace))
+            return Result.Failure(UsersErrors.InvalidOwnerDocuments);
+
+        normalizedDocumentKeys = normalizedDocumentKeys
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (normalizedDocumentKeys.Count > 5)
+            return Result.Failure(UsersErrors.OwnerDocumentsLimitExceeded);
+
+        var normalizedTaxCode = taxCode.Trim();
+        if (OwnerProfile == null)
+        {
+            OwnerProfile = new OwnerProfile(Id, normalizedTaxCode, normalizedDocumentKeys);
+        }
+        else
+        {
+            if (OwnerProfile.ApprovalStatus != OwnerApprovalStatus.Rejected)
+                return Result.Failure(UsersErrors.OwnerOnboardingPending);
+
+            OwnerProfile.Resubmit(normalizedTaxCode, normalizedDocumentKeys);
+        }
+
+        return Result.Success();
+    }
+
+    public Result ValidateOwnerOnboardingSubmission(string taxCode)
+    {
         if (Status == UserStatus.Banned)
             return Result.Failure(UsersErrors.BannedOwnerOnboarding);
+
+        if (Role == UserRole.Owner)
+            return Result.Failure(UsersErrors.AlreadyOwner);
+
+        if (Role != UserRole.Customer)
+            return Result.Failure(UsersErrors.InvalidRoleForOwnerOnboarding);
 
         if (string.IsNullOrWhiteSpace(taxCode))
             return Result.Failure(UsersErrors.InvalidTaxCode);
 
-        if (OwnerProfile == null)
-        {
-            OwnerProfile = new OwnerProfile(Id, taxCode.Trim());
-        }
-        else
-        {
-            OwnerProfile.Resubmit(taxCode.Trim());
-        }
+        if (taxCode.Trim().Length > 64)
+            return Result.Failure(UsersErrors.InvalidOwnerTaxCode);
+
+        if (OwnerProfile is not null && OwnerProfile.ApprovalStatus != OwnerApprovalStatus.Rejected)
+            return Result.Failure(UsersErrors.OwnerOnboardingPending);
 
         return Result.Success();
     }
@@ -424,7 +461,14 @@ public class User : AggregateRoot<UserId>
         if (OwnerProfile == null || OwnerProfile.ApprovalStatus != OwnerApprovalStatus.Pending)
             return Result.Failure(UsersErrors.NoPendingOwnerRequest);
 
-        OwnerProfile.Reject(reason);
+        if (string.IsNullOrWhiteSpace(reason))
+            return Result.Failure(UsersErrors.OwnerRejectReasonRequired);
+
+        var normalizedReason = reason.Trim();
+        if (normalizedReason.Length > 500)
+            return Result.Failure(UsersErrors.InvalidOwnerRejectReason);
+
+        OwnerProfile.Reject(normalizedReason);
         return Result.Success();
     }
 

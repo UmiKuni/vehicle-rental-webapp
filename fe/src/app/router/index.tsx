@@ -14,6 +14,7 @@ const NotFoundPage     = lazy(() => import('@/features/not-found/pages/NotFoundP
 const ProfilePage      = lazy(() => import('@/features/profile/pages/ProfilePage'))
 const ProfileEditPage  = lazy(() => import('@/features/profile/pages/ProfileEditPage'))
 const VerificationTermsPage = lazy(() => import('@/features/profile/pages/VerificationTermsPage'))
+const OwnerOnboardingPage = lazy(() => import('@/features/profile/pages/OwnerOnboardingPage'))
 const IdentityVerificationPage = lazy(() => import('@/features/profile/pages/IdentityVerificationPage'))
 const LicenseVerificationPage = lazy(() => import('@/features/profile/pages/LicenseVerificationPage'))
 const HomePage = lazy(() => import('@/features/home/pages/HomePage'))
@@ -112,6 +113,12 @@ const router = createBrowserRouter([
         element: <ProtectedRoute allowedRoles={['CUSTOMER']} />,
         children: [
           { path: ROUTES.NOTIFICATIONS, element: wrap(NotificationsPage) },
+        ],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['CUSTOMER', 'OWNER']} />,
+        children: [
+          { path: ROUTES.OWNER_ONBOARDING, element: wrap(OwnerOnboardingPage) },
         ],
       },
       {
