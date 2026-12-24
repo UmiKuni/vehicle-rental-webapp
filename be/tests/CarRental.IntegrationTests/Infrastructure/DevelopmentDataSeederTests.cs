@@ -15,10 +15,54 @@ namespace CarRental.IntegrationTests.Infrastructure;
 public class DevelopmentDataSeederTests(CarRentalApiFactory factory) : IntegrationTestBase(factory)
 {
     private const string SeedOwnerEmail = "owner.seed@example.com";
+    private static readonly string[] SeedCustomerEmails =
+    [
+        "customer.seed@example.com",
+        "customer.verified.seed@example.com",
+        "customer.id-verified.seed@example.com",
+        "customer.license-verified.seed@example.com",
+        "customer.documents-pending.seed@example.com",
+        "customer.unverified.seed@example.com"
+    ];
     private const string SeedVehiclePlate = "51A-100.01";
     private const string EarlierAlphabeticalPlate = "29A-000.01";
     private static readonly Guid AdminId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private static readonly Guid SeedBookingId = Guid.Parse("00000000-0000-0000-0000-000000000301");
+
+    [Fact]
+    public async Task SeedAsync_VerifiesAllSeedCustomerEmailsAndRepairsExistingCustomers()
+    {
+        await DevelopmentDataSeeder.SeedAsync(Factory.Services);
+
+        using (var scope = CreateScope())
+        {
+            var usersDb = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+            var seededCustomers = await usersDb.Users
+                .Where(user => SeedCustomerEmails.Contains(user.Email))
+                .ToListAsync();
+
+            seededCustomers.Should().HaveCount(SeedCustomerEmails.Length);
+            seededCustomers.Should().OnlyContain(user =>
+                user.EmailVerified && user.EmailVerifiedAt.HasValue);
+
+            await usersDb.Database.ExecuteSqlRawAsync(
+                "UPDATE users.users SET email_verified = FALSE, email_verified_at = NULL WHERE email = {0}",
+                "customer.unverified.seed@example.com");
+        }
+
+        await DevelopmentDataSeeder.SeedAsync(Factory.Services);
+
+        using (var scope = CreateScope())
+        {
+            var usersDb = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+            var seededCustomers = await usersDb.Users
+                .Where(user => SeedCustomerEmails.Contains(user.Email))
+                .ToListAsync();
+
+            seededCustomers.Should().OnlyContain(user =>
+                user.EmailVerified && user.EmailVerifiedAt.HasValue);
+        }
+    }
 
     [Fact]
     public async Task SeedAsync_WhenEarlierAlphabeticalVehicleExistsAndTimeAdvancesPastSeedBooking_SucceedsIdempotently()

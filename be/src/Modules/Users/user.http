@@ -216,3 +216,61 @@ Authorization: Bearer {{adminToken}}
 GET {{baseUrl}}/api/users/{{customerId}}/profile
 Accept: application/json
 Authorization: Bearer {{customerToken}}
+
+###
+
+### Submit or resubmit an owner onboarding application with a private document
+POST {{baseUrl}}/api/users/me/owner-onboarding
+Authorization: Bearer {{customerToken}}
+Content-Type: multipart/form-data; boundary=----OwnerOnboardingBoundary
+
+------OwnerOnboardingBoundary
+Content-Disposition: form-data; name="taxCode"
+
+0102030405
+------OwnerOnboardingBoundary
+Content-Disposition: form-data; name="files"; filename="owner-business-document.png"
+Content-Type: image/png
+
+< ../../../../fe/src/assets/hero.png
+------OwnerOnboardingBoundary--
+
+###
+
+### Get the current user's owner onboarding status
+GET {{baseUrl}}/api/users/me/owner-onboarding
+Accept: application/json
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Admin: List pending owner onboarding applications
+# @name getPendingOwnerOnboardings
+GET {{baseUrl}}/api/users/owner-onboarding/pending?page=1&pageSize=20
+Accept: application/json
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Admin: Approve the first pending owner application
+@pendingOwnerUserId = {{getPendingOwnerOnboardings.response.body.$.items[0].userId}}
+
+PUT {{baseUrl}}/api/users/{{pendingOwnerUserId}}/owner-onboarding/review
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+    "approved": true
+}
+
+###
+
+### Admin: Reject an owner application with a reason
+# PUT {{baseUrl}}/api/users/{{pendingOwnerUserId}}/owner-onboarding/review
+# Content-Type: application/json
+# Authorization: Bearer {{adminToken}}
+#
+# {
+#     "approved": false,
+#     "rejectReason": "Business document is incomplete."
+# }

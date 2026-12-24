@@ -171,6 +171,13 @@ namespace CarRental.Modules.Users.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("tax_code");
 
+                    b.Property<string>("_businessDocKeys")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("business_doc_keys")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.HasKey("Id");
 
                     b.ToTable("owner_profiles", "users");
