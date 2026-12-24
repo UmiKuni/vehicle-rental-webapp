@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, CarFront, ChevronRight, Eye, EyeOff, FileCheck2, Layers3, LayoutDashboard, LifeBuoy, Lock, LogOut, ScrollText, ShieldCheck, User, Users } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Building2, CarFront, ChevronRight, Eye, EyeOff, FileCheck2, Layers3, LayoutDashboard, LifeBuoy, Lock, LogOut, ScrollText, ShieldCheck, User, Users } from 'lucide-react'
 import { api, session, signIn, signOut } from './api'
 import type { Identity } from './api'
 import { Failure, Loading } from './ui'
@@ -12,6 +12,7 @@ import AdminVehiclesPage from '@/features/admin/pages/AdminVehiclesPage'
 import AdminCatalogPage from '@/features/admin/pages/AdminCatalogPage'
 import AdminUsersPage from '@/features/admin/pages/AdminUsersPage'
 import IdentityVerificationsPage from '@/features/admin/pages/IdentityVerificationsPage'
+import OwnerOnboardingsPage from '@/features/admin/pages/OwnerOnboardingsPage'
 import AuditLogPage from '@/features/admin/pages/AuditLogPage'
 import SupportTicketsPage from '@/features/admin/pages/SupportTicketsPage'
 
@@ -24,6 +25,7 @@ const navigation = [
   { label: 'ACCESS MANAGEMENT', items: [
     { to: ROUTES.USERS, label: 'User access', icon: Users, end: false },
     { to: ROUTES.ADMIN_VERIFICATIONS, label: 'Identity review', icon: FileCheck2, end: false },
+    { to: ROUTES.OWNER_ONBOARDINGS, label: 'Owner requests', icon: Building2, end: false },
   ] },
   { label: 'CUSTOMER CARE', items: [{ to: ROUTES.SUPPORT, label: 'Support tickets', icon: LifeBuoy, end: false }] },
   { label: 'SECURITY', items: [{ to: ROUTES.AUDIT, label: 'Audit log', icon: ScrollText, end: false }] },
@@ -35,6 +37,7 @@ const pageNames: Record<string, string> = {
   [ROUTES.ADMIN_CATALOG]: 'Vehicle catalog',
   [ROUTES.USERS]: 'User access',
   [ROUTES.ADMIN_VERIFICATIONS]: 'Identity review',
+  [ROUTES.OWNER_ONBOARDINGS]: 'Owner requests',
   [ROUTES.SUPPORT]: 'Support tickets',
   [ROUTES.AUDIT]: 'Audit log',
 }
@@ -138,6 +141,7 @@ export function App() {
           <Route path={ROUTES.ADMIN_CATALOG} element={<AdminCatalogPage />} />
           <Route path={ROUTES.USERS} element={<AdminUsersPage />} />
           <Route path={ROUTES.ADMIN_VERIFICATIONS} element={<IdentityVerificationsPage />} />
+          <Route path={ROUTES.OWNER_ONBOARDINGS} element={<OwnerOnboardingsPage />} />
           <Route path={ROUTES.SUPPORT} element={<SupportTicketsPage />} />
           <Route path={ROUTES.AUDIT} element={<AuditLogPage />} />
           <Route path="*" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
