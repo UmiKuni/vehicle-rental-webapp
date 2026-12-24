@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { CalendarDays } from 'lucide-react'
 
 interface NativeDateTimeInputProps {
@@ -21,17 +22,32 @@ function displayValue(value: string, type: NativeDateTimeInputProps['type']) {
 }
 
 export function NativeDateTimeInput({ label, type, value, onChange, min, max, required, className = '' }: NativeDateTimeInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const handleClick = (event: React.MouseEvent<HTMLInputElement>) => {
+    const input = inputRef.current
+    if (!input || typeof input.showPicker !== 'function') return
+    event.preventDefault()
+    try {
+      input.showPicker()
+    } catch {
+      input.focus()
+    }
+  }
+
   return (
     <span className={`native-date-time-control ${className}`}>
       <CalendarDays size={17} aria-hidden="true" />
       <span aria-hidden="true" className={value ? '' : 'text-muted-foreground'}>{displayValue(value, type)}</span>
       <input
+        ref={inputRef}
         type={type}
         aria-label={label}
         value={value}
         min={min}
         max={max}
         required={required}
+        onClick={handleClick}
         onChange={(event) => onChange(event.target.value)}
       />
     </span>
