@@ -137,7 +137,44 @@ public class SearchIntegrationTests : IntegrationTestBase
         result.Should().NotBeNull();
         result!.TotalCount.Should().Be(1);
         result.Items.First().Model.Should().Be("VF8");
-        result.Items.First().DistanceKm.Should().BeLessThan(5);
+        result.Items.First().DistanceKm.Should().NotBeNull();
+        result.Items.First().DistanceKm!.Value.Should().BeLessThan(5);
+    }
+
+    [Fact]
+    public async Task SearchVehicles_WithoutCoordinates_ShouldReturnNullDistanceKm()
+    {
+        await SeedVehicleSearchDocumentAsync("Suzuki", "Swift", 5, "Automatic", 550_000m, HanoiCenter, "Hoan Kiem, Hanoi");
+
+        var response = await Client.GetAsync("/api/search/vehicles?brand=Suzuki");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<PagedVehicleSearchResultDto>();
+        result.Should().NotBeNull();
+        result!.TotalCount.Should().Be(1);
+        result.Items.First().DistanceKm.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SearchVehicles_WithCoordinatesAndNoRadius_ShouldReturnAllSortedByDistance()
+    {
+        await SeedVehicleSearchDocumentAsync("VinFast", "VF9", 7, "Automatic", 1_800_000m, HcmcCenter, "District 1, HCMC");
+        await SeedVehicleSearchDocumentAsync("VinFast", "VF8", 5, "Automatic", 1_200_000m, HanoiCenter, "Hoan Kiem, Hanoi");
+
+        var url = FormattableString.Invariant(
+            $"/api/search/vehicles?latitude={HanoiCenter.Latitude}&longitude={HanoiCenter.Longitude}");
+        var response = await Client.GetAsync(url);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<PagedVehicleSearchResultDto>();
+        result.Should().NotBeNull();
+        result!.TotalCount.Should().Be(2);
+        result.Items[0].Model.Should().Be("VF8");
+        result.Items[0].DistanceKm.Should().NotBeNull();
+        result.Items[0].DistanceKm!.Value.Should().BeLessThan(5);
+        result.Items[1].Model.Should().Be("VF9");
+        result.Items[1].DistanceKm.Should().NotBeNull();
+        result.Items[1].DistanceKm!.Value.Should().BeGreaterThan(1000);
     }
 
     [Fact]

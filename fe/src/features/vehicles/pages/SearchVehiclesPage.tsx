@@ -7,7 +7,10 @@ import { GoongVehicleMap } from '../components/GoongVehicleMap'
 import { SearchResultsSheet } from '../components/SearchResultsSheet'
 import { BookingModal } from '../components/BookingModal'
 import { reverseGeocode } from '../lib/reverseGeocode'
+import { calculateDistanceKm, type Coordinates, type GpsCoordinates } from '../lib/location'
 import { useDebounce } from '@/shared/hooks/useDebounce'
+
+const LOCATION_UPDATE_THRESHOLD_KM = 0.15
 
 function localDateInputValue(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -56,8 +59,16 @@ export default function SearchVehiclesPage() {
     try { return filters.latitude != null && filters.longitude != null ? sessionStorage.getItem('vehicle-search-location') ?? 'Near your current location' : 'All available locations' } catch { return 'All available locations' }
   })
   const [locating, setLocating] = useState(false)
+  const [gpsLocation, setGpsLocation] = useState<GpsCoordinates | undefined>(undefined)
   const locationRequestId = useRef(0)
   const initialLocationRequested = useRef(false)
+  const locationModeRef = useRef<'gps' | 'manual'>('gps')
+  const watchIdRef = useRef<number | null>(null)
+  const lastSearchCoordsRef = useRef<Coordinates | undefined>(
+    filters.latitude != null && filters.longitude != null
+      ? { latitude: filters.latitude, longitude: filters.longitude }
+      : undefined,
+  )
   const [isExpanded, setIsExpanded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVehicleForBooking, setSelectedVehicleForBooking] = useState<Vehicle | null>(null)
@@ -73,19 +84,56 @@ export default function SearchVehiclesPage() {
       : undefined
   ), [filters.latitude, filters.longitude])
 
+  const startWatchingLocation = useCallback(() => {
+    if (!navigator.geolocation || watchIdRef.current !== null) return
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        const nextGps: GpsCoordinates = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracy,
+        }
+        setGpsLocation(nextGps)
+
+        if (locationModeRef.current !== 'gps') return
+        const last = lastSearchCoordsRef.current
+        const movedEnough = !last || calculateDistanceKm(last, nextGps) >= LOCATION_UPDATE_THRESHOLD_KM
+        if (!movedEnough) return
+
+        const requestId = ++locationRequestId.current
+        lastSearchCoordsRef.current = { latitude: nextGps.latitude, longitude: nextGps.longitude }
+        setFilters((current) => ({ ...current, location: undefined, latitude: nextGps.latitude, longitude: nextGps.longitude }))
+        void reverseGeocode(nextGps.latitude, nextGps.longitude)
+          .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
+          .catch(() => undefined)
+      },
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 },
+    )
+  }, [])
+
   const locate = useCallback((): Promise<boolean> => new Promise((resolve) => {
     const requestId = ++locationRequestId.current
     if (!navigator.geolocation) {
       resolve(false)
       return
     }
+    locationModeRef.current = 'gps'
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         if (requestId !== locationRequestId.current) { resolve(false); return }
+        const nextGps: GpsCoordinates = {
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracy,
+        }
+        setGpsLocation(nextGps)
+        lastSearchCoordsRef.current = { latitude: nextGps.latitude, longitude: nextGps.longitude }
         setFilters((current) => ({ ...current, location: undefined, latitude: coords.latitude, longitude: coords.longitude }))
         setLocation('Near your current location')
         setLocating(false)
+        startWatchingLocation()
         resolve(true)
         void reverseGeocode(coords.latitude, coords.longitude)
           .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
@@ -97,16 +145,25 @@ export default function SearchVehiclesPage() {
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
     )
-  }), [])
+  }), [startWatchingLocation])
 
   const setManualLocation = useCallback((latitude: number, longitude: number) => {
     const requestId = ++locationRequestId.current
+    locationModeRef.current = 'manual'
+    lastSearchCoordsRef.current = { latitude, longitude }
     setLocating(false)
     setFilters((current) => ({ ...current, location: undefined, latitude, longitude }))
     setLocation(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`)
     void reverseGeocode(latitude, longitude)
       .then((area) => { if (requestId === locationRequestId.current) setLocation(area) })
       .catch(() => undefined)
+  }, [])
+
+  useEffect(() => () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
   }, [])
 
   useEffect(() => {
@@ -155,7 +212,11 @@ export default function SearchVehiclesPage() {
         <GoongVehicleMap
           vehicles={sortedVehicles}
           selectedVehicleId={selectedVehicle?.id}
-          currentLocation={currentMapLocation}
+          userLocation={gpsLocation}
+          searchCenter={currentMapLocation}
+          radiusKm={filters.radiusKm}
+          locating={locating}
+          onLocate={locate}
           onSelect={(vehicle) => {
             setSelectedId(vehicle.id)
             setIsExpanded(false)
@@ -174,7 +235,14 @@ export default function SearchVehiclesPage() {
         onRetry={() => void refetch()}
         onClearFilters={() => setFilters((current) => ({ category: 'ALL', vehicleType: 'ALL', transmission: 'ALL', latitude: current.latitude, longitude: current.longitude, radiusKm: 25, pickupAt: current.pickupAt, returnAt: current.returnAt }))}
         onBook={setSelectedVehicleForBooking}
-        onViewDetails={(car) => navigate(`/vehicles/${car.id}`, { state: { pickupAt: filters.pickupAt, returnAt: filters.returnAt } })}
+        onViewDetails={(car) => navigate(`/vehicles/${car.id}`, {
+          state: {
+            pickupAt: filters.pickupAt,
+            returnAt: filters.returnAt,
+            userLocation: gpsLocation ?? currentMapLocation,
+            distanceKm: car.distanceKm,
+          },
+        })}
       />
       <BookingModal key={selectedVehicleForBooking ? `${selectedVehicleForBooking.id}-${filters.pickupAt ?? ''}-${filters.returnAt ?? ''}` : 'closed'} vehicle={routerLocation.pathname === '/search' ? selectedVehicleForBooking : null} onClose={() => setSelectedVehicleForBooking(null)} onSuccess={(booking) => navigate(`/booking/${booking.id}`)} initialStartDate={filters.pickupAt} initialEndDate={filters.returnAt} />
     </div>

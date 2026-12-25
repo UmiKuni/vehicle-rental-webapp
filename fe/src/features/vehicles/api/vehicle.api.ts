@@ -13,7 +13,7 @@ interface VehicleSearchItem {
   priceFrom: number
   averageRating: number
   totalReviews: number
-  distanceKm: number
+  distanceKm: number | null
 }
 
 interface VehicleSearchPage {
@@ -54,15 +54,6 @@ async function searchAllPages(params: Record<string, string | number | undefined
   return items
 }
 
-function distanceBetweenKm(latitude: number, longitude: number, vehicleLatitude: number, vehicleLongitude: number) {
-  const radians = (degrees: number) => degrees * Math.PI / 180
-  const latitudeDifference = radians(vehicleLatitude - latitude)
-  const longitudeDifference = radians(vehicleLongitude - longitude)
-  const arc = Math.sin(latitudeDifference / 2) ** 2
-    + Math.sin(longitudeDifference / 2) ** 2 * Math.cos(radians(latitude)) * Math.cos(radians(vehicleLatitude))
-  return 6371 * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc))
-}
-
 function mapVehicle(
   vehicle: Pick<FleetVehicle, 'vehicleId' | 'vehicleType' | 'status' | 'brandName' | 'modelName' | 'transmission' | 'seats' | 'address' | 'primaryImageKey' | 'primaryImageUrl' | 'imageUrls' | 'location'>,
   pricePerDay = 0,
@@ -95,12 +86,10 @@ function mapVehicle(
 export const vehicleApi = {
   /** Search published vehicles through the real Search module API. */
   getVehicles: async (params?: VehicleFilterParams): Promise<Vehicle[]> => {
-    // The search endpoint requires a positive radius whenever coordinates are sent.
-    // A radius of zero means an unrestricted search while the map can keep its location marker.
-    const useRadius = params?.latitude != null && params.longitude != null && (params.radiusKm ?? 25) > 0
-    const searchCenter = params?.latitude != null && params.longitude != null
-      ? { latitude: params.latitude, longitude: params.longitude }
-      : undefined
+    // A radius of zero means an unrestricted search while still sending coordinates
+    // so the backend computes and sorts vehicles by geodesic distance.
+    const hasCoordinates = params?.latitude != null && params.longitude != null
+    const radiusKm = hasCoordinates && (params?.radiusKm ?? 25) > 0 ? (params?.radiusKm ?? 25) : undefined
     const commonParams = {
         vehicleType: params?.vehicleType && params.vehicleType !== 'ALL' ? params.vehicleType : undefined,
         seats: params?.seats,
@@ -109,9 +98,9 @@ export const vehicleApi = {
             : params?.transmission === 'MANUAL' ? 'Manual' : undefined,
         minPrice: params?.minPrice,
         maxPrice: params?.maxPrice,
-        latitude: useRadius ? params.latitude : undefined,
-        longitude: useRadius ? params.longitude : undefined,
-        radiusKm: useRadius ? (params.radiusKm ?? 25) : undefined,
+        latitude: hasCoordinates ? params.latitude : undefined,
+        longitude: hasCoordinates ? params.longitude : undefined,
+        radiusKm,
         pageSize: 100,
     }
     const search = params?.search?.trim()
@@ -139,7 +128,7 @@ export const vehicleApi = {
       ? [...results.values()].filter((vehicle) => `${vehicle.brand} ${vehicle.model}`.toLowerCase().includes(search.toLowerCase()))
       : [...results.values()]
 
-    return matchingResults.map((vehicle) => ({
+    const mapped = matchingResults.map((vehicle) => ({
       ...mapVehicle({
         vehicleId: vehicle.vehicleId,
         vehicleType: vehicle.vehicleType,
@@ -152,12 +141,21 @@ export const vehicleApi = {
         location: vehicle.location,
         primaryImageUrl: covers.get(vehicle.vehicleId),
       }, vehicle.priceFrom, vehicle.averageRating, vehicle.totalReviews),
-      distanceKm: searchCenter
-        ? useRadius && Number.isFinite(vehicle.distanceKm)
-          ? vehicle.distanceKm
-          : distanceBetweenKm(searchCenter.latitude, searchCenter.longitude, vehicle.location.latitude, vehicle.location.longitude)
+      distanceKm: typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm)
+        ? vehicle.distanceKm
         : undefined,
     }))
+
+    if (requests.length > 1 && hasCoordinates) {
+      mapped.sort((a, b) => {
+        const distA = a.distanceKm ?? Number.POSITIVE_INFINITY
+        const distB = b.distanceKm ?? Number.POSITIVE_INFINITY
+        if (distA !== distB) return distA - distB
+        return b.rating - a.rating
+      })
+    }
+
+    return mapped
   },
 
   /** Load the fleet summary and pricing plan for one vehicle. */
