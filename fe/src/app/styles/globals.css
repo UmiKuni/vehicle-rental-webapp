@@ -343,7 +343,17 @@ body:has(.auth-screen-scroll),
 .goong-vehicle-marker.is-active { background: #174d44; color: #fff; box-shadow: 0 4px 13px #174d4466; }
 .goong-vehicle-marker.is-active .goong-marker-price { transform: scale(1.05); }
 .goong-current-location { width: 18px; height: 18px; border: 3px solid #fff; border-radius: 50%; background: #287f7e; box-shadow: 0 2px 10px #174d4460; }
-.goong-current-location::after { content: ''; position: absolute; inset: -7px; border: 1px solid #287f7e66; border-radius: 50%; }
+.goong-current-location::after { content: ''; position: absolute; inset: -7px; border: 1.5px solid #287f7e88; border-radius: 50%; animation: goong-location-pulse 2s ease-out infinite; }
+.goong-search-pin { width: 16px; height: 16px; border: 3px solid #fff; border-radius: 50%; background: #d97706; box-shadow: 0 2px 10px #78350f66; }
+.goong-search-pin::after { content: ''; position: absolute; inset: -6px; border: 1.5px solid #d9770688; border-radius: 50%; }
+@keyframes goong-location-pulse { 0% { transform: scale(0.85); opacity: 0.9; } 100% { transform: scale(1.65); opacity: 0; } }
+.goong-map-zoom-controls button.is-locating svg { animation: goong-locating-pulse 1s ease-in-out infinite; }
+@keyframes goong-locating-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.goong-map-shell.is-compact .goong-map-zoom-controls { top: auto; bottom: 10px; right: 10px; transform: none; border-radius: 10px; }
+.goong-map-shell.is-compact .goong-map-zoom-controls button { width: 36px; height: 36px; }
+.goong-map-shell.is-compact .goong-map-attribution { top: auto; bottom: 4px; left: 6px; right: auto; }
+.detail-distance-badge { color: #287f7e; font-weight: 700; white-space: nowrap; }
+.detail-map-stage { position: relative; height: 220px; margin-top: 12px; border-radius: 16px; overflow: hidden; border: 1px solid #e4e9e3; }
 .goong-map-attribution { position: absolute; z-index: 1; right: 5px; top: 122px; color: #53655d; font-size: 8px; line-height: 1; text-shadow: 0 1px 1px #fff; pointer-events: none; }
 .search-results-sheet { z-index: 7; position: relative; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e5eae4; border-bottom: 0; border-radius: 21px 21px 0 0; background: #f7f8f5; box-shadow: 0 -6px 22px #1d3b3010; transition: top .3s cubic-bezier(.16,1,.3,1); }
 .search-results-sheet.is-dragging { transition: none; }
@@ -358,7 +368,7 @@ body:has(.auth-screen-scroll),
 @media (min-width: 640px) {
   .home-page { padding: 0 32px 100px; }.home-hero { min-height: 540px; margin-inline: -32px; padding: 72px 32px; }.home-hero h1 { font-size: clamp(60px,7vw,76px); }.home-steps { grid-template-columns: repeat(5,1fr); }.home-step,.home-step:last-child { min-height: 141px; grid-column: auto; }.vehicle-search-page { height: calc(100dvh - 70px); }.search-toolbar { min-height: 69px; padding-inline: 18px; }.search-map-stage { min-height: 220px; }.search-results-sheet { flex-basis: 44%; }.filter-open-button { width: auto; padding-inline: 13px; }.filter-open-button span { display: inline; }.vehicle-filter-dialog { width: min(92vw,540px); }.detail-image-wrap { height: 335px; }.detail-main { padding-inline: 25px; }.vehicle-detail-page { padding-bottom: 35px; }
 }
-@media (prefers-reduced-motion: reduce) { .home-cta,.goong-vehicle-marker,.search-results-sheet { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .home-cta,.goong-vehicle-marker,.search-results-sheet { transition: none; } .goong-current-location::after,.goong-map-zoom-controls button.is-locating svg { animation: none; } }
 
 /* Dark theme for customer discovery pages */
 .dark .home-page { --home-ink: #e5eeeb; --home-muted: #a5b5b0; color: var(--home-ink); background: #101817; }
@@ -402,6 +412,8 @@ body:has(.auth-screen-scroll),
 .dark .detail-location,.dark .vehicle-description,.dark .detail-features span,.dark .detail-cost-row,
 .dark .vehicle-review-card > p { color: #b3c1bb; }
 .dark .detail-location svg,.dark .detail-features svg { color: #6fd0b0; }
+.dark .detail-distance-badge { color: #6fd0b0; }
+.dark .detail-map-stage { border-color: #35423e; }
 .dark .detail-specs,.dark .detail-specs div+div,.dark .detail-section,.dark .detail-cost-row { border-color: #303c38; }
 .dark .detail-specs div { color: #82d2b3; }
 .dark .detail-specs span,.dark .detail-cost-row strong { color: #e0e9e5; }
