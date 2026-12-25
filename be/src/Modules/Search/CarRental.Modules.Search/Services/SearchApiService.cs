@@ -49,7 +49,7 @@ public sealed class SearchApiService : ISearchApi
         if (request.Latitude.HasValue || request.Longitude.HasValue || request.RadiusKm.HasValue)
         {
             if (!request.Latitude.HasValue || !request.Longitude.HasValue ||
-                !request.RadiusKm.HasValue || request.RadiusKm <= 0)
+                (request.RadiusKm.HasValue && request.RadiusKm.Value <= 0))
                 return Result.Failure<PagedVehicleSearchResultDto>(SearchErrors.InvalidLocation);
 
             var centerResult = GeoPoint.Create(request.Latitude.Value, request.Longitude.Value);
@@ -170,16 +170,18 @@ public sealed class SearchApiService : ISearchApi
                 .Take(request.PageSize)
                 .ToListAsync(ct);
 
-            items = pagedDocs.Select(d => ToDto(d, 0)).ToList();
+            items = pagedDocs.Select(d => ToDto(d, null)).ToList();
         }
         else if (isNpgsql)
         {
             var centerPoint = new Point(center.Longitude, center.Latitude) { SRID = 4326 };
-            var radiusMeters = request.RadiusKm!.Value * 1000.0;
 
-            var geoQuery = query.Where(d =>
-                d.GeoLocation != null &&
-                d.GeoLocation.IsWithinDistance(centerPoint, radiusMeters));
+            var geoQuery = query.Where(d => d.GeoLocation != null);
+            if (request.RadiusKm.HasValue)
+            {
+                var radiusMeters = request.RadiusKm.Value * 1000.0;
+                geoQuery = geoQuery.Where(d => d.GeoLocation!.IsWithinDistance(centerPoint, radiusMeters));
+            }
 
             totalCount = await geoQuery.CountAsync(ct);
             var pagedDocs = await geoQuery
@@ -199,24 +201,33 @@ public sealed class SearchApiService : ISearchApi
         }
         else
         {
-            var radius = request.RadiusKm!.Value;
-            var bounds = center.GetBoundingBox(radius);
-            var candidates = await query
-                .Where(d =>
-                    d.Location != null &&
-                    d.Location.Latitude >= bounds.MinLatitude &&
+            var candidatesQuery = query.Where(d => d.Location != null);
+            if (request.RadiusKm.HasValue)
+            {
+                var bounds = center.GetBoundingBox(request.RadiusKm.Value);
+                candidatesQuery = candidatesQuery.Where(d =>
+                    d.Location!.Latitude >= bounds.MinLatitude &&
                     d.Location.Latitude <= bounds.MaxLatitude &&
                     d.Location.Longitude >= bounds.MinLongitude &&
-                    d.Location.Longitude <= bounds.MaxLongitude)
-                .ToListAsync(ct);
+                    d.Location.Longitude <= bounds.MaxLongitude);
+            }
 
-            var matching = candidates
+            var candidates = await candidatesQuery.ToListAsync(ct);
+
+            var matchingQuery = candidates
                 .Select(d => new
                 {
                     Document = d,
                     DistanceKm = d.Location!.DistanceToInKilometers(center)
-                })
-                .Where(item => item.DistanceKm <= radius)
+                });
+
+            if (request.RadiusKm.HasValue)
+            {
+                var radius = request.RadiusKm.Value;
+                matchingQuery = matchingQuery.Where(item => item.DistanceKm <= radius);
+            }
+
+            var matching = matchingQuery
                 .OrderBy(item => item.DistanceKm)
                 .ThenByDescending(item => item.Document.AverageRating ?? 0)
                 .ThenBy(item => item.Document.PriceFrom)
@@ -245,7 +256,7 @@ public sealed class SearchApiService : ISearchApi
 
     private VehicleSearchResultDto ToDto(
         VehicleSearchDocument document,
-        double distanceKm)
+        double? distanceKm)
     {
         string? primaryImageUrl = null;
         if (!string.IsNullOrWhiteSpace(document.PrimaryImageKey) && _imageStorage is not null)
