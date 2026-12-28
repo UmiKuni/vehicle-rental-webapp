@@ -89,7 +89,8 @@ public static class UsersModule
                     {
                         // SignalR's browser WebSocket transport sends bearer tokens
                         // as a query parameter because it cannot set Authorization.
-                        if (context.Request.Path.StartsWithSegments("/hubs/notifications") &&
+                        if ((context.Request.Path.StartsWithSegments("/hubs/notifications") ||
+                             context.Request.Path.StartsWithSegments("/hubs/support")) &&
                             context.Request.Query.TryGetValue("access_token", out var accessToken))
                         {
                             context.Token = accessToken;

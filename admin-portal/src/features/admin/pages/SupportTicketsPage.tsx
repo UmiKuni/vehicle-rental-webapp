@@ -4,6 +4,7 @@ import { Check, ChevronLeft, ChevronRight, LifeBuoy, Send } from 'lucide-react'
 import apiClient from '@/shared/lib/axios'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { getErrorMessage } from '@/shared/lib/query-client'
+import { useSupportRealtime } from '../useSupportRealtime'
 
 type TicketStatus = 'Open' | 'InProgress' | 'Resolved'
 interface TicketMessage { messageId: string; senderId: string; content: string; attachmentKey?: string | null; createdAt: string }
@@ -23,10 +24,17 @@ type FilterStatus = 'all' | TicketStatus
 
 const dateTime = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const statusTone = (status: TicketStatus) => status === 'Open' ? 'bg-amber-50 text-amber-800' : status === 'InProgress' ? 'bg-blue-50 text-blue-800' : 'bg-emerald-50 text-emerald-800'
+const connectionLabel = {
+  connecting: 'Connecting to live chat…',
+  connected: 'Live chat connected',
+  reconnecting: 'Reconnecting to live chat…',
+  disconnected: 'Live chat offline',
+}
 
 export default function SupportTicketsPage() {
   const client = useQueryClient()
   const { user } = useAuth()
+  const connectionState = useSupportRealtime(user?.userId)
   const [filter, setFilter] = useState<FilterStatus>('Open')
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState('')
@@ -83,6 +91,7 @@ export default function SupportTicketsPage() {
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="mb-1.5 text-[10px] font-extrabold tracking-[.14em] text-[#178b8d]">CUSTOMER CARE</p><h1 className="m-0 text-[27px] font-extrabold leading-tight tracking-[-.04em] text-[#172725] sm:text-[30px]">Support tickets</h1><p className="mb-0 mt-1.5 text-[14px] font-semibold text-[#64736f]">Review trip disputes, reply to both parties, and record deposit outcomes.</p></div><label className="text-xs font-semibold text-[#6f7d74]">Status<select aria-label="Filter tickets by status" value={filter} onChange={(event) => { setFilter(event.target.value as FilterStatus); setPage(1); setSelectedId('') }} className="ml-2 h-9 rounded-lg border border-[#dce5df] bg-white px-3 text-xs font-semibold text-[#263733]"><option value="Open">Open</option><option value="InProgress">In progress</option><option value="Resolved">Resolved</option><option value="all">All tickets</option></select></label></div>
 
+    <p role="status" aria-live="polite" className="m-0 text-xs text-[#71817a]">{connectionLabel[connectionState]}</p>
     <div className="grid gap-4 xl:grid-cols-[minmax(280px,.8fr)_minmax(0,1.5fr)]">
       <section className="overflow-hidden rounded-2xl border border-[#e3e9e9] bg-white"><div className="flex items-center justify-between border-b border-[#e8eeea] px-4 py-3"><h2 className="m-0 text-sm font-bold text-[#263630]">Inbox</h2><span className="text-xs text-[#71817a]">{tickets.data?.totalCount ?? '—'} tickets</span></div>{tickets.isPending ? <p className="p-4 text-sm text-[#71817a]">Loading tickets…</p> : tickets.isError ? <div className="p-4"><p role="alert" className="text-sm text-red-700">Could not load support tickets: {getErrorMessage(tickets.error)}</p><button type="button" onClick={() => void tickets.refetch()} className="text-xs font-bold text-[#176f70]">Try again</button></div> : !tickets.data.items.length ? <div className="px-5 py-12 text-center"><LifeBuoy className="mx-auto text-[#8da19b]" size={25} /><p className="mb-0 mt-3 text-sm font-semibold">No tickets in this view</p></div> : <div className="divide-y divide-[#edf1ee]">{tickets.data.items.map((ticket) => <button key={ticket.ticketId} type="button" onClick={() => setSelectedId(ticket.ticketId)} className={`w-full px-4 py-3 text-left hover:bg-[#f8faf8] ${selectedId === ticket.ticketId ? 'bg-[#edf7f5]' : ''}`}><span className="flex items-center justify-between gap-2"><strong className="text-xs">Booking {ticket.bookingId.slice(0, 8).toUpperCase()}</strong><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusTone(ticket.status)}`}>{ticket.status === 'InProgress' ? 'In progress' : ticket.status}</span></span><span className="mt-1 block truncate text-xs text-[#596b65]">{ticket.messages.at(-1)?.content || 'No messages'}</span><span className="mt-1 block text-[10px] text-[#899691]">Updated {dateTime(ticket.updatedAt)}</span></button>)}</div>}{!tickets.isPending && !tickets.isError && totalPages > 1 && <div className="flex items-center justify-between border-t border-[#e8eeea] px-3 py-2 text-xs text-[#71817a]"><span>Page {page} of {totalPages}</span><div className="flex gap-1"><button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="grid size-8 place-items-center rounded border border-[#dce5df] disabled:opacity-40"><ChevronLeft size={15} /></button><button type="button" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} className="grid size-8 place-items-center rounded border border-[#dce5df] disabled:opacity-40"><ChevronRight size={15} /></button></div></div>}</section>
 

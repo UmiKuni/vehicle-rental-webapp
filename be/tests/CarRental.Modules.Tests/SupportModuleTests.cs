@@ -67,6 +67,12 @@ public class SupportModuleTests
         addResult.IsSuccess.Should().BeTrue();
         ticket.Messages.Should().HaveCount(2);
         ticket.Messages.Last().Content.Should().Be("Here is additional detail");
+        var messageEvent = ticket.DomainEvents.OfType<TicketMessageAdded>().Should().ContainSingle().Which;
+        messageEvent.EventId.Should().NotBeEmpty();
+        messageEvent.TicketId.Should().Be(ticket.Id.Value);
+        messageEvent.ReporterId.Should().Be(ReporterId);
+        messageEvent.CounterpartyId.Should().BeNull();
+        messageEvent.OccurredAt.Should().Be(Now.AddMinutes(10));
     }
 
     [Fact]
