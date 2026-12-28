@@ -181,6 +181,7 @@ Source: `be/src/Modules/Bookings/CarRental.Modules.Bookings/Errors/BookingsError
 | `booking.customer_is_owner` | 400 | Unmapped | You cannot book your own vehicle. | `toast` |
 | `booking.invalid_period` | 400 | Unmapped | Please select both pickup and return times. | `field` |
 | `booking.start_in_past` | 400 | Unmapped | Pickup time must be in the future. | `field` |
+| `booking.start_too_soon` | 400 | Unmapped | Pickup time must be at least 15 hours from now. | `field` |
 | `booking.invalid_duration` | 400 | Unmapped | Return time must be after pickup time. | `field` |
 | `booking.too_far_in_advance` | 400 | Unmapped | You can book up to 30 days in advance. | `field` |
 | `booking.invalid_location` | 400 | Unmapped | Please enter a pickup location. | `field` |

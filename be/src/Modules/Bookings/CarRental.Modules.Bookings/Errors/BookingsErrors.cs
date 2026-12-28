@@ -17,6 +17,8 @@ internal static class BookingsErrors
 
     public static Error StartInPast => Error.Validation("booking.start_in_past", "Rental start time must be in the future.");
 
+    public static Error StartTooSoon => Error.Validation("booking.start_too_soon", "Rental start time must be at least 15 hours from now.");
+
     public static Error InvalidDuration => Error.Validation("booking.invalid_duration", "End time must be after start time.");
 
     public static Error InvalidLocation => Error.Validation("booking.invalid_location", "Pickup location is required.");

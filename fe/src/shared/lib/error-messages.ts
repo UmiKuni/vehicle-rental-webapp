@@ -109,6 +109,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   'booking.customer_is_owner': 'You cannot book your own vehicle.',
   'booking.invalid_period': 'Please select both pickup and return times.',
   'booking.start_in_past': 'Pickup time must be in the future.',
+  'booking.start_too_soon': 'Pickup time must be at least 15 hours from now.',
   'booking.invalid_duration': 'Return time must be after pickup time.',
   'booking.too_far_in_advance': 'You can book up to 30 days in advance.',
   'booking.invalid_location': 'Please enter a pickup location.',
