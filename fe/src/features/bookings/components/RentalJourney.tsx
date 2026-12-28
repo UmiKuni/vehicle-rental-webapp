@@ -61,9 +61,9 @@ export function RentalJourney({ booking }: { booking: Booking }) {
   const isTerminalException = activeStep < 0
 
   return (
-    <section aria-labelledby="rental-journey-title" className="rounded-2xl border border-border bg-card p-4">
+    <section aria-labelledby="rental-journey-title" className="border-b border-border py-5">
       <h2 id="rental-journey-title" className="text-base font-bold tracking-tight text-foreground">What happens next</h2>
-      <div className="mt-3 rounded-xl bg-[#1a8a9d]/8 p-3">
+      <div className="mt-3">
         <p className="text-sm font-bold text-foreground">{copy.title}</p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{copy.detail(booking)}</p>
       </div>

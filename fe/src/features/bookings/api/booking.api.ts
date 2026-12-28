@@ -63,6 +63,7 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
   const start = new Date(dto.startTime)
   const end = new Date(dto.endTime)
   const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86_400_000))
+  const totalHours = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 3_600_000))
   const detail = dto as BookingDetailDto
   const vehicle = {
     id: dto.vehicleId,
@@ -83,6 +84,7 @@ function mapBooking(dto: BookingSummaryDto | BookingDetailDto): Booking {
     startDate: dto.startTime,
     endDate: dto.endTime,
     totalDays,
+    totalHours,
     pricePerDay: vehicle.pricePerDay,
     totalAmount: detail.totalRentAmount ?? dto.totalAmount ?? 0,
     depositAmount: detail.securityDepositAmount ?? 0,
@@ -107,8 +109,8 @@ export const bookingApi = {
   createBooking: async (payload: CreateBookingPayload): Promise<Booking> => {
     const { data } = await apiClient.post<BookingDetailDto>('/bookings/', {
       vehicleId: payload.vehicleId,
-      startTime: new Date(`${payload.startDate.slice(0, 10)}T00:00:00`).toISOString(),
-      endTime: new Date(`${payload.endDate.slice(0, 10)}T00:00:00`).toISOString(),
+      startTime: new Date(payload.startDate).toISOString(),
+      endTime: new Date(payload.endDate).toISOString(),
       pickupLocation: payload.pickupLocation.trim(),
       purpose: payload.purpose,
       purposeNote: payload.purpose === 'Other' ? payload.purposeNote?.trim() : null,

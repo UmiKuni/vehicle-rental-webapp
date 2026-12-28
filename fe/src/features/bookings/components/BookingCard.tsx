@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 interface BookingCardProps {
   booking: Booking
+  showTripDetails?: boolean
 }
 
 const STATUS_CONFIG: Record<string, { label: string; class: string }> = {
@@ -22,7 +23,7 @@ const STATUS_CONFIG: Record<string, { label: string; class: string }> = {
   EXPIRED:   { label: 'Expired',   class: 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/30' },
 }
 
-export function BookingCard({ booking }: BookingCardProps) {
+export function BookingCard({ booking, showTripDetails = true }: BookingCardProps) {
   const [cancelOpen, setCancelOpen] = useState(false)
   const { mutate: cancelBooking, isPending } = useCancelBooking()
   const statusInfo = STATUS_CONFIG[booking.status] ?? STATUS_CONFIG.CONFIRMED
@@ -52,7 +53,7 @@ export function BookingCard({ booking }: BookingCardProps) {
           </h4>
           <p className="text-xs font-bold text-[#1a8a9d] mt-1">
             {new Intl.NumberFormat('en-US').format(booking.totalAmount)} VND
-            <span className="text-[10px] text-muted-foreground font-normal"> ({booking.totalDays} {booking.totalDays > 1 ? 'days' : 'day'})</span>
+            <span className="text-[10px] text-muted-foreground font-normal"> ({booking.totalHours % 24 === 0 ? `${booking.totalHours / 24} ${booking.totalHours === 24 ? 'day' : 'days'}` : `${booking.totalHours} ${booking.totalHours === 1 ? 'hour' : 'hours'}`})</span>
           </p>
         </div>
       </div>
@@ -77,7 +78,7 @@ export function BookingCard({ booking }: BookingCardProps) {
 
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-2">
-        <Link to={`/bookings/${booking.id}`} className="mr-auto inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold text-[#1a8a9d] hover:bg-[#1a8a9d]/10 transition-colors">Trip details</Link>
+        {showTripDetails && <Link to={`/bookings/${booking.id}`} className="mr-auto inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold text-[#1a8a9d] hover:bg-[#1a8a9d]/10 transition-colors">Trip details</Link>}
         {booking.status === 'CONFIRMED' && (
           <Link to={`/bookings/${booking.id}/payment`} className="inline-flex min-h-11 items-center rounded-lg bg-[#1a8a9d] px-3 text-xs font-bold text-white hover:bg-[#147485] transition-colors">Pay now</Link>
         )}

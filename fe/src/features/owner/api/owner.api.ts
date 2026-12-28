@@ -79,6 +79,24 @@ export interface OwnerRevenueReport {
 export interface VehicleBrand { brandId: string; name: string }
 export interface VehicleModel { modelId: string; brandId: string; name: string; vehicleType: VehicleType }
 export interface OwnerVehicleImage { imageId: string; storageKey: string; url: string; isPrimary: boolean }
+export interface OwnerPricingPlan {
+  vehicleId: string
+  hourlyRate: { amount: number; currency: string } | null
+  weekdayRate: { amount: number; currency: string }
+  weekendRate: { amount: number; currency: string }
+  depositAmount: { amount: number; currency: string }
+  kmLimit: number
+  feeRules: Array<{ type: string; amount: { amount: number; currency: string } }>
+}
+export interface OwnerPricingInput {
+  hourlyRate: number | null
+  weekdayRate: number
+  weekendRate: number
+  depositAmount: number
+  kmLimit: number
+  overKmFee: number | null
+  cleaningFee: number | null
+}
 export interface VehicleCalendarEntry {
   id: string
   vehicleId: string
@@ -147,17 +165,22 @@ export const ownerApi = {
     address: string
   }) => (await apiClient.put<OwnerVehicle>(`/fleet/vehicles/${encodeURIComponent(vehicleId)}`, payload)).data,
 
-  configurePricing: async (vehicleId: string, ownerId: string, prices: { weekday: number; weekend: number; deposit: number; kmLimit: number }) =>
-    apiClient.put(`/pricing/vehicles/${encodeURIComponent(vehicleId)}`, {
-      hourlyRate: null,
-      weekdayRate: { amount: prices.weekday, currency: 'VND' },
-      weekendRate: { amount: prices.weekend, currency: 'VND' },
-      depositAmount: { amount: prices.deposit, currency: 'VND' },
+  getVehiclePricing: async (vehicleId: string) =>
+    (await apiClient.get<OwnerPricingPlan>(`/pricing/vehicles/${encodeURIComponent(vehicleId)}`)).data,
+
+  configurePricing: async (vehicleId: string, ownerId: string, prices: OwnerPricingInput) => {
+    const vnd = (amount: number) => ({ amount, currency: 'VND' })
+    return (await apiClient.put<OwnerPricingPlan>(`/pricing/vehicles/${encodeURIComponent(vehicleId)}`, {
+      hourlyRate: prices.hourlyRate === null ? null : vnd(prices.hourlyRate),
+      weekdayRate: vnd(prices.weekdayRate),
+      weekendRate: vnd(prices.weekendRate),
+      depositAmount: vnd(prices.depositAmount),
       kmLimit: prices.kmLimit,
-      overKmFee: null,
-      cleaningFee: null,
+      overKmFee: prices.overKmFee === null ? null : vnd(prices.overKmFee),
+      cleaningFee: prices.cleaningFee === null ? null : vnd(prices.cleaningFee),
       ownerId,
-    }),
+    })).data
+  },
 
   submitVehicle: async (vehicleId: string) =>
     apiClient.post(`/fleet/vehicles/${encodeURIComponent(vehicleId)}/submit`),

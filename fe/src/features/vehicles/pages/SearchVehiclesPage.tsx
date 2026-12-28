@@ -72,6 +72,7 @@ export default function SearchVehiclesPage() {
   const [isExpanded, setIsExpanded] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVehicleForBooking, setSelectedVehicleForBooking] = useState<Vehicle | null>(null)
+  const [resumedBookingTimes, setResumedBookingTimes] = useState<{ startAt: string; endAt: string } | null>(null)
   const debouncedSearch = useDebounce(filters.search, 300)
   const queryFilters = { ...filters, pickupAt: undefined, returnAt: undefined, search: debouncedSearch }
   const { data: vehicles = [], isLoading, isError, refetch } = useVehicles(queryFilters)
@@ -196,6 +197,7 @@ export default function SearchVehiclesPage() {
     if (!vehicle) return
     const timer = window.setTimeout(() => {
       setSelectedVehicleForBooking(vehicle)
+      setResumedBookingTimes(state.pickupAt && state.returnAt ? { startAt: state.pickupAt, endAt: state.returnAt } : null)
       setFilters((current) => ({ ...current, pickupAt, returnAt }))
       navigate(`${routerLocation.pathname}${routerLocation.search}`, {
         replace: true,
@@ -234,7 +236,7 @@ export default function SearchVehiclesPage() {
         onExpandedChange={setIsExpanded}
         onRetry={() => void refetch()}
         onClearFilters={() => setFilters((current) => ({ category: 'ALL', vehicleType: 'ALL', transmission: 'ALL', latitude: current.latitude, longitude: current.longitude, radiusKm: 25, pickupAt: current.pickupAt, returnAt: current.returnAt }))}
-        onBook={setSelectedVehicleForBooking}
+        onBook={(vehicle) => { setResumedBookingTimes(null); setSelectedVehicleForBooking(vehicle) }}
         onViewDetails={(car) => navigate(`/vehicles/${car.id}`, {
           state: {
             pickupAt: filters.pickupAt,
@@ -244,7 +246,7 @@ export default function SearchVehiclesPage() {
           },
         })}
       />
-      <BookingModal key={selectedVehicleForBooking ? `${selectedVehicleForBooking.id}-${filters.pickupAt ?? ''}-${filters.returnAt ?? ''}` : 'closed'} vehicle={routerLocation.pathname === '/search' ? selectedVehicleForBooking : null} onClose={() => setSelectedVehicleForBooking(null)} onSuccess={(booking) => navigate(`/booking/${booking.id}`)} initialStartDate={filters.pickupAt} initialEndDate={filters.returnAt} />
+      <BookingModal key={selectedVehicleForBooking ? `${selectedVehicleForBooking.id}-${resumedBookingTimes?.startAt ?? filters.pickupAt ?? ''}-${resumedBookingTimes?.endAt ?? filters.returnAt ?? ''}` : 'closed'} vehicle={routerLocation.pathname === '/search' ? selectedVehicleForBooking : null} onClose={() => { setSelectedVehicleForBooking(null); setResumedBookingTimes(null) }} onSuccess={(booking) => navigate(`/booking/${booking.id}`)} initialStartDate={resumedBookingTimes?.startAt ?? filters.pickupAt} initialEndDate={resumedBookingTimes?.endAt ?? filters.returnAt} />
     </div>
   )
 }

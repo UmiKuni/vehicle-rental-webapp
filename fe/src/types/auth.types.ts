@@ -40,6 +40,7 @@ export interface AuthUser {
   fullName: string
   role: UserRole
   avatar?: string
+  isVerified?: boolean
   emailVerified?: boolean
   hasPassword?: boolean
 }

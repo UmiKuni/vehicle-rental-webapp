@@ -49,6 +49,7 @@ function parseUserFromToken(): AuthUser | null {
       email,
       fullName: email.split('@')[0] || 'Customer',
       role,
+      isVerified: payload.verified_user === true || payload.verified_user === 'true',
     }
   } catch {
     return null

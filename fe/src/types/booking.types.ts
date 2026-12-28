@@ -22,6 +22,7 @@ export interface Booking {
   startDate: string
   endDate: string
   totalDays: number
+  totalHours: number
   pricePerDay: number
   totalAmount: number
   depositAmount: number
