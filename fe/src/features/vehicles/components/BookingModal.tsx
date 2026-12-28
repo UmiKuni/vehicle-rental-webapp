@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import apiClient from '@/shared/lib/axios'
+import { getApiErrorCode } from '@/shared/lib/error-messages'
 import { CarFront, LogIn, Motorbike, ShieldAlert } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Vehicle, VehicleType } from '@/types/vehicle.types'
-import type { ApiError } from '@/types/api.types'
 import type { Booking, RentalPurpose } from '@/types/booking.types'
 import { useCreateBooking } from '@/features/bookings/hooks/useBookings'
 import { useAuth } from '@/shared/contexts/AuthContext'
@@ -146,7 +145,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
           onClose()
         },
         onError: (error) => {
-          if (isAxiosError<ApiError>(error) && error.response?.data?.errorCode === 'booking.incompatible_driver_license') {
+          if (getApiErrorCode(error) === 'booking.incompatible_driver_license') {
             setBookingLicenseError(true)
           }
         },

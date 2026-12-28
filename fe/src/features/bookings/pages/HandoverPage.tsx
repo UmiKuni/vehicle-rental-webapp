@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { ArrowLeft, Camera, CheckCircle2, Fuel, Gauge, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import apiClient from '@/shared/lib/axios'
+import { getApiErrorCode, resolveApiErrorMessage } from '@/shared/lib/error-messages'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { resolvePrivateStorageUrl } from '@/shared/lib/storage-url'
 import { ROUTES } from '@/shared/constants'
@@ -69,8 +70,8 @@ export default function HandoverPage() {
         setHandoverId('')
         setDetail(null)
       }
-    } catch {
-      setLoadError('Unable to load this inspection. Check your connection and retry.')
+    } catch (err) {
+      setLoadError(resolveApiErrorMessage(err, 'Unable to load this inspection. Check your connection and retry.'))
     } finally {
       setLoading(false)
     }
@@ -90,8 +91,8 @@ export default function HandoverPage() {
           setHandoverId('')
           setDetail(null)
         }
-      } catch {
-        if (active) setLoadError('Unable to load this inspection. Check your connection and retry.')
+      } catch (err) {
+        if (active) setLoadError(resolveApiErrorMessage(err, 'Unable to load this inspection. Check your connection and retry.'))
       } finally {
         if (active) setLoading(false)
       }
@@ -107,8 +108,14 @@ export default function HandoverPage() {
       const { data } = await apiClient.post<HandoverDetail>('/handovers/', { bookingId, type: handoverType })
       applyDetail(data)
       toast.success('Inspection started.')
-    } catch {
-      setError('Could not start the inspection. It may already exist; reload to check its status.')
+    } catch (err) {
+      const code = getApiErrorCode(err)
+      if (code === 'handover.already_exists') {
+        toast.info('An inspection has already been started. Loading the existing record.')
+        await load()
+        return
+      }
+      setError(resolveApiErrorMessage(err, 'Could not start the inspection. Please try again.'))
     } finally {
       setPending(false)
     }
@@ -131,8 +138,8 @@ export default function HandoverPage() {
         photos: [...current.photos.filter((photo) => photo.corner !== corner), data],
       } : current)
       toast.success('Inspection photo uploaded.')
-    } catch {
-      setError('Could not upload this photo. Please retry.')
+    } catch (err) {
+      setError(resolveApiErrorMessage(err, 'Could not upload this photo. Please retry.'))
     } finally {
       setUploadingCorner(null)
     }
@@ -158,8 +165,12 @@ export default function HandoverPage() {
       applyDetail(data)
       const bothConfirmed = data.isConfirmedByOwner && data.isConfirmedByCustomer
       toast.success(bothConfirmed ? 'Handover confirmed by both parties.' : `Your confirmation was submitted. Waiting for the ${isOwner ? 'customer' : 'owner'}.`)
-    } catch {
-      setError('Could not submit your confirmation. Check the inspection details and try again.')
+    } catch (err) {
+      const code = getApiErrorCode(err)
+      setError(resolveApiErrorMessage(err, 'Could not submit your confirmation. Check the inspection details and try again.'))
+      if (code === 'handover.concurrent_confirmation' || code === 'handover.already_confirmed' || code === 'handover.immutable') {
+        await load()
+      }
     } finally {
       setPending(false)
     }

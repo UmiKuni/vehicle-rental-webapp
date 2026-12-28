@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CarFront, Check, CreditCard, Landmark, LockKeyhole, QrCode, ShieldCheck, WalletCards } from 'lucide-react'
 import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
+import { getApiErrorCode, resolveApiErrorMessage } from '@/shared/lib/error-messages'
 import { ROUTES } from '@/shared/constants'
 import { useBooking } from '@/features/bookings/hooks/useBookings'
 import { paymentApi, type PaymentCheckout } from '../api/payment.api'
@@ -31,9 +32,11 @@ export default function BookingPaymentPage() {
       const result = await paymentApi.createCheckout(bookingId, method, `${window.location.origin}/payments/result?bookingId=${encodeURIComponent(bookingId)}`)
       setCheckout(result)
     } catch (requestError) {
-      const message = isAxiosError(requestError) && requestError.response?.status === 404
-        ? 'The payment service is not available yet. Please try again later.'
-        : 'Could not create a payment session. Please try again.'
+      const hasBackendErrorCode = Boolean(getApiErrorCode(requestError))
+      const message =
+        !hasBackendErrorCode && isAxiosError(requestError) && requestError.response?.status === 404
+          ? 'The payment service is not available yet. Please try again later.'
+          : resolveApiErrorMessage(requestError, 'Could not create a payment session. Please try again.')
       setError(message)
       toast.error(message)
     } finally {

@@ -4,6 +4,7 @@ import { ArrowLeft, Check, LockKeyhole } from 'lucide-react'
 import { toast } from 'sonner'
 import { ROUTES } from '@/shared/constants'
 import { useProfile, useUpdateProfile } from '../hooks/useProfile'
+import { resolveApiErrorMessage } from '@/shared/lib/error-messages'
 
 const fieldClass = 'h-12 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none transition focus:border-[#1a8a9d] focus:ring-2 focus:ring-[#1a8a9d]/15'
 
@@ -26,8 +27,8 @@ function ProfileEditForm({ profile }: { profile: NonNullable<ReturnType<typeof u
       await updateProfile({ fullName: fullName.trim(), address: address.trim() })
       toast.success('Profile updated.')
       navigate(ROUTES.PROFILE)
-    } catch {
-      toast.error('Could not save your profile. Please try again.')
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Could not save your profile. Please try again.'))
     }
   }
 
