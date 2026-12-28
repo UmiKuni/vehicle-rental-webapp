@@ -21,6 +21,8 @@ internal static class BookingsErrors
 
     public static Error InvalidDuration => Error.Validation("booking.invalid_duration", "End time must be after start time.");
 
+    public static Error DurationTooShort => Error.Validation("booking.duration_too_short", "Rental duration must be at least 4 hours.");
+
     public static Error InvalidLocation => Error.Validation("booking.invalid_location", "Pickup location is required.");
 
     public static Error MissingLineItems => Error.Validation("booking.missing_line_items", "Line items are required.");

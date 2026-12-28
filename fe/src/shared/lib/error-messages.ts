@@ -111,6 +111,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   'booking.start_in_past': 'Pickup time must be in the future.',
   'booking.start_too_soon': 'Pickup time must be at least 15 hours from now.',
   'booking.invalid_duration': 'Return time must be after pickup time.',
+  'booking.duration_too_short': 'Rental duration must be at least 4 hours.',
   'booking.too_far_in_advance': 'You can book up to 30 days in advance.',
   'booking.invalid_location': 'Please enter a pickup location.',
   'booking.missing_line_items': 'Price breakdown could not be generated. Please retry.',

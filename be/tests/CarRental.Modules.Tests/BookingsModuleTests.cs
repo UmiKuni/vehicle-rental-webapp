@@ -108,6 +108,27 @@ public class BookingsModuleTests
         result.IsSuccess.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Request_WhenDurationIsLessThan4Hours_ShouldFail(int durationHours)
+    {
+        var start = Now.AddHours(24);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddHours(durationHours)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("booking.duration_too_short");
+    }
+
+    [Fact]
+    public void Request_WhenDurationIsExactly4Hours_ShouldSucceed()
+    {
+        var start = Now.AddHours(24);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddHours(4)));
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public void Request_WhenQuoteTotalOrDepositMissing_ShouldFail()
     {
