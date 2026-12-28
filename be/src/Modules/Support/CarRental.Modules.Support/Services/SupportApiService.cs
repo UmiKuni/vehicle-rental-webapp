@@ -118,7 +118,7 @@ internal sealed class SupportApiService : ISupportApi
             if (freezeResult.IsFailure)
                 return Result.Failure<SupportTicketDto>(freezeResult.Error);
         }
-        else if (depositResult.IsFailure && depositResult.Error.Code != "payment.deposit_not_found")
+        else if (depositResult.IsFailure && depositResult.Error.Code != "deposit.not_found")
         {
             return Result.Failure<SupportTicketDto>(depositResult.Error);
         }
@@ -324,7 +324,7 @@ internal sealed class SupportApiService : ISupportApi
             if (settleResult.IsFailure)
                 return Result.Failure<SupportTicketDto>(settleResult.Error);
         }
-        else if (depositResult.IsFailure && depositResult.Error.Code != "payment.deposit_not_found")
+        else if (depositResult.IsFailure && depositResult.Error.Code != "deposit.not_found")
         {
             return Result.Failure<SupportTicketDto>(depositResult.Error);
         }
