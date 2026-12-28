@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, Building2, CarFront, ChevronRight, Eye, EyeOff, FileCheck2, Layers3, LayoutDashboard, LifeBuoy, Lock, LogOut, ScrollText, ShieldCheck, User, Users } from 'lucide-react'
+import { ArrowUpRight, Building2, CarFront, ChevronRight, Eye, EyeOff, FileCheck2, Layers3, LayoutDashboard, LifeBuoy, Lock, LogOut, ScrollText, ShieldCheck, User, Users } from 'lucide-react'
 import { api, session, signIn, signOut } from './api'
 import type { Identity } from './api'
 import { Failure, Loading } from './ui'
@@ -132,7 +132,7 @@ export function App() {
       <section className="min-w-0 flex-1 lg:ml-[264px]">
         <header className="sticky top-0 z-20 flex min-h-[74px] items-center justify-between gap-3 border-b border-[#e3e9e9] bg-white/95 px-3 backdrop-blur md:px-5 xl:px-6">
           <div className="min-w-0"><p className="m-0 text-[10px] font-bold uppercase tracking-[.15em] text-[#82908f]">Administration <span className="px-1.5 text-[#bbc4c3]">/</span><span className="font-extrabold text-[#4b5c5a]">{currentPage}</span></p><p className="mb-0 mt-1 text-[15px] font-extrabold tracking-[-.02em] text-[#1c2b29]">{currentPage}</p></div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-4"><a href={import.meta.env.VITE_CUSTOMER_APP_URL || 'http://localhost:3000'} className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#dce5e4] bg-white px-3.5 text-xs font-bold text-[#405553] transition hover:border-[#9dc9c8] hover:bg-[#f4fafa]"><ArrowLeft size={15} /><span className="hidden sm:inline">User portal</span><span className="sm:hidden">User</span></a><span className="hidden h-8 w-px bg-[#e6ebea] sm:block" /><div className="hidden min-w-0 sm:block"><p className="m-0 max-w-44 truncate text-xs font-bold text-[#273633]">{identity.data.fullName}</p><p className="mb-0 mt-0.5 text-[10px] font-semibold text-[#82908f]">Administrator</p></div><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e3f2f1] text-xs font-extrabold text-[#167b7d] sm:hidden">{getInitials(identity.data.fullName || 'Admin')}</span></div>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4"><div className="hidden min-w-0 sm:block"><p className="m-0 max-w-44 truncate text-xs font-bold text-[#273633]">{identity.data.fullName}</p><p className="mb-0 mt-0.5 text-[10px] font-semibold text-[#82908f]">Administrator</p></div><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e3f2f1] text-xs font-extrabold text-[#167b7d] sm:hidden">{getInitials(identity.data.fullName || 'Admin')}</span></div>
         </header>
         <main className="mx-auto w-full max-w-[1560px] px-3 pb-8 pt-4 md:px-5 md:pb-9 md:pt-5 xl:px-6"><Routes>
           <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />

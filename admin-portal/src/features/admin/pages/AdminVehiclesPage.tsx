@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Eye, EyeOff, RefreshCw, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import apiClient from '@/shared/lib/axios'
 import { Badge } from '@/shared/components/ui/Badge'
@@ -111,28 +111,36 @@ export default function AdminVehiclesPage() {
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-[#e3e9e9] bg-white shadow-[0_3px_14px_#18312b08]">
-        <div className="flex flex-col gap-3 border-b border-[#e8eeea] px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-1 rounded-lg bg-[#f2f6f4] p-1" role="tablist" aria-label="Vehicle status">
-              <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => { setTab('pending'); setSearch('') }} className={`rounded-md px-3 py-2 text-xs font-bold ${tab === 'pending' ? 'bg-white text-[#176f70] shadow-sm' : 'text-[#71817a]'}`}>
+        <div className="flex flex-col gap-3 border-b border-[#e8eeea] px-4 py-3.5 sm:px-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex shrink-0 gap-1 self-start rounded-lg bg-[#f2f6f4] p-1 lg:self-auto" role="tablist" aria-label="Vehicle status">
+              <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => { setTab('pending'); setSearch('') }} className={`rounded-md px-3 py-2 text-xs font-bold transition ${tab === 'pending' ? 'bg-white text-[#176f70] shadow-sm' : 'text-[#71817a] hover:text-[#263733]'}`}>
                 Pending review{pending.data ? ` (${pending.data.totalCount})` : ''}
               </button>
-              <button type="button" role="tab" aria-selected={tab === 'published'} onClick={() => { setTab('published'); setSearch('') }} className={`rounded-md px-3 py-2 text-xs font-bold ${tab === 'published' ? 'bg-white text-[#176f70] shadow-sm' : 'text-[#71817a]'}`}>
+              <button type="button" role="tab" aria-selected={tab === 'published'} onClick={() => { setTab('published'); setSearch('') }} className={`rounded-md px-3 py-2 text-xs font-bold transition ${tab === 'published' ? 'bg-white text-[#176f70] shadow-sm' : 'text-[#71817a] hover:text-[#263733]'}`}>
                 Published{published.data ? ` (${published.data.length})` : ''}
               </button>
             </div>
-            <div className="admin-search w-full sm:max-w-72">
-              <Search size={15} aria-hidden="true" />
-              <input aria-label={tab === 'pending' ? 'Search all pending vehicles' : 'Search published vehicles'} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder={tab === 'pending' ? 'Search all pending: plate, vehicle, address…' : 'Search published vehicles…'} className="admin-search-field text-sm font-medium text-[#263733] placeholder:font-normal" />
+            <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:items-center lg:w-auto">
+              <div className="admin-search w-full sm:flex-1 lg:w-72 xl:w-80">
+                <Search size={15} aria-hidden="true" />
+                <input aria-label={tab === 'pending' ? 'Search all pending vehicles' : 'Search published vehicles'} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder={tab === 'pending' ? 'Search plate, vehicle, address…' : 'Search published vehicles…'} className="admin-search-field text-sm font-medium text-[#263733] placeholder:font-normal" />
+              </div>
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-lg border border-[#dce5e2] bg-white px-2.5 text-xs font-semibold text-[#6f7d74] transition focus-within:border-[#bdc9c6] focus-within:shadow-[0_0_0_2px_rgb(104_122_117/12%)] sm:justify-start">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#829087]">Sort</span>
+                  <select aria-label="Sort vehicle listings" value={sortBy} onChange={(event) => { setSortBy(event.target.value as VehicleSort); setPage(1) }} className="min-h-0! cursor-pointer rounded-none! border-0! bg-transparent! p-0! pr-1! text-xs font-semibold text-[#263733] outline-none! focus:outline-none! focus-visible:outline-none!">
+                    <option value="plate">Plate</option>
+                    <option value="vehicle">Make and model</option>
+                    <option value="address">Address</option>
+                  </select>
+                </div>
+                <span className="h-4 w-px bg-[#e3e9e9]" aria-hidden="true" />
+                <button type="button" aria-label={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`} title={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`} onClick={() => { setSortDirection((value) => value === 'asc' ? 'desc' : 'asc'); setPage(1) }} className="grid size-6 shrink-0 place-items-center rounded text-[#176f70] transition hover:bg-[#f2f6f4]">
+                  {sortDirection === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+                </button>
+              </div>
             </div>
-            <label className="flex h-9 items-center gap-2 rounded-lg border border-[#dce5df] px-2.5 text-xs font-semibold text-[#6f7d74]">Sort
-              <select aria-label="Sort vehicle listings" value={sortBy} onChange={(event) => { setSortBy(event.target.value as VehicleSort); setPage(1) }} className="bg-transparent text-xs font-semibold text-[#263733] outline-none">
-                <option value="plate">Plate</option>
-                <option value="vehicle">Make and model</option>
-                <option value="address">Address</option>
-              </select>
-              <button type="button" aria-label={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`} title={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`} onClick={() => { setSortDirection((value) => value === 'asc' ? 'desc' : 'asc'); setPage(1) }} className="rounded px-1 text-sm text-[#176f70]">{sortDirection === 'asc' ? '↑' : '↓'}</button>
-            </label>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#6f7d74]">
             <span>{tab === 'pending' ? 'Listings awaiting approval' : 'Vehicles currently available to customers'} · {count ?? '—'} total{tab === 'pending' && ' · Search and sort across all pending listings'}</span>
