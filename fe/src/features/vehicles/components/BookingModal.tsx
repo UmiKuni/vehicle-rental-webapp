@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import apiClient from '@/shared/lib/axios'
+import { getApiErrorCode, resolveApiErrorMessage } from '@/shared/lib/error-messages'
 import { CarFront, LogIn, Motorbike, ShieldAlert } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Vehicle, VehicleType } from '@/types/vehicle.types'
-import type { ApiError } from '@/types/api.types'
 import type { Booking, RentalPurpose } from '@/types/booking.types'
 import { useCreateBooking } from '@/features/bookings/hooks/useBookings'
 import { useAuth } from '@/shared/contexts/AuthContext'
@@ -79,12 +78,9 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
     enabled: !!vehicle && validDates,
     staleTime: 30_000,
   })
-  const quoteErrorCode = isAxiosError<ApiError>(quote.error) ? quote.error.response?.data?.errorCode : undefined
-  const quoteErrorMessage = quoteErrorCode === 'pricing.period_too_long'
-    ? 'Rental periods can be at most 365 days. Choose an earlier return date.'
-    : quoteErrorCode === 'pricing.amount_overflow'
-      ? 'The rental total is above the supported amount. Choose a shorter period or contact support.'
-      : 'Could not calculate the rental quote.'
+  const quoteErrorMessage = quote.error
+    ? resolveApiErrorMessage(quote.error, 'Could not calculate the rental quote.')
+    : 'Could not calculate the rental quote.'
   const eligibility = useQuery({
     queryKey: ['booking-eligibility', user?.id],
     queryFn: async () => (await apiClient.get<{ isEligible: boolean; ineligibilityReason?: string | null; verifiedLicenseClasses?: string[] | null }>(`/users/eligibility/${user!.id}`)).data,
@@ -153,7 +149,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
           onClose()
         },
         onError: (error) => {
-          if (isAxiosError<ApiError>(error) && error.response?.data?.errorCode === 'booking.incompatible_driver_license') {
+          if (getApiErrorCode(error) === 'booking.incompatible_driver_license') {
             setBookingLicenseError(true)
           }
         },

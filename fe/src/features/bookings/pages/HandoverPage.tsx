@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { isAxiosError } from 'axios'
 import { ArrowLeft, Camera, CheckCircle2, Fuel, Gauge, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import apiClient from '@/shared/lib/axios'
+import { getApiErrorCode, resolveApiErrorMessage } from '@/shared/lib/error-messages'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { resolvePrivateStorageUrl } from '@/shared/lib/storage-url'
 import { ROUTES } from '@/shared/constants'
@@ -70,8 +70,8 @@ export default function HandoverPage() {
         setHandoverId('')
         setDetail(null)
       }
-    } catch {
-      setLoadError('Unable to load this inspection. Check your connection and retry.')
+    } catch (err) {
+      setLoadError(resolveApiErrorMessage(err, 'Unable to load this inspection. Check your connection and retry.'))
     } finally {
       setLoading(false)
     }
@@ -91,8 +91,8 @@ export default function HandoverPage() {
           setHandoverId('')
           setDetail(null)
         }
-      } catch {
-        if (active) setLoadError('Unable to load this inspection. Check your connection and retry.')
+      } catch (err) {
+        if (active) setLoadError(resolveApiErrorMessage(err, 'Unable to load this inspection. Check your connection and retry.'))
       } finally {
         if (active) setLoading(false)
       }
@@ -134,8 +134,14 @@ export default function HandoverPage() {
       const { data } = await apiClient.post<HandoverDetail>('/handovers/', { bookingId, type: handoverType })
       applyDetail(data)
       toast.success('Inspection started.')
-    } catch {
-      setError('Could not start the inspection. It may already exist; reload to check its status.')
+    } catch (err) {
+      const code = getApiErrorCode(err)
+      if (code === 'handover.already_exists') {
+        toast.info('An inspection has already been started. Loading the existing record.')
+        await load()
+        return
+      }
+      setError(resolveApiErrorMessage(err, 'Could not start the inspection. Please try again.'))
     } finally {
       setPending(false)
     }
@@ -158,14 +164,12 @@ export default function HandoverPage() {
         photos: [...current.photos.filter((photo) => photo.corner !== corner), data],
       } : current)
       toast.success('Inspection photo uploaded.')
-    } catch (error) {
-      const code = isAxiosError(error) ? (error.response?.data as { errorCode?: string } | undefined)?.errorCode : undefined
-      setError(code === 'handover.immutable'
-        ? 'This inspection is locked because one participant has already confirmed it.'
-        : code === 'handover.concurrent_photo_upload'
-          ? 'This photo was changed at the same time by the other participant. Reload the inspection and try again.'
-          : 'Could not upload this photo. Please retry.')
-      if (code === 'handover.immutable') void load()
+    } catch (err) {
+      const code = getApiErrorCode(err)
+      setError(resolveApiErrorMessage(err, 'Could not upload this photo. Please retry.'))
+      if (code === 'handover.immutable' || code === 'handover.concurrent_photo_upload') {
+        void load()
+      }
     } finally {
       setUploadingCorner(null)
     }
@@ -191,16 +195,12 @@ export default function HandoverPage() {
       applyDetail(data)
       const bothConfirmed = data.isConfirmedByOwner && data.isConfirmedByCustomer
       toast.success(bothConfirmed ? 'Handover confirmed by both parties.' : `Your confirmation was submitted. Waiting for the ${isOwner ? 'customer' : 'owner'}.`)
-    } catch (error) {
-      const code = isAxiosError(error) ? (error.response?.data as { errorCode?: string } | undefined)?.errorCode : undefined
-      setError(code === 'handover.odometer_decreased'
-        ? 'The return odometer cannot be lower than the pickup reading.'
-        : code === 'handover.immutable' || code === 'handover.already_confirmed'
-          ? 'This inspection has already been confirmed and is now locked.'
-          : code === 'handover.concurrent_confirmation'
-            ? 'The other participant confirmed at the same time. Reload the inspection to see the latest status.'
-            : 'Could not submit your confirmation. Check the inspection details and try again.')
-      if (code === 'handover.immutable' || code === 'handover.already_confirmed' || code === 'handover.concurrent_confirmation') void load()
+    } catch (err) {
+      const code = getApiErrorCode(err)
+      setError(resolveApiErrorMessage(err, 'Could not submit your confirmation. Check the inspection details and try again.'))
+      if (code === 'handover.concurrent_confirmation' || code === 'handover.already_confirmed' || code === 'handover.immutable') {
+        void load()
+      }
     } finally {
       setPending(false)
     }
