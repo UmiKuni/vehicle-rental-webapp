@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import apiClient from '@/shared/lib/axios'
 import { getApiErrorCode, resolveApiErrorMessage } from '@/shared/lib/error-messages'
@@ -25,14 +25,33 @@ const licenseRequirement: Record<VehicleType, string> = {
   Motorbike: 'A verified motorbike license (A1, A2, A) or IDP is required.',
 }
 
-function toDateInputValue(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const HOUR_MS = 3_600_000
+const MAX_RENTAL_HOURS = 365 * 24
+
+function toVietnamDateTimeInput(date: Date) {
+  return new Date(date.getTime() + 7 * HOUR_MS).toISOString().slice(0, 16)
 }
 
-function addDaysToDateInput(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00`)
-  date.setDate(date.getDate() + days)
-  return toDateInputValue(date)
+function fromVietnamDateTimeInput(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null
+  const date = new Date(`${value}:00+07:00`)
+  return Number.isNaN(date.getTime()) || toVietnamDateTimeInput(date) !== value ? null : date
+}
+
+function initialPickupTime(value: string | undefined, earliest: Date, latest: Date) {
+  let requested: Date | null = null
+  const dateOnly = !!value && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  if (value) {
+    if (dateOnly) requested = fromVietnamDateTimeInput(`${value}T10:00`)
+    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) requested = fromVietnamDateTimeInput(value)
+    else {
+      const parsed = new Date(value)
+      if (!Number.isNaN(parsed.getTime())) requested = parsed
+    }
+  }
+  const comfortableStart = new Date(earliest.getTime() + 30 * 60_000)
+  const safeStart = requested && requested >= (dateOnly ? comfortableStart : earliest) && requested <= latest ? requested : comfortableStart
+  return toVietnamDateTimeInput(safeStart)
 }
 
 interface BookingModalProps {
@@ -50,31 +69,57 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const location = useLocation()
   const { mutate: createBooking, isPending } = useCreateBooking()
 
-  const tomorrowDate = new Date()
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1)
-  const tomorrow = toDateInputValue(tomorrowDate)
-  const maxStartDate = addDaysToDateInput(toDateInputValue(new Date()), 30)
-  const requestedStart = initialStartDate?.slice(0, 10)
-  const initialStart = requestedStart && requestedStart >= tomorrow && requestedStart <= maxStartDate ? requestedStart : tomorrow
-  const requestedEnd = initialEndDate?.slice(0, 10)
-
-  const [startDate, setStartDate] = useState(initialStart)
-  const [endDate, setEndDate] = useState(requestedEnd && requestedEnd > initialStart ? requestedEnd : addDaysToDateInput(initialStart, 2))
-  const [pickupLocation, setPickupLocation] = useState('Vehicle rental station')
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const earliestPickup = new Date(Math.ceil((now + 15 * HOUR_MS + 60_000) / 60_000) * 60_000)
+  const latestPickup = new Date(Math.floor((now + 30 * 24 * HOUR_MS) / 60_000) * 60_000)
+  const minStartDateTime = toVietnamDateTimeInput(earliestPickup)
+  const maxStartDateTime = toVietnamDateTimeInput(latestPickup)
+  const [startDateTime, setStartDateTime] = useState(() => initialPickupTime(initialStartDate, earliestPickup, latestPickup))
+  const [rentalHours, setRentalHours] = useState(() => {
+    if (!initialEndDate?.includes('T') || !initialStartDate?.includes('T')) return 4
+    const start = new Date(initialStartDate)
+    const end = new Date(initialEndDate)
+    const hours = (end.getTime() - start.getTime()) / HOUR_MS
+    return Number.isInteger(hours) && hours >= 4 && hours <= MAX_RENTAL_HOURS ? hours : 4
+  })
+  const [rentalDays, setRentalDays] = useState(() => {
+    if (!initialEndDate?.includes('T') || !initialStartDate?.includes('T')) return 1
+    const hours = (new Date(initialEndDate).getTime() - new Date(initialStartDate).getTime()) / HOUR_MS
+    return Number.isFinite(hours) && hours > 0 ? Math.min(365, Math.ceil(hours / 24)) : 1
+  })
+  const pricingPlan = useQuery({
+    queryKey: ['vehicle-pricing-plan', vehicle?.id],
+    queryFn: () => pricingApi.getPlan(vehicle!.id),
+    enabled: !!vehicle,
+    staleTime: 60_000,
+  })
+  const durationUnit: 'hours' | 'days' | null = pricingPlan.isSuccess
+    ? (pricingPlan.data.hourlyRate?.amount ?? 0) > 0 ? 'hours' : 'days'
+    : null
+  const rentalDuration = durationUnit === 'days' ? rentalDays : rentalHours
+  const durationHours = durationUnit === 'days' ? rentalDays * 24 : rentalHours
+  const pickupLocation = vehicle?.location?.trim() ?? ''
   const [purpose, setPurpose] = useState<RentalPurpose>('Personal')
   const [purposeNote, setPurposeNote] = useState('')
   const [bookingLicenseError, setBookingLicenseError] = useState(false)
-  const rentalDays = Math.ceil((new Date(`${endDate}T00:00:00`).getTime() - new Date(`${startDate}T00:00:00`).getTime()) / 86_400_000)
-  const validDates = startDate >= tomorrow && startDate <= maxStartDate && endDate > startDate && rentalDays <= 365
+  const startTime = fromVietnamDateTimeInput(startDateTime)
+  const endTime = startTime && durationUnit ? new Date(startTime.getTime() + durationHours * HOUR_MS) : null
+  const startIso = startTime?.toISOString() ?? ''
+  const endIso = endTime?.toISOString() ?? ''
+  const validDates = !!startTime && startTime >= earliestPickup && startTime <= latestPickup && !!durationUnit && Number.isInteger(rentalDuration) && rentalDuration >= (durationUnit === 'days' ? 1 : 4) && rentalDuration <= (durationUnit === 'days' ? 365 : MAX_RENTAL_HOURS)
   const availability = useQuery({
-    queryKey: ['vehicle-availability', vehicle?.id, startDate, endDate],
-    queryFn: () => availabilityApi.check(vehicle!.id, startDate, endDate),
+    queryKey: ['vehicle-availability', vehicle?.id, startIso, endIso],
+    queryFn: () => availabilityApi.check(vehicle!.id, startIso, endIso),
     enabled: !!vehicle && validDates && !isOwnerAccount,
     staleTime: 30_000,
   })
   const quote = useQuery({
-    queryKey: ['vehicle-pricing-quote', vehicle?.id, startDate, endDate],
-    queryFn: () => pricingApi.quote(vehicle!.id, startDate, endDate),
+    queryKey: ['vehicle-pricing-quote', vehicle?.id, startIso, endIso],
+    queryFn: () => pricingApi.quote(vehicle!.id, startIso, endIso),
     enabled: !!vehicle && validDates,
     staleTime: 30_000,
   })
@@ -102,13 +147,12 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const incompatibleLicense = eligibility.data?.isEligible === true && Array.isArray(verifiedClasses)
     && !verifiedClasses.some((licenseClass) => compatibleLicenseClasses[vehicle.vehicleType].has(licenseClass))
   const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
-  const start = new Date(startDate)
-  const end = new Date(endDate)
-  const diffTime = Math.max(0, end.getTime() - start.getTime())
-  const totalDays = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)))
-  const rentalAmount = quote.data?.total.amount ?? totalDays * vehicle.pricePerDay
+  const rentalAmount = quote.data?.total.amount ?? null
   const depositAmount = quote.data?.depositAmount.amount ?? vehicle.depositAmount
-  const totalAmount = rentalAmount + depositAmount
+  const totalAmount = rentalAmount === null ? null : rentalAmount + depositAmount
+  const returnDateTime = endTime
+    ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(endTime)
+    : 'Select pick-up time'
 
   const requestLogin = () => {
     const previousState = location.state && typeof location.state === 'object' ? location.state : {}
@@ -117,7 +161,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
         from: {
           pathname: location.pathname,
           search: location.search,
-          state: { ...previousState, pickupAt: startDate, returnAt: endDate, resumeBookingVehicleId: vehicle.id, resumeBookingVehicle: vehicle },
+          state: { ...previousState, pickupAt: startIso, returnAt: endIso, resumeBookingVehicleId: vehicle.id, resumeBookingVehicle: vehicle },
         },
       },
       replace: true,
@@ -131,15 +175,15 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
       return
     }
     if (isOwnerAccount) return
-    if (!validDates || !pickupLocation.trim() || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || incompatibleLicense || availability.isLoading || availability.data?.isAvailable === false || quote.isLoading || quote.isError) return
+    if (!validDates || !pickupLocation || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || incompatibleLicense || availability.isLoading || availability.isError || !availability.data?.isAvailable || quote.isLoading || quote.isError || !quote.data) return
 
     setBookingLicenseError(false)
     createBooking(
       {
         vehicleId: vehicle.id,
-        startDate,
-        endDate,
-        pickupLocation: pickupLocation.trim(),
+        startDate: startIso,
+        endDate: endIso,
+        pickupLocation,
         purpose,
         purposeNote: purpose === 'Other' ? purposeNote.trim() : undefined,
       },
@@ -168,7 +212,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
               : <span className="grid h-11 w-16 shrink-0 place-items-center rounded-xl border border-border bg-muted text-muted-foreground"><TypeIcon size={24} aria-hidden="true" /></span>}
             <div className="min-w-0">
               <DialogTitle className="truncate text-sm font-bold leading-5 text-foreground sm:text-base">Book {vehicle.name}</DialogTitle>
-              <DialogDescription className="sr-only">Choose rental dates, pickup location, and review the complete price before booking.</DialogDescription>
+              <DialogDescription className="sr-only">Choose a pickup time and rental duration, then review the station and price before booking.</DialogDescription>
               <p className="text-xs font-bold text-[#1a8a9d]">
                 {new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)} VND / day
               </p>
@@ -214,15 +258,20 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
 
           {/* Dates & Delivery */}
           <BookingDatesDelivery
-            startDate={startDate}
-            endDate={endDate}
-            tomorrow={tomorrow}
-            maxStartDate={maxStartDate}
+            startDateTime={startDateTime}
+            minStartDateTime={minStartDateTime}
+            maxStartDateTime={maxStartDateTime}
+            durationUnit={durationUnit}
+            rentalOptionsError={pricingPlan.isError}
+            rentalDuration={rentalDuration}
+            minDuration={durationUnit === 'days' ? 1 : 4}
+            maxDuration={durationUnit === 'days' ? 365 : MAX_RENTAL_HOURS}
+            returnDateTime={returnDateTime}
             pickupLocation={pickupLocation}
-            onStartDateChange={setStartDate}
-            onEndDateChange={setEndDate}
-            onPickupLocationChange={setPickupLocation}
+            onStartDateTimeChange={setStartDateTime}
+            onRentalDurationChange={durationUnit === 'days' ? setRentalDays : setRentalHours}
           />
+          {pricingPlan.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not load this vehicle’s rental options. <button type="button" className="underline" onClick={() => void pricingPlan.refetch()}>Try again</button></p>}
 
           <div className="space-y-2">
             <label htmlFor="booking-purpose" className="block text-xs font-semibold text-foreground">Purpose of rental</label>
@@ -243,17 +292,18 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
 
           {/* Pricing Breakdown */}
           <BookingPriceSummary
-            totalDays={totalDays}
+            rentalDuration={rentalDuration}
+            durationUnit={durationUnit}
             rentalAmount={rentalAmount}
             depositAmount={depositAmount}
             totalAmount={totalAmount}
           />
           {validDates && quote.isLoading && <p className="text-xs text-muted-foreground">Calculating rental quote…</p>}
           {quote.isError && <p role="alert" className="text-xs font-medium text-destructive">{quoteErrorMessage} <button type="button" className="underline" onClick={() => void quote.refetch()}>Try again</button></p>}
-          {endDate <= startDate && <p role="alert" className="text-xs font-medium text-destructive">Return date must be after pickup date.</p>}
-          {endDate > startDate && rentalDays > 365 && <p role="alert" className="text-xs font-medium text-destructive">Rental periods can be at most 365 days.</p>}
-          {startDate < tomorrow && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be at least tomorrow.</p>}
-          {startDate > maxStartDate && <p role="alert" className="text-xs font-medium text-destructive">Pick-up date must be within 30 days from today.</p>}
+          {!startTime && <p role="alert" className="text-xs font-medium text-destructive">Choose a valid pick-up date and time.</p>}
+          {startTime && startTime < earliestPickup && <p role="alert" className="text-xs font-medium text-destructive">Pick-up must be at least 15 hours from now.</p>}
+          {startTime && startTime > latestPickup && <p role="alert" className="text-xs font-medium text-destructive">Pick-up must be within 30 days from now.</p>}
+          {!pickupLocation && <p role="alert" className="text-xs font-medium text-destructive">This vehicle has no station address. Booking is unavailable until the owner adds one.</p>}
           {validDates && availability.isLoading && <p className="text-xs text-muted-foreground">Checking vehicle availability…</p>}
           {availability.data?.isAvailable === false && <p role="alert" className="text-xs font-medium text-destructive">{availability.data.conflictReason || 'This vehicle is not available for the selected dates.'}</p>}
           {availability.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not check availability. <button type="button" className="underline" onClick={() => void availability.refetch()}>Try again</button></p>}
@@ -266,19 +316,20 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
               form="booking-form"
               type="submit"
               loading={isPending}
-              disabled={isOwnerAccount || !validDates || !pickupLocation.trim() || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || incompatibleLicense || availability.isLoading || availability.isError || availability.data?.isAvailable === false || quote.isLoading || quote.isError}
+              disabled={isOwnerAccount || !validDates || !pickupLocation || (purpose === 'Other' && !purposeNote.trim()) || eligibility.isLoading || eligibility.isError || !eligibility.data?.isEligible || incompatibleLicense || availability.isLoading || availability.isError || !availability.data?.isAvailable || quote.isLoading || quote.isError || !quote.data}
               className="w-full h-12 rounded-xl bg-[#1a8a9d] hover:bg-[#147485] text-white font-bold text-sm shadow-md transition-all active-press"
             >
-              Confirm Booking · {new Intl.NumberFormat('en-US').format(totalAmount)} VND
+              {totalAmount === null ? 'Calculating price…' : `Confirm Booking · ${new Intl.NumberFormat('en-US').format(totalAmount)} VND`}
             </Button>
           ) : (
             <Button
               type="button"
               onClick={requestLogin}
+              disabled={!pickupLocation || !validDates}
               className="w-full h-12 rounded-xl bg-[#1a8a9d] hover:bg-[#147485] text-white font-bold text-sm shadow-md transition-all active-press flex items-center justify-center gap-2"
             >
               <LogIn className="size-4" />
-              <span>Sign in to book · {new Intl.NumberFormat('en-US').format(totalAmount)} VND</span>
+              <span>{totalAmount === null ? 'Sign in to book' : `Sign in to book · ${new Intl.NumberFormat('en-US').format(totalAmount)} VND`}</span>
             </Button>
           )}
         </div>

@@ -52,7 +52,7 @@ export function BookingCard({ booking }: BookingCardProps) {
           </h4>
           <p className="text-xs font-bold text-[#1a8a9d] mt-1">
             {new Intl.NumberFormat('en-US').format(booking.totalAmount)} VND
-            <span className="text-[10px] text-muted-foreground font-normal"> ({booking.totalDays} {booking.totalDays > 1 ? 'days' : 'day'})</span>
+            <span className="text-[10px] text-muted-foreground font-normal"> ({booking.totalHours % 24 === 0 ? `${booking.totalHours / 24} ${booking.totalHours === 24 ? 'day' : 'days'}` : `${booking.totalHours} ${booking.totalHours === 1 ? 'hour' : 'hours'}`})</span>
           </p>
         </div>
       </div>

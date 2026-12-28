@@ -39,6 +39,7 @@ interface FleetVehicle {
 
 interface Money { amount: number }
 interface PricingPlan {
+  hourlyRate?: Money | null
   weekdayRate: Money
   weekendRate: Money
   depositAmount: Money
@@ -176,18 +177,22 @@ export const availabilityApi = {
   check: async (vehicleId: string, start: string, end: string): Promise<{ isAvailable: boolean; conflictReason?: string | null }> => {
     const { data } = await apiClient.get<{ isAvailable: boolean; conflictReason?: string | null }>(
       `/availability/vehicles/${vehicleId}/check`,
-      { params: { start: new Date(`${start}T00:00:00`).toISOString(), end: new Date(`${end}T00:00:00`).toISOString() } },
+      { params: { start: new Date(start).toISOString(), end: new Date(end).toISOString() } },
     )
     return data
   },
 }
 
 export const pricingApi = {
+  getPlan: async (vehicleId: string): Promise<PricingPlan> => {
+    const { data } = await apiClient.get<PricingPlan>(`/pricing/vehicles/${vehicleId}`)
+    return data
+  },
   quote: async (vehicleId: string, start: string, end: string): Promise<{ total: Money; depositAmount: Money }> => {
     const { data } = await apiClient.post<{ total: Money; depositAmount: Money }>('/pricing/quotes', {
       vehicleId,
-      startTime: new Date(`${start}T00:00:00`).toISOString(),
-      endTime: new Date(`${end}T00:00:00`).toISOString(),
+      startTime: new Date(start).toISOString(),
+      endTime: new Date(end).toISOString(),
     })
     return data
   },

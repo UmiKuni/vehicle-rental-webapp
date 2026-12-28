@@ -26,7 +26,6 @@ export function OwnerLayout() {
           </NavLink>)}
         </nav>
         <div className="hidden border-t border-white/10 p-5 lg:mt-auto lg:block">
-          <Link to={ROUTES.PROFILE} className="mb-4 block text-xs font-semibold text-[#b3c7c1] hover:text-white">Account profile</Link>
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-lg bg-[#2c4741] text-sm font-bold">{(user?.fullName ?? 'Owner').slice(0, 1).toUpperCase()}</span>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold">{user?.fullName ?? 'Vehicle owner'}</p><p className="mt-1 text-[10px] text-[#a4b8b2]">OWNER</p></div>
