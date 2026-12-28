@@ -34,7 +34,7 @@ export function GoogleSignInButton({ onCredential }: { onCredential: (token: str
         theme: 'outline',
         size: 'large',
         shape: 'rect',
-        width: Math.max(200, Math.floor(element.current.clientWidth)),
+        width: Math.min(320, Math.max(200, Math.floor(element.current.clientWidth))),
         text: 'signin_with',
       })
     }
@@ -86,7 +86,7 @@ export function GoogleSignInButton({ onCredential }: { onCredential: (token: str
           )}
         </>
       ) : (
-        <div ref={element} className="flex min-h-11 w-full justify-center overflow-hidden rounded-lg [&_iframe]:max-w-full" />
+        <div ref={element} className="flex min-h-11 w-full justify-center rounded-lg" />
       )}
     </div>
   )

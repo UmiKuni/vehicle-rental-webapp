@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Star, MapPin, Users, Gauge, CarFront, Motorbike } from 'lucide-react'
 import type { Vehicle } from '@/types/vehicle.types'
+import { formatDistanceKm } from '../lib/location'
 
 interface VehicleCardProps {
   vehicle: Vehicle
@@ -13,9 +14,7 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const imageUrl = vehicle.imageUrl && failedImageUrl !== vehicle.imageUrl ? vehicle.imageUrl : null
   const formattedPrice = new Intl.NumberFormat('en-US').format(vehicle.pricePerDay)
-  const distanceLabel = typeof vehicle.distanceKm === 'number' && Number.isFinite(vehicle.distanceKm) && vehicle.distanceKm >= 0
-    ? `${vehicle.distanceKm < 10 ? (Math.round(vehicle.distanceKm * 10) / 10).toFixed(1) : Math.round(vehicle.distanceKm)} km`
-    : null
+  const distanceLabel = formatDistanceKm(vehicle.distanceKm)
 
   return (
     <div className="vehicle-card overflow-hidden bg-card text-card-foreground">

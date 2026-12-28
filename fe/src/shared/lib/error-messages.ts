@@ -18,6 +18,7 @@ const PREFER_DETAIL_CODES = new Set<string>([
   'fleet.brand_in_use',
   'fleet.model_in_use',
   'users.banned',
+  'users.invalid_tax_code',
   'storage.file_too_large',
 ])
 
@@ -30,6 +31,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   'auth.unauthorized': 'Your session has expired. Please sign in again.',
   'rate_limit.exceeded': 'Too many requests. Please wait a moment and try again.',
   'concurrency.conflict': 'This item was updated elsewhere. Refresh and try again.',
+  'domain.error': 'The request could not be completed because it violates a business rule.',
   'server.unhandled_error': 'Something went wrong on our side. Please try again later.',
   'request.unsupported_media_type': 'Invalid request format. Please try again or contact support.',
   'request.missing_body': 'Required information is missing. Please check the form and retry.',
@@ -64,7 +66,8 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   'storage.unsupported_content_type': 'Unsupported file format. Choose a valid JPG, PNG, WEBP, or PDF file.',
   'storage.invalid_folder': 'Upload destination is invalid. Please refresh and try again.',
   'storage.invalid_storage_key': 'The file reference is invalid. Please re-upload the file.',
-  'storage.private_transform_not_supported': 'Image preview transformation is not available for private files.',
+  'storage.private_transform_not_supported':
+    'This private file cannot be resized. Open the original file link returned by the API.',
   'storage.upload_failed': 'Upload failed due to a storage issue. Please try again.',
   'storage.delete_failed': 'Could not remove the file right now. Please try again.',
   'storage.url_generation_failed': 'Could not load the file link. Please refresh and retry.',
@@ -142,6 +145,8 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
 
   // Fleet
   'fleet.invalid_paging': 'Invalid pagination settings. Resetting to page 1.',
+  'fleet.invalid_sort': 'Sort by must be plate, vehicle, or address.',
+  'fleet.invalid_sort_direction': 'Sort direction must be ascending or descending.',
   'fleet.invalid_owner': 'Owner account information is missing. Please sign in again.',
   'fleet.invalid_plate': 'Please enter the license plate number.',
   'fleet.plate_too_long': 'License plate must be 32 characters or fewer.',
@@ -306,7 +311,8 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   // Search
   'search.invalid_paging': 'Invalid pagination settings. Resetting to page 1.',
   'search.invalid_price_range': 'Minimum price cannot be greater than maximum price (or negative).',
-  'search.invalid_location': 'Select a location and a search radius greater than 0 km.',
+  'search.invalid_location':
+    'Provide both latitude and longitude, and use a search radius greater than 0 km if specified.',
   'search.invalid_vehicle_type': 'Choose either Car or Motorbike.',
   'search.invalid_transmission': 'Choose either Auto or Manual transmission.',
   'search.invalid_date_range': 'Select both pickup and return dates, with return after pickup.',
@@ -345,7 +351,15 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   'users.invalid_license_number': "Driver's license (GPLX) number must be exactly 12 digits.",
   'users.invalid_license_class': "Select a valid driver's license class.",
   'users.reject_reason_required': 'Enter a rejection reason before continuing.',
-  'users.invalid_tax_code': 'Enter your tax code to apply as a vehicle owner.',
+  'users.invalid_tax_code': 'Enter a valid tax code (up to 64 characters) to apply as a vehicle owner.',
+  'users.invalid_role_for_owner_onboarding': 'Only customer accounts can apply to become a vehicle owner.',
+  'users.already_owner': 'Your account already has vehicle owner access.',
+  'users.owner_onboarding_pending': 'Your owner onboarding request is already pending review.',
+  'users.invalid_owner_documents': 'Please upload valid business documents before submitting.',
+  'users.owner_documents_limit_exceeded': 'You can submit up to 5 business documents.',
+  'users.owner_onboarding_not_found': 'Owner onboarding profile could not be found.',
+  'users.owner_reject_reason_required': 'Enter a rejection reason for this owner onboarding request.',
+  'users.invalid_owner_reject_reason': 'Rejection reason must be 500 characters or fewer.',
   'users.no_pending_owner_request': 'There is no pending owner application to review.',
   'users.action_token_required': 'The link is incomplete. Request a new email link.',
   'users.invalid_action_token': 'This link is invalid or has expired. Request a new one.',
@@ -385,11 +399,17 @@ export function resolveApiErrorMessage(
 
   if (code === 'rate_limit.exceeded') {
     const retryAfter = error.response?.headers?.['retry-after']
-    const seconds = Number(retryAfter)
-    if (Number.isFinite(seconds) && seconds > 0) {
-      return `Too many requests. Please wait ${Math.ceil(seconds)} seconds and try again.`
-    }
-    return ERROR_CODE_MESSAGES[code]
+    const rawSeconds = typeof retryAfter === 'string'
+      ? Number.isFinite(Number(retryAfter))
+        ? Number(retryAfter)
+        : (Date.parse(retryAfter) - Date.now()) / 1000
+      : typeof retryAfter === 'number'
+        ? retryAfter
+        : NaN
+    const seconds = Number.isFinite(rawSeconds) && rawSeconds > 0 ? Math.max(1, Math.ceil(rawSeconds)) : undefined
+    return seconds
+      ? `Too many requests. Please try again in about ${seconds} seconds.`
+      : ERROR_CODE_MESSAGES[code]
   }
 
   if (code && PREFER_DETAIL_CODES.has(code) && data?.detail) {
@@ -398,6 +418,14 @@ export function resolveApiErrorMessage(
 
   if (code && ERROR_CODE_MESSAGES[code]) {
     return ERROR_CODE_MESSAGES[code]
+  }
+
+  if (error.response?.status === 502 && !data?.detail && !data?.title) {
+    return 'A payment or file service is temporarily unavailable. Please try again shortly.'
+  }
+
+  if (error.response?.status === 500 && !data?.detail && !data?.title) {
+    return 'Something went wrong on the server. Please try again shortly.'
   }
 
   return data?.detail ?? data?.message ?? data?.title ?? error.message ?? fallback

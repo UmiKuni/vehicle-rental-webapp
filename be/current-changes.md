@@ -34,6 +34,7 @@ Changes for `FLT-01`–`FLT-07`:
 - Adds normalized brand/model uniqueness, internal foreign keys, client-generated ID configuration, and unique-constraint conflict handling.
 - Validates plate length and moderation reasons, checks owner role/status on vehicle creation, batches catalog reads when refreshing Search documents, and corrects model-update errors.
 - Adds audit coverage for owner vehicle operations.
+- Expands `GET /fleet/vehicles/pending` with server-side search across plate, make, model, and address, plus `sortBy` (`plate`, `vehicle`, or `address`) and `sortDirection` (`asc` or `desc`) while preserving pagination. Pending summaries now include every uploaded image URL in `imageUrls` for the admin review gallery; the endpoint remains restricted to admins.
 
 ## Notifications
 
@@ -120,3 +121,13 @@ The Fleet and Support empty test migrations remain in history. The new migration
 - Module tests: **362 passed**.
 - All six EF model snapshots report no pending model changes; idempotent migration SQL was generated and reviewed.
 - Migrations were not applied. Integration tests remain unverified in this run; an earlier attempt was blocked by Docker connectivity.
+
+## Changes merged after this snapshot
+
+The snapshot above is dated 2026-12-19. These later changes are also present in `origin/main` and are not part of the original 2026-12-19 verification counts:
+
+- **2026-12-21 — Offline notifications (`5c61a61`):** track active SignalR connections per user; only mark an in-app delivery as sent when a live connection accepts it. Offline notifications remain persisted and can be loaded from the inbox when the user returns. Notification delivery/module tests were updated.
+- **2026-12-21 — Development seed data (`321a963`, merged by `a76e599`):** repair development seed data and add seeder tests.
+- **2026-12-21 — Azure PostgreSQL (`6412a92`):** allow-list the `pg_trgm` extension used by Search indexes in infrastructure configuration and database initialization.
+
+The latest `origin/main` commit is the infrastructure change `6412a92`; this note does not claim that migrations or deployment have run in the target environment.

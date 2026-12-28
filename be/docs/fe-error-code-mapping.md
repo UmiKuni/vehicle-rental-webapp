@@ -222,6 +222,8 @@ Sources:
 | `errorCode` | HTTP | Backend `detail` / Note | Suggested FE Message | UX Action |
 |---|---|---|---|---|
 | `fleet.invalid_paging` | 400 | Page >= 1 and page size 1–100. | Invalid pagination settings. Resetting to page 1. | `toast` |
+| `fleet.invalid_sort` | 400 | Sort by must be plate, vehicle, or address. | Sort by must be plate, vehicle, or address. | `toast` |
+| `fleet.invalid_sort_direction` | 400 | Sort direction must be asc or desc. | Sort direction must be ascending or descending. | `toast` |
 | `fleet.invalid_owner` | 400 | Owner ID is required. | Owner account information is missing. Please sign in again. | `toast` |
 | `fleet.invalid_plate` | 400 | Plate number cannot be empty. | Please enter the license plate number. | `field` |
 | `fleet.plate_too_long` | 400 | Plate number must not exceed 32 characters. | License plate must be 32 characters or fewer. | `field` |
@@ -429,7 +431,7 @@ Source: `be/src/Modules/Search/CarRental.Modules.Search/Errors/SearchErrors.cs`
 |---|---|---|---|---|
 | `search.invalid_paging` | 400 | Page >= 1 and page size 1–100. | Invalid pagination settings. Resetting to page 1. | `toast` |
 | `search.invalid_price_range` | 400 | Price range is invalid. | Minimum price cannot be greater than maximum price (or negative). | `field` |
-| `search.invalid_location` | 400 | Latitude, longitude, and a positive radius are required together. | Select a location and a search radius greater than 0 km. | `field` |
+| `search.invalid_location` | 400 | Latitude and longitude must both be provided, and radiusKm must be greater than zero when specified. | Provide both latitude and longitude, and use a search radius greater than 0 km if specified. | `field` |
 | `search.invalid_vehicle_type` | 400 | Vehicle type must be 'Car' or 'Motorbike'. | Choose either Car or Motorbike. | `field` |
 | `search.invalid_transmission` | 400 | Transmission must be 'Auto' or 'Manual'. | Choose either Auto or Manual transmission. | `field` |
 | `search.invalid_date_range` | 400 | Both startTime and endTime are required and startTime must be earlier than endTime. | Select both pickup and return dates, with return after pickup. | `field` |
@@ -483,7 +485,15 @@ Sources:
 | `users.invalid_license_number` | 400 | Driver's license (GPLX) number must contain 12 digits. | Driver's license (GPLX) number must be exactly 12 digits. | `field` |
 | `users.invalid_license_class` | 400 | A valid driver's license class is required. | Select a valid driver's license class. | `field` |
 | `users.reject_reason_required` | 400 | A reason must be provided when rejecting a document. | Enter a rejection reason before continuing. | `field` |
-| `users.invalid_tax_code` | 400 | Tax code is required for owner onboarding. | Enter your tax code to apply as a vehicle owner. | `field` |
+| `users.invalid_tax_code` | 400 | *(shared: tax code required or exceeds 64 chars)* | **Prefer `detail`** — enter a valid tax code (up to 64 characters). | `field` |
+| `users.invalid_role_for_owner_onboarding` | 409 | Only Customer accounts can apply to become an owner. | Only customer accounts can apply to become a vehicle owner. | `toast` |
+| `users.already_owner` | 409 | User already has the Owner role. | Your account already has vehicle owner access. | `reload` |
+| `users.owner_onboarding_pending` | 409 | An owner onboarding request is already pending. | Your owner onboarding request is already pending review. | `reload` |
+| `users.invalid_owner_documents` | 400 | Business document keys must not be empty. | Please upload valid business documents before submitting. | `field` |
+| `users.owner_documents_limit_exceeded` | 400 | At most five business documents may be submitted. | You can submit up to 5 business documents. | `field` |
+| `users.owner_onboarding_not_found` | 404 | Owner onboarding profile not found. | Owner onboarding profile could not be found. | `reload` |
+| `users.owner_reject_reason_required` | 400 | A reason must be provided when rejecting an owner onboarding request. | Enter a rejection reason for this owner onboarding request. | `field` |
+| `users.invalid_owner_reject_reason` | 400 | The rejection reason must not exceed 500 characters. | Rejection reason must be 500 characters or fewer. | `field` |
 | `users.no_pending_owner_request` | 400 | No pending owner onboarding request found. | There is no pending owner application to review. | `reload` |
 | `users.action_token_required` | 400 | Verification or reset token is required. | The link is incomplete. Request a new email link. | `redirect` |
 | `users.invalid_action_token` | 400 | The verification or reset token is invalid or has expired. | This link is invalid or has expired. Request a new one. | `redirect` |

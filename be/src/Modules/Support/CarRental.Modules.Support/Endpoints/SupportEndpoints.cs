@@ -91,6 +91,22 @@ public static class SupportEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/tickets/{ticketId:guid}/messages/{messageId:guid}/evidence", async (
+            Guid ticketId,
+            Guid messageId,
+            ClaimsPrincipal principal,
+            ISupportApi api,
+            CancellationToken ct) =>
+            (await api.GetEvidenceUrlAsync(
+                ticketId,
+                messageId,
+                GetUserId(principal),
+                principal.IsInRole("Admin"),
+                ct)).ToHttpResult())
+            .Produces<SupportEvidenceUploadDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/tickets/{ticketId:guid}/messages", async (
             Guid ticketId,
             AddTicketMessageDto request,

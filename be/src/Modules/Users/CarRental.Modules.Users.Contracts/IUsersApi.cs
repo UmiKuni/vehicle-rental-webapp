@@ -64,6 +64,21 @@ public interface IUsersApi
         int page = 1,
         int pageSize = 20,
         CancellationToken ct = default);
+    Task<Result<OwnerOnboardingStatusDto>> SubmitOwnerOnboardingAsync(
+        Guid userId,
+        string taxCode,
+        IReadOnlyList<OwnerDocumentUpload> documents,
+        CancellationToken ct = default);
+    Task<Result<OwnerOnboardingStatusDto>> GetOwnerOnboardingStatusAsync(Guid userId, CancellationToken ct = default);
+    Task<Result<PagedResult<PendingOwnerOnboardingDto>>> GetPendingOwnerOnboardingsAsync(
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default);
+    Task<Result<OwnerOnboardingStatusDto>> ReviewOwnerOnboardingAsync(
+        Guid userId,
+        Guid adminId,
+        ReviewOwnerOnboardingDto dto,
+        CancellationToken ct = default);
     Task<Result> VerifyEmailAsync(VerifyEmailDto dto, CancellationToken ct = default);
     Task<Result> ResendVerificationEmailAsync(ResendVerificationEmailDto dto, CancellationToken ct = default);
     Task<Result> ForgotPasswordAsync(ForgotPasswordDto dto, CancellationToken ct = default);

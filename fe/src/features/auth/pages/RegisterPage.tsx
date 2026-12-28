@@ -81,7 +81,7 @@ export default function RegisterPage() {
         </div>
 
         {/* Right Form Column (App Native Form) */}
-          <div className="flex flex-col justify-center bg-white p-6 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
+          <div className="flex flex-col justify-center bg-white p-4 dark:bg-zinc-900 sm:p-9 lg:p-12 md:col-span-7">
           {/* Segmented Control Switcher (Login / Register) */}
           <div className="mb-6 grid grid-cols-2 border-b border-slate-200 dark:border-zinc-700">
             <Link

@@ -8,6 +8,7 @@ using CarRental.Modules.Users.Contracts.Dtos;
 using CarRental.Modules.Users.Contracts.Enums;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace CarRental.Modules.Users.Endpoints;
@@ -351,6 +352,77 @@ public static class UsersEndpoints
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status401Unauthorized);
 
+        unverifiedAllowed.MapPost("/me/owner-onboarding", async (
+            [FromForm] string taxCode,
+            IFormFileCollection files,
+            ClaimsPrincipal principal,
+            HttpResponse response,
+            IUsersApi api,
+            IAuditRecorder auditRecorder,
+            CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var actorId = GetUserId(principal);
+            var documents = files
+                .Select(file => new OwnerDocumentUpload(
+                    file.OpenReadStream(),
+                    file.FileName,
+                    file.ContentType))
+                .ToList();
+
+            try
+            {
+                var result = await auditRecorder.ExecuteWithAuditAsync(
+                    action: "SubmitOwnerOnboarding",
+                    entityName: "OwnerOnboarding",
+                    getEntityId: status => status.UserId.ToString(),
+                    execute: () => api.SubmitOwnerOnboardingAsync(actorId, taxCode, documents, ct),
+                    captureBeforeState: async () =>
+                    {
+                        var current = await api.GetOwnerOnboardingStatusAsync(actorId, ct);
+                        return current.IsSuccess
+                            ? new { ApprovalStatus = current.Value.ApprovalStatus.ToString() }
+                            : null;
+                    },
+                    captureAfterState: status => new
+                    {
+                        ApprovalStatus = status.ApprovalStatus.ToString(),
+                        DocumentCount = status.Documents.Count
+                    },
+                    actorId: actorId,
+                    ct: ct);
+                return result.ToHttpResult();
+            }
+            finally
+            {
+                foreach (var document in documents)
+                    await document.Content.DisposeAsync();
+            }
+        })
+        .DisableAntiforgery()
+        .WithName("SubmitOwnerOnboarding")
+        .WithSummary("Submit or resubmit the current customer's owner onboarding application.")
+        .Produces<OwnerOnboardingStatusDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        unverifiedAllowed.MapGet("/me/owner-onboarding", async (
+            ClaimsPrincipal principal,
+            HttpResponse response,
+            IUsersApi api,
+            CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var result = await api.GetOwnerOnboardingStatusAsync(GetUserId(principal), ct);
+            return result.ToHttpResult();
+        })
+        .WithName("GetMyOwnerOnboarding")
+        .WithSummary("Get the current user's owner onboarding status and private document links.")
+        .Produces<OwnerOnboardingStatusDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
         unverifiedAllowed.MapPost("/{userId:guid}/verify-driver-license", async (
             Guid userId,
             VerifyDriverLicenseDto? dto,
@@ -508,6 +580,65 @@ public static class UsersEndpoints
         .Produces<PagedResult<AdminUserDto>>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        admin.MapGet("/owner-onboarding/pending", async (
+            int? page,
+            int? pageSize,
+            HttpResponse response,
+            IUsersApi api,
+            CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var result = await api.GetPendingOwnerOnboardingsAsync(page ?? 1, pageSize ?? 20, ct);
+            return result.ToHttpResult();
+        })
+        .WithName("GetPendingOwnerOnboardings")
+        .WithSummary("List pending owner onboarding applications for administrator review.")
+        .Produces<PagedResult<PendingOwnerOnboardingDto>>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        admin.MapPut("/{userId:guid}/owner-onboarding/review", async (
+            Guid userId,
+            ReviewOwnerOnboardingDto dto,
+            ClaimsPrincipal principal,
+            HttpResponse response,
+            IUsersApi api,
+            IAuditRecorder auditRecorder,
+            CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var adminId = GetUserId(principal);
+            var result = await auditRecorder.ExecuteWithAuditAsync(
+                action: "ReviewOwnerOnboarding",
+                entityName: "OwnerOnboarding",
+                getEntityId: status => status.UserId.ToString(),
+                execute: () => api.ReviewOwnerOnboardingAsync(userId, adminId, dto, ct),
+                captureBeforeState: async () =>
+                {
+                    var current = await api.GetOwnerOnboardingStatusAsync(userId, ct);
+                    return current.IsSuccess
+                        ? new { ApprovalStatus = current.Value.ApprovalStatus.ToString() }
+                        : null;
+                },
+                captureAfterState: status => new
+                {
+                    ApprovalStatus = status.ApprovalStatus.ToString(),
+                    DocumentCount = status.Documents.Count
+                },
+                actorId: adminId,
+                ct: ct);
+            return result.ToHttpResult();
+        })
+        .WithName("ReviewOwnerOnboarding")
+        .WithSummary("Approve or reject an owner onboarding application.")
+        .Produces<OwnerOnboardingStatusDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
 
         admin.MapPut("/{userId:guid}/ban", async (
             Guid userId,

@@ -233,23 +233,35 @@ public class SearchModuleTests
     {
         var service = new SearchApiService(null!);
 
-        // Latitude provided without longitude or radius
+        // Latitude provided without longitude
         var req1 = new VehicleSearchRequest(Latitude: 10.7769);
         var res1 = await service.SearchVehiclesAsync(req1);
         res1.IsSuccess.Should().BeFalse();
         res1.Error.Code.Should().Be("search.invalid_location");
 
-        // Coordinates without radius
-        var req2 = new VehicleSearchRequest(Latitude: 10.7769, Longitude: 106.7009, RadiusKm: null);
+        // Longitude provided without latitude
+        var req2 = new VehicleSearchRequest(Longitude: 106.7009);
         var res2 = await service.SearchVehiclesAsync(req2);
         res2.IsSuccess.Should().BeFalse();
         res2.Error.Code.Should().Be("search.invalid_location");
 
-        // Coordinates with zero radius
-        var req3 = new VehicleSearchRequest(Latitude: 10.7769, Longitude: 106.7009, RadiusKm: 0);
+        // Radius without coordinates
+        var req3 = new VehicleSearchRequest(RadiusKm: 10);
         var res3 = await service.SearchVehiclesAsync(req3);
         res3.IsSuccess.Should().BeFalse();
         res3.Error.Code.Should().Be("search.invalid_location");
+
+        // Coordinates with zero radius
+        var req4 = new VehicleSearchRequest(Latitude: 10.7769, Longitude: 106.7009, RadiusKm: 0);
+        var res4 = await service.SearchVehiclesAsync(req4);
+        res4.IsSuccess.Should().BeFalse();
+        res4.Error.Code.Should().Be("search.invalid_location");
+
+        // Coordinates with negative radius
+        var req5 = new VehicleSearchRequest(Latitude: 10.7769, Longitude: 106.7009, RadiusKm: -5);
+        var res5 = await service.SearchVehiclesAsync(req5);
+        res5.IsSuccess.Should().BeFalse();
+        res5.Error.Code.Should().Be("search.invalid_location");
     }
 
     [Fact]
@@ -312,5 +324,23 @@ public class SearchModuleTests
 
         carKey.Should().NotBe(bikeKey1);
         bikeKey1.Should().Be(bikeKey2);
+    }
+
+    [Fact]
+    public void SearchCacheKeys_BuildQueryKey_ShouldRoundCoordinatesAndIncludeRadius()
+    {
+        var jitterA = new VehicleSearchRequest(Latitude: 10.77691, Longitude: 106.70091, RadiusKm: 25, Page: 1, PageSize: 20);
+        var jitterB = new VehicleSearchRequest(Latitude: 10.77689, Longitude: 106.70089, RadiusKm: 25, Page: 1, PageSize: 20);
+        var moved = new VehicleSearchRequest(Latitude: 10.780, Longitude: 106.701, RadiusKm: 25, Page: 1, PageSize: 20);
+        var noRadius = new VehicleSearchRequest(Latitude: 10.77691, Longitude: 106.70091, RadiusKm: null, Page: 1, PageSize: 20);
+
+        var keyA = SearchCacheKeys.BuildQueryKey(0, jitterA);
+        var keyB = SearchCacheKeys.BuildQueryKey(0, jitterB);
+        var keyMoved = SearchCacheKeys.BuildQueryKey(0, moved);
+        var keyNoRadius = SearchCacheKeys.BuildQueryKey(0, noRadius);
+
+        keyA.Should().Be(keyB);
+        keyMoved.Should().NotBe(keyA);
+        keyNoRadius.Should().NotBe(keyA);
     }
 }

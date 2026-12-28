@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, Camera, CarFront, Eye, EyeOff, Pencil, Plus, Settings2, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -95,7 +96,7 @@ function OwnerAvailabilityDialog({ vehicle, onClose }: { vehicle: OwnerVehicle; 
     <form onSubmit={(event) => { event.preventDefault(); if (valid && !block.isPending) block.mutate() }} className="grid gap-3 rounded-xl bg-[#f6f9f7] p-3 sm:grid-cols-2">
       <Field label="Block starts"><NativeDateTimeInput required label="Block starts" type="datetime-local" value={startTime} onChange={setStartTime} className="bg-white" /></Field>
       <Field label="Block ends"><NativeDateTimeInput required label="Block ends" type="datetime-local" value={endTime} onChange={setEndTime} className="bg-white" /></Field>
-      <Field label="Reason"><input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} className={inputClass} placeholder="Personal use or scheduled service" /></Field>
+      <Field label="Reason"><input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} className={inputClass} placeholder="Personal use or scheduled service" /></Field>
       <Field label="Type"><select value={type} onChange={(event) => setType(event.target.value as 'OwnerBlocked' | 'Maintenance')} className={inputClass}><option value="OwnerBlocked">Personal use</option><option value="Maintenance">Maintenance</option></select></Field>
       <button type="submit" disabled={!valid || block.isPending || unblock.isPending} className="h-10 rounded-lg bg-[#20786d] px-4 text-xs font-bold text-white disabled:opacity-50 sm:col-span-2">{block.isPending ? 'Saving block…' : 'Block selected dates'}</button>
     </form>
@@ -321,7 +322,11 @@ function CompleteListingDialog({ vehicle, ownerId, onClose }: { vehicle: OwnerVe
       await queryClient.invalidateQueries({ queryKey: ['owner', 'vehicles'] })
       onClose()
     } catch (requestError) {
-      setError(`${getErrorMessage(requestError)} The vehicle remains a draft; retry here after correcting the issue.`)
+      const code = isAxiosError(requestError) ? (requestError.response?.data as { errorCode?: string } | undefined)?.errorCode : undefined
+      const message = code === 'pricing.concurrent_modification'
+        ? 'The pricing changed at the same time in another session. Review the current rates and try saving again.'
+        : getErrorMessage(requestError)
+      setError(`${message} The vehicle remains a draft; retry here after correcting the issue.`)
       await queryClient.invalidateQueries({ queryKey: ['owner', 'vehicles'] })
     } finally {
       setPending(false)
@@ -331,7 +336,8 @@ function CompleteListingDialog({ vehicle, ownerId, onClose }: { vehicle: OwnerVe
   return <Dialog title="Complete vehicle listing" onClose={pending ? () => undefined : onClose}>
     <p className="-mt-2 text-xs text-[#71817a]">{vehicle.brandName} {vehicle.modelName} · {vehicle.plateNumber}. Set the rates and ensure at least three photos are saved. Manage the cover photo from your fleet card.</p>
     <form onSubmit={(event) => void finish(event)} className="space-y-4">
-      <div className="grid grid-cols-2 gap-3"><Field label="Weekday rate (VND/day)"><input required type="number" min={1} step={10000} value={weekday} onChange={(event) => { setWeekday(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Weekend rate (VND/day)"><input required type="number" min={1} step={10000} value={weekend} onChange={(event) => { setWeekend(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Security deposit (VND)"><input required type="number" min={0} step={10000} value={deposit} onChange={(event) => { setDeposit(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Included km/day"><input required type="number" min={1} value={kmLimit} onChange={(event) => { setKmLimit(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field></div>
+      <div className="grid grid-cols-2 gap-3"><Field label="Weekday rate (VND/day)"><input required type="number" min={1000} step={1} value={weekday} onChange={(event) => { setWeekday(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Weekend rate (VND/day)"><input required type="number" min={1000} step={1} value={weekend} onChange={(event) => { setWeekend(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Security deposit (VND)"><input required type="number" min={0} step={1} value={deposit} onChange={(event) => { setDeposit(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field><Field label="Included km/day"><input required type="number" min={1} value={kmLimit} onChange={(event) => { setKmLimit(event.target.value); setPricesSaved(false) }} className={inputClass} /></Field></div>
+      <p className="-mt-3 text-[11px] text-[#71817a]">Rates must be at least 1,000 VND. Whole-VND values are accepted.</p>
       <label className="block text-xs font-semibold text-[#52655d]">Add vehicle photos (JPG, PNG or WEBP up to 10 MB each)<input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" multiple disabled={pending || uploadedCount > 0} onChange={(event) => { setFiles(Array.from(event.target.files ?? [])) }} className="mt-1.5 block w-full rounded-lg border border-[#dce7e1] bg-white p-2 text-xs disabled:opacity-50" /></label>
       {images.isPending ? <p className="-mt-3 text-xs text-[#71817a]">Checking saved photos…</p> : images.isError ? <p role="alert" className="-mt-3 text-xs text-red-700">Could not check saved photos. <button type="button" onClick={() => void images.refetch()} className="font-bold underline">Retry</button></p> : <p className="-mt-3 text-xs text-[#71817a]">{images.data.length} saved photo{images.data.length === 1 ? '' : 's'} · at least 3 needed to submit</p>}
       {files.length > 0 && <p className="-mt-3 text-[11px] text-[#71817a]">{files.length} selected · {uploadedCount} uploaded</p>}

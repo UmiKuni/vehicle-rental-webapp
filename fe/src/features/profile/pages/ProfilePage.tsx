@@ -5,11 +5,13 @@ import {
   Bell, Pencil,
 } from 'lucide-react'
 import { useProfile, useKycStatus } from '../hooks/useProfile'
+import { useOwnerOnboardingStatus } from '../hooks/useOwnerOnboarding'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { useTheme } from '@/shared/contexts/ThemeContext'
 import { useRealtimeNotifications } from '@/shared/contexts/NotificationRealtimeContext'
 import { VerificationBadge } from '../components/VerificationBadge'
 import { AccountProfileCard } from '../components/AccountProfileCard'
+import { OwnerOnboardingCard } from '../components/OwnerOnboardingCard'
 import { ProfileSettingRow } from '../components/ProfileSettingRow'
 import { ROUTES } from '@/shared/constants'
 import { cn } from '@/shared/utils'
@@ -130,6 +132,7 @@ export default function ProfilePage() {
   const { data: profile, isLoading: profileLoading } = useProfile()
   const isCustomer = user?.role === 'CUSTOMER'
   const { data: kyc, isLoading: kycLoading } = useKycStatus(isCustomer)
+  const ownerOnboarding = useOwnerOnboardingStatus(isCustomer)
 
   if (profileLoading || (isCustomer && kycLoading)) return <ProfileSkeleton />
 
@@ -175,6 +178,15 @@ export default function ProfilePage() {
 
       {/* ── KYC Status Banner ── */}
       {isCustomer && kycStatus === 'UNVERIFIED' && <KycUnverifiedCta />}
+
+      {/* ── Customer -> Owner Onboarding CTA ── */}
+      {isCustomer && (
+        <OwnerOnboardingCard
+          status={ownerOnboarding.data}
+          isLoading={ownerOnboarding.isPending}
+          isError={ownerOnboarding.isError}
+        />
+      )}
 
       {/* ── Account Info Card ── */}    
       <AccountProfileCard

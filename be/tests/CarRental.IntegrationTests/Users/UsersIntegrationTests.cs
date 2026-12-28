@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CarRental.BuildingBlocks.Results;
 using CarRental.BuildingBlocks.Storage;
 using CarRental.IntegrationTests.Fixtures;
 using CarRental.Modules.Users.Contracts.Dtos;
@@ -344,6 +345,76 @@ public class UsersIntegrationTests : IntegrationTestBase
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         body.RootElement.GetProperty("status").GetInt32().Should().Be(400);
         body.RootElement.GetProperty("errorCode").GetString().Should().Be("request.missing_body");
+    }
+
+    [Fact]
+    public async Task OwnerOnboarding_SubmitReviewAndApprove_ShouldPersistPrivateDocumentsAndRefreshRole()
+    {
+        var (customerClient, userId) = await CreateAuthenticatedCustomerClientAsync(
+            "owner_onboarding@example.com",
+            "0909112200");
+        var initialOwnerRevenueResponse = await customerClient.GetAsync("/api/reporting/owner/revenue");
+        initialOwnerRevenueResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("0102030405"), "taxCode");
+        var pdf = new ByteArrayContent("%PDF-1.7 business registration"u8.ToArray());
+        pdf.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        form.Add(pdf, "files", "business-registration.pdf");
+
+        var submitResponse = await customerClient.PostAsync("/api/users/me/owner-onboarding", form);
+        submitResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        submitResponse.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
+        var submitted = await submitResponse.Content.ReadFromJsonAsync<OwnerOnboardingStatusDto>(jsonOptions);
+        submitted.Should().NotBeNull();
+        submitted!.ApprovalStatus.Should().Be(OwnerApprovalStatus.Pending);
+        submitted.Documents.Should().ContainSingle();
+        submitted.Documents[0].StorageKey.Should().StartWith($"owner-docs/{userId:N}/").And.EndWith(".pdf");
+        submitted.Documents[0].AccessUrl.Should().Contain("/private/");
+
+        var storage = Factory.Services.GetRequiredService<IImageStorage>()
+            .Should().BeOfType<InMemoryImageStorage>().Subject;
+        storage.Contains(submitted.Documents[0].StorageKey).Should().BeTrue();
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+            var user = await db.Users.FirstAsync(candidate => candidate.Id == UserId.From(userId));
+            user.OwnerProfile.Should().NotBeNull();
+            user.OwnerProfile!.BusinessDocKeys.Should().ContainSingle().Which.Should().Be(submitted.Documents[0].StorageKey);
+        }
+
+        var adminClient = (await CreateAuthenticatedAdminClientAsync(
+            "owner_review_admin@example.com",
+            "0909112201")).Client;
+        var pendingResponse = await adminClient.GetAsync("/api/users/owner-onboarding/pending?page=1&pageSize=10");
+        pendingResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        pendingResponse.Headers.CacheControl?.NoStore.Should().BeTrue();
+        var pending = await pendingResponse.Content.ReadFromJsonAsync<PagedResult<PendingOwnerOnboardingDto>>(jsonOptions);
+        pending.Should().NotBeNull();
+        pending!.Items.Should().ContainSingle(item => item.UserId == userId);
+        pending.Items.Single().Documents.Single().AccessUrl.Should().Contain("/private/");
+
+        var reviewResponse = await adminClient.PutAsJsonAsync(
+            $"/api/users/{userId}/owner-onboarding/review",
+            new ReviewOwnerOnboardingDto(Approved: true));
+        reviewResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var currentOwnerRevenueResponse = await customerClient.GetAsync("/api/reporting/owner/revenue");
+        currentOwnerRevenueResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UsersDbContext>();
+            var user = await db.Users.FirstAsync(candidate => candidate.Id == UserId.From(userId));
+            user.Role.Should().Be(UserRole.Owner);
+            user.OwnerProfile!.ApprovalStatus.Should().Be(OwnerApprovalStatus.Approved);
+        }
     }
 
     [Fact]

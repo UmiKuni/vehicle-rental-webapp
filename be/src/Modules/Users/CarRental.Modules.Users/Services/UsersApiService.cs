@@ -13,6 +13,7 @@ using CarRental.Modules.Users.Data;
 using CarRental.Modules.Users.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CarRental.Modules.Users.Services;
@@ -25,6 +26,7 @@ public class UsersApiService : IUsersApi
     private readonly JwtOptions _jwtOptions;
     private readonly TimeProvider _clock;
     private readonly IImageStorage _imageStorage;
+    private readonly ILogger<UsersApiService> _logger;
     private readonly ITokenRevocationStore? _tokenRevocationStore;
     private readonly ICacheService? _cacheService;
     private readonly IEventOutbox? _eventOutbox;
@@ -40,6 +42,7 @@ public class UsersApiService : IUsersApi
         IOptions<JwtOptions> jwtOptions,
         TimeProvider clock,
         IImageStorage imageStorage,
+        ILogger<UsersApiService> logger,
         ITokenRevocationStore? tokenRevocationStore = null,
         ICacheService? cacheService = null,
         IEventOutbox? eventOutbox = null,
@@ -51,6 +54,7 @@ public class UsersApiService : IUsersApi
         _jwtOptions = jwtOptions.Value;
         _clock = clock;
         _imageStorage = imageStorage;
+        _logger = logger;
         _tokenRevocationStore = tokenRevocationStore;
         _cacheService = cacheService;
         _eventOutbox = eventOutbox;
@@ -649,6 +653,226 @@ public class UsersApiService : IUsersApi
         }).ToList();
 
         return Result.Success(new PagedResult<PendingVerificationDto>(items, totalCount, page, pageSize));
+    }
+
+    public async Task<Result<OwnerOnboardingStatusDto>> SubmitOwnerOnboardingAsync(
+        Guid userId,
+        string taxCode,
+        IReadOnlyList<OwnerDocumentUpload> documents,
+        CancellationToken ct = default)
+    {
+        if (documents is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.InvalidOwnerDocuments);
+
+        if (documents.Count > 5)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.OwnerDocumentsLimitExceeded);
+
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(userId), ct);
+        if (user is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.NotFound);
+
+        var validationResult = user.ValidateOwnerOnboardingSubmission(taxCode);
+        if (validationResult.IsFailure)
+            return Result.Failure<OwnerOnboardingStatusDto>(validationResult.Error);
+
+        var previousKeys = user.OwnerProfile?.BusinessDocKeys.ToArray() ?? Array.Empty<string>();
+        var uploadedKeys = new List<string>(documents.Count);
+
+        foreach (var document in documents)
+        {
+            var uploadResult = await _imageStorage.UploadAsync(
+                new UploadRequest(
+                    document.Content,
+                    document.FileName,
+                    document.ContentType,
+                    $"owner-docs/{userId:N}",
+                    StorageVisibility.Private,
+                    AllowPdf: true),
+                ct);
+
+            if (uploadResult.IsFailure)
+            {
+                await DeleteOwnerDocumentsAsync(userId, uploadedKeys);
+                return Result.Failure<OwnerOnboardingStatusDto>(uploadResult.Error);
+            }
+
+            uploadedKeys.Add(uploadResult.Value.StorageKey);
+        }
+
+        var submitResult = user.SubmitOwnerOnboarding(taxCode, uploadedKeys);
+        if (submitResult.IsFailure)
+        {
+            await DeleteOwnerDocumentsAsync(userId, uploadedKeys);
+            return Result.Failure<OwnerOnboardingStatusDto>(submitResult.Error);
+        }
+
+        var responseResult = MapOwnerOnboardingStatus(user);
+        if (responseResult.IsFailure)
+        {
+            await DeleteOwnerDocumentsAsync(userId, uploadedKeys);
+            return responseResult;
+        }
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            await DeleteOwnerDocumentsAsync(userId, uploadedKeys);
+            throw;
+        }
+
+        var removedKeys = previousKeys.Except(uploadedKeys, StringComparer.Ordinal);
+        await DeleteOwnerDocumentsAsync(userId, removedKeys);
+
+        return responseResult;
+    }
+
+    public async Task<Result<OwnerOnboardingStatusDto>> GetOwnerOnboardingStatusAsync(
+        Guid userId,
+        CancellationToken ct = default)
+    {
+        var user = await _dbContext.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == UserId.From(userId), ct);
+        if (user is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.NotFound);
+        if (user.OwnerProfile is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.OwnerOnboardingNotFound);
+
+        return MapOwnerOnboardingStatus(user);
+    }
+
+    public async Task<Result<PagedResult<PendingOwnerOnboardingDto>>> GetPendingOwnerOnboardingsAsync(
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken ct = default)
+    {
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            return Result.Failure<PagedResult<PendingOwnerOnboardingDto>>(
+                Error.Validation("users.invalid_paging", "Page must be >= 1 and pageSize must be between 1 and 100."));
+        }
+
+        var query = _dbContext.Users
+            .AsNoTracking()
+            .IgnoreAutoIncludes()
+            .Where(user => user.OwnerProfile != null
+                && user.OwnerProfile.ApprovalStatus == OwnerApprovalStatus.Pending);
+
+        var totalCount = await query.CountAsync(ct);
+        var applications = await query
+            .Include(user => user.OwnerProfile)
+            .Include(user => user.CustomerProfile)
+            .OrderBy(user => user.Email)
+            .ThenBy(user => user.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        var items = new List<PendingOwnerOnboardingDto>(applications.Count);
+        foreach (var user in applications)
+        {
+            var ownerProfile = user.OwnerProfile!;
+            var documentsResult = MapOwnerDocuments(ownerProfile.BusinessDocKeys, TimeSpan.FromMinutes(15));
+            if (documentsResult.IsFailure)
+                return Result.Failure<PagedResult<PendingOwnerOnboardingDto>>(documentsResult.Error);
+
+            items.Add(new PendingOwnerOnboardingDto(
+                user.Id.Value,
+                user.Email,
+                user.Phone ?? string.Empty,
+                user.CustomerProfile?.FullName ?? string.Empty,
+                ownerProfile.TaxCode,
+                ownerProfile.ApprovalStatus,
+                documentsResult.Value));
+        }
+
+        return Result.Success(new PagedResult<PendingOwnerOnboardingDto>(items, totalCount, page, pageSize));
+    }
+
+    public async Task<Result<OwnerOnboardingStatusDto>> ReviewOwnerOnboardingAsync(
+        Guid userId,
+        Guid adminId,
+        ReviewOwnerOnboardingDto dto,
+        CancellationToken ct = default)
+    {
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == UserId.From(userId), ct);
+        if (user is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.NotFound);
+
+        var reviewResult = dto.Approved
+            ? user.ApproveOwner(adminId)
+            : user.RejectOwner(adminId, dto.RejectReason ?? string.Empty);
+        if (reviewResult.IsFailure)
+            return Result.Failure<OwnerOnboardingStatusDto>(reviewResult.Error);
+
+        var responseResult = MapOwnerOnboardingStatus(user);
+        if (responseResult.IsFailure)
+            return responseResult;
+
+        await _dbContext.SaveChangesAsync(ct);
+
+        if (_cacheService is not null)
+            await _cacheService.RemoveAsync(UserAuthCacheKeys.AuthSnapshot(userId), ct);
+
+        return responseResult;
+    }
+
+    private Result<OwnerOnboardingStatusDto> MapOwnerOnboardingStatus(User user)
+    {
+        if (user.OwnerProfile is null)
+            return Result.Failure<OwnerOnboardingStatusDto>(UsersErrors.OwnerOnboardingNotFound);
+
+        var documentsResult = MapOwnerDocuments(user.OwnerProfile.BusinessDocKeys, TimeSpan.FromMinutes(5));
+        if (documentsResult.IsFailure)
+            return Result.Failure<OwnerOnboardingStatusDto>(documentsResult.Error);
+
+        return Result.Success(new OwnerOnboardingStatusDto(
+            user.Id.Value,
+            user.OwnerProfile.TaxCode,
+            user.OwnerProfile.ApprovalStatus,
+            user.OwnerProfile.RejectReason,
+            documentsResult.Value));
+    }
+
+    private Result<IReadOnlyList<OwnerDocumentDto>> MapOwnerDocuments(
+        IReadOnlyList<string> storageKeys,
+        TimeSpan signedUrlLifetime)
+    {
+        var documents = new List<OwnerDocumentDto>(storageKeys.Count);
+        foreach (var storageKey in storageKeys)
+        {
+            var urlResult = _imageStorage.GetUrl(
+                storageKey,
+                StorageVisibility.Private,
+                signedUrlLifetime);
+            if (urlResult.IsFailure)
+                return Result.Failure<IReadOnlyList<OwnerDocumentDto>>(urlResult.Error);
+
+            documents.Add(new OwnerDocumentDto(storageKey, urlResult.Value));
+        }
+
+        return Result.Success<IReadOnlyList<OwnerDocumentDto>>(documents);
+    }
+
+    private async Task DeleteOwnerDocumentsAsync(Guid userId, IEnumerable<string> storageKeys)
+    {
+        foreach (var storageKey in storageKeys)
+        {
+            var deleteResult = await _imageStorage.DeleteAsync(
+                storageKey,
+                StorageVisibility.Private,
+                CancellationToken.None);
+            if (deleteResult.IsFailure)
+            {
+                _logger.LogError(
+                    "Could not delete owner onboarding document for user {UserId}. Storage error: {ErrorCode}",
+                    userId,
+                    deleteResult.Error.Code);
+            }
+        }
     }
 
     public Task<Result<UserVerificationStatusDto>> UploadIdentityDocumentAsync(

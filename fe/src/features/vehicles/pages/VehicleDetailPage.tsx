@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CarFront, Fuel, Gauge, MapPin, Motorbike, ShieldCheck, Star, Users } from 'lucide-react'
 import { useVehicleDetail } from '../hooks/useVehicles'
 import { BookingModal } from '../components/BookingModal'
+import { GoongVehicleMap } from '../components/GoongVehicleMap'
 import { VehicleGallery } from '../components/VehicleGallery'
 import { VehicleReviews } from '../components/VehicleReviews'
 import { reviewApi } from '../api/review.api'
+import {
+  calculateDistanceKm,
+  formatDistanceKm,
+  readSavedSearchCoordinates,
+  type Coordinates,
+  type GpsCoordinates,
+} from '../lib/location'
 import { ErrorState } from '@/shared/components/common/StateViews'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import type { Vehicle } from '@/types/vehicle.types'
@@ -16,6 +24,8 @@ interface VehicleDetailLocationState {
   pickupAt?: string
   returnAt?: string
   resumeBookingVehicleId?: string
+  userLocation?: Coordinates
+  distanceKm?: number
 }
 
 const money = (amount: number) => new Intl.NumberFormat('en-US').format(amount)
@@ -41,6 +51,34 @@ export default function VehicleDetailPage() {
   const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const reviewsRef = useRef<HTMLDivElement>(null)
   const locationState = (location.state as VehicleDetailLocationState | null) ?? {}
+  const [userLocation, setUserLocation] = useState<GpsCoordinates | undefined>(
+    () => locationState.userLocation ?? readSavedSearchCoordinates(),
+  )
+  const [locating, setLocating] = useState(false)
+
+  const locateUser = useCallback((): Promise<boolean> => new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(false)
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setUserLocation({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracy,
+        })
+        setLocating(false)
+        resolve(true)
+      },
+      () => {
+        setLocating(false)
+        resolve(false)
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+    )
+  }), [])
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -72,6 +110,11 @@ export default function VehicleDetailPage() {
   const reviewCount = ratingSummary.data?.totalReviews ?? vehicle.reviewCount ?? vehicle.reviews?.length ?? 0
   const provider = vehicle.provider
   const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
+  const hasVehicleCoordinates = vehicle.latitude != null && vehicle.longitude != null
+  const distanceKm = userLocation && hasVehicleCoordinates
+    ? calculateDistanceKm(userLocation, { latitude: vehicle.latitude!, longitude: vehicle.longitude! })
+    : locationState.distanceKm
+  const distanceLabel = formatDistanceKm(distanceKm)
 
   const goBack = () => {
     if (location.key !== 'default') navigate(-1)
@@ -96,7 +139,11 @@ export default function VehicleDetailPage() {
               <Star size={15} fill="currentColor" /> {averageRating > 0 ? averageRating.toFixed(1) : '—'} <small>({reviewCount})</small>
             </button>
           </div>
-          <p className="detail-location"><MapPin size={16} /> {vehicle.location}</p>
+          <p className="detail-location">
+            <MapPin size={16} />
+            <span>{vehicle.location}</span>
+            {distanceLabel && <span className="detail-distance-badge">· {distanceLabel} away</span>}
+          </p>
           <p className={`vehicle-description ${shouldTruncateDescription && !descriptionExpanded ? 'is-clamped' : ''}`}>
             {visibleDescription || 'The owner has not provided a description for this vehicle.'}
           </p>
@@ -108,6 +155,22 @@ export default function VehicleDetailPage() {
           <div><Gauge size={18} /><span>{vehicle.transmission === 'AUTOMATIC' ? 'Automatic' : 'Manual'}</span></div>
           {vehicle.fuelType && <div><Fuel size={18} /><span>{vehicle.fuelType}</span></div>}
         </section>
+
+        {hasVehicleCoordinates && (
+          <section className="detail-section detail-map-section">
+            <h2>Pickup Location</h2>
+            <div className="detail-map-stage">
+              <GoongVehicleMap
+                vehicles={[vehicle]}
+                selectedVehicleId={vehicle.id}
+                userLocation={userLocation}
+                locating={locating}
+                onLocate={locateUser}
+                compact
+              />
+            </div>
+          </section>
+        )}
 
         <section className="detail-section">
           <h2>Features</h2>

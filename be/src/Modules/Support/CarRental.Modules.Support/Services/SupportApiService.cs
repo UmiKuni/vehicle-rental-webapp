@@ -204,6 +204,33 @@ internal sealed class SupportApiService : ISupportApi
         return Result.Success(ToDto(ticket));
     }
 
+    public async Task<Result<SupportEvidenceUploadDto>> GetEvidenceUrlAsync(
+        Guid ticketId,
+        Guid messageId,
+        Guid actorId,
+        bool isAdmin = false,
+        CancellationToken ct = default)
+    {
+        var ticket = await FindTicketAsync(ticketId, ct);
+        if (ticket is null)
+            return Result.Failure<SupportEvidenceUploadDto>(SupportErrors.NotFound);
+
+        if (!await CanAccessAsync(ticket, actorId, isAdmin, ct))
+            return Result.Failure<SupportEvidenceUploadDto>(SupportErrors.Forbidden);
+
+        var message = ticket.Messages.FirstOrDefault(item => item.Id == messageId);
+        if (message is null || string.IsNullOrWhiteSpace(message.AttachmentKey))
+            return Result.Failure<SupportEvidenceUploadDto>(SupportErrors.NotFound);
+
+        var urlResult = _imageStorage.GetUrl(
+            message.AttachmentKey,
+            StorageVisibility.Private,
+            TimeSpan.FromMinutes(15));
+        return urlResult.IsFailure
+            ? Result.Failure<SupportEvidenceUploadDto>(urlResult.Error)
+            : Result.Success(new SupportEvidenceUploadDto(message.AttachmentKey, urlResult.Value));
+    }
+
     public async Task<Result<SupportTicketDto>> AddMessageAsync(
         Guid ticketId,
         Guid senderId,

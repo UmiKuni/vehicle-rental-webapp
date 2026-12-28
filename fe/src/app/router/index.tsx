@@ -14,6 +14,7 @@ const NotFoundPage     = lazy(() => import('@/features/not-found/pages/NotFoundP
 const ProfilePage      = lazy(() => import('@/features/profile/pages/ProfilePage'))
 const ProfileEditPage  = lazy(() => import('@/features/profile/pages/ProfileEditPage'))
 const VerificationTermsPage = lazy(() => import('@/features/profile/pages/VerificationTermsPage'))
+const OwnerOnboardingPage = lazy(() => import('@/features/profile/pages/OwnerOnboardingPage'))
 const IdentityVerificationPage = lazy(() => import('@/features/profile/pages/IdentityVerificationPage'))
 const LicenseVerificationPage = lazy(() => import('@/features/profile/pages/LicenseVerificationPage'))
 const HomePage = lazy(() => import('@/features/home/pages/HomePage'))
@@ -28,6 +29,7 @@ const NotificationsPage = lazy(() => import('@/features/notifications/pages/Noti
 const OwnerDashboardPage = lazy(() => import('@/features/owner/pages/OwnerDashboardPage'))
 const OwnerBookingsPage = lazy(() => import('@/features/owner/pages/OwnerBookingsPage'))
 const OwnerVehiclesPage = lazy(() => import('@/features/owner/pages/OwnerVehiclesPage'))
+const SupportPage = lazy(() => import('@/features/support/pages/SupportPage'))
 const OwnerLayout = lazy(() => import('@/app/layouts/OwnerLayout').then((module) => ({ default: module.OwnerLayout })))
 
 function PageLoader() {
@@ -67,6 +69,7 @@ const router = createBrowserRouter([
         { path: ROUTES.OWNER_DASHBOARD, element: wrap(OwnerDashboardPage) },
         { path: ROUTES.OWNER_BOOKINGS, element: wrap(OwnerBookingsPage) },
         { path: ROUTES.OWNER_VEHICLES, element: wrap(OwnerVehiclesPage) },
+        { path: ROUTES.OWNER_SUPPORT, element: wrap(SupportPage) },
         { path: '/owner/bookings/:bookingId/pickup', element: wrap(HandoverPage) },
         { path: '/owner/bookings/:bookingId/return', element: wrap(HandoverPage) },
       ],
@@ -96,6 +99,7 @@ const router = createBrowserRouter([
         element: <ProtectedRoute allowedRoles={['CUSTOMER']} />,
         children: [
           { path: ROUTES.BOOKINGS, element: wrap(MyBookingsPage) },
+          { path: ROUTES.SUPPORT, element: wrap(SupportPage) },
           { path: '/booking/:bookingId', element: wrap(BookingDetailPage) },
           { path: '/bookings/:bookingId', element: wrap(BookingDetailPage) },
           { path: '/bookings/:bookingId/payment', element: wrap(BookingPaymentPage) },
@@ -109,6 +113,12 @@ const router = createBrowserRouter([
         element: <ProtectedRoute allowedRoles={['CUSTOMER']} />,
         children: [
           { path: ROUTES.NOTIFICATIONS, element: wrap(NotificationsPage) },
+        ],
+      },
+      {
+        element: <ProtectedRoute allowedRoles={['CUSTOMER', 'OWNER']} />,
+        children: [
+          { path: ROUTES.OWNER_ONBOARDING, element: wrap(OwnerOnboardingPage) },
         ],
       },
       {

@@ -11,7 +11,13 @@ public interface IFleetApi
     Task<int> GetVehicleCountAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetPublishedVehiclesAsync(VehicleType? vehicleType, CancellationToken ct = default);
-    Task<Result<PagedResult<VehicleSummaryDto>>> GetPendingVehiclesAsync(int page = 1, int pageSize = 20, CancellationToken ct = default);
+    Task<Result<PagedResult<VehicleSummaryDto>>> GetPendingVehiclesAsync(
+        int page = 1,
+        int pageSize = 20,
+        string? search = null,
+        string sortBy = "plate",
+        string sortDirection = "asc",
+        CancellationToken ct = default);
     Task<Result<IReadOnlyList<VehicleSummaryDto>>> GetOwnerVehiclesAsync(Guid ownerId, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> CreateVehicleAsync(CreateVehicleDto dto, CancellationToken ct = default);
     Task<Result<VehicleSummaryDto>> UpdateVehicleAsync(Guid vehicleId, Guid ownerId, UpdateVehicleDto dto, CancellationToken ct = default);

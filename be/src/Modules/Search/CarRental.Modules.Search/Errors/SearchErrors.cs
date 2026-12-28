@@ -8,7 +8,7 @@ internal static class SearchErrors
 
     public static Error InvalidPriceRange => Error.Validation("search.invalid_price_range", "Price range is invalid.");
 
-    public static Error InvalidLocation => Error.Validation("search.invalid_location", "Latitude, longitude, and a positive radius are required together.");
+    public static Error InvalidLocation => Error.Validation("search.invalid_location", "Latitude and longitude must both be provided, and radiusKm must be greater than zero when specified.");
 
     public static Error InvalidVehicleType => Error.Validation("search.invalid_vehicle_type", "Vehicle type must be 'Car' or 'Motorbike'.");
 

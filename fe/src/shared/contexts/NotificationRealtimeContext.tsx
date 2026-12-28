@@ -4,7 +4,7 @@ import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { toast } from 'sonner'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { TOKEN_KEY } from '@/shared/constants'
-import { getAllNotifications } from '@/features/notifications/api/notification.api'
+import { getAllNotifications, markAllNotificationsRead, markNotificationRead } from '@/features/notifications/api/notification.api'
 import { getErrorMessage } from '@/shared/lib/query-client'
 
 export interface RealtimeNotification {
@@ -12,6 +12,7 @@ export interface RealtimeNotification {
   type: string
   content: string
   occurredAt: string
+  isRead: boolean
 }
 
 type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
@@ -21,6 +22,8 @@ interface NotificationRealtimeValue {
   isLoadingHistory: boolean
   historyError: string | null
   reloadHistory: () => void
+  markRead: (id: string) => Promise<void>
+  markAllRead: () => Promise<void>
   toastAlertsEnabled: boolean
   setToastAlertsEnabled: (enabled: boolean) => void
 }
@@ -54,9 +57,9 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
   const ownerId = userId === undefined || userId === null ? null : String(userId)
   const [received, setReceived] = useState<Array<RealtimeNotification & { ownerId: string }>>([])
   const [connection, setConnection] = useState<{ ownerId: string | null; state: ConnectionState }>({ ownerId: null, state: 'disconnected' })
-  const [history, setHistory] = useState<{ ownerId: string | null; isLoading: boolean; error: string | null }>({
+  const [history, setHistory] = useState<{ ownerId: string | null; reloadKey: number; error: string | null }>({
     ownerId: null,
-    isLoading: false,
+    reloadKey: -1,
     error: null,
   })
   const [historyReloadKey, setHistoryReloadKey] = useState(0)
@@ -89,7 +92,6 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
     if (!ownerId) return
 
     let active = true
-    setHistory({ ownerId, isLoading: true, error: null })
     getAllNotifications()
       .then((items) => {
         if (!active) return
@@ -98,16 +100,17 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
           type: item.type,
           content: item.content,
           occurredAt: item.createdAt,
+          isRead: item.isRead,
         }))
         setReceived((current) => {
           const currentForOwner = current.filter((item) => item.ownerId === ownerId)
-          const merged = mergeNotifications(...currentForOwner, ...stored)
+          const merged = mergeNotifications(...stored, ...currentForOwner)
           return [...merged.map((item) => ({ ...item, ownerId })), ...current.filter((item) => item.ownerId !== ownerId)]
         })
-        setHistory({ ownerId, isLoading: false, error: null })
+        setHistory({ ownerId, reloadKey: historyReloadKey, error: null })
       })
       .catch((error: unknown) => {
-        if (active) setHistory({ ownerId, isLoading: false, error: getErrorMessage(error) })
+        if (active) setHistory({ ownerId, reloadKey: historyReloadKey, error: getErrorMessage(error) })
       })
 
     return () => { active = false }
@@ -132,6 +135,7 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
         content: value.content,
         type: value.type,
         occurredAt: typeof value.occurredAt === 'string' ? value.occurredAt : new Date().toISOString(),
+        isRead: false,
       }
       setReceived((current) => {
         const currentForOwner = current.filter((item) => item.ownerId === ownerId)
@@ -180,18 +184,28 @@ export function NotificationRealtimeProvider({ children }: { children: ReactNode
     return received.filter((item) => item.ownerId === ownerId)
   }, [received, ownerId])
   const connectionState: ConnectionState = !ownerId ? 'disconnected' : connection.ownerId === ownerId ? connection.state : 'connecting'
-  const isLoadingHistory = !!ownerId && history.ownerId === ownerId && history.isLoading
-  const historyError = ownerId && history.ownerId === ownerId ? history.error : null
+  const isLoadingHistory = !!ownerId && (history.ownerId !== ownerId || history.reloadKey !== historyReloadKey)
+  const historyError = ownerId && history.ownerId === ownerId && history.reloadKey === historyReloadKey ? history.error : null
   const reloadHistory = useCallback(() => setHistoryReloadKey((key) => key + 1), [])
+  const markRead = useCallback(async (id: string) => {
+    await markNotificationRead(id)
+    setReceived((current) => current.map((item) => item.ownerId === ownerId && item.notificationId === id ? { ...item, isRead: true } : item))
+  }, [ownerId])
+  const markAllRead = useCallback(async () => {
+    await markAllNotificationsRead()
+    setReceived((current) => current.map((item) => item.ownerId === ownerId ? { ...item, isRead: true } : item))
+  }, [ownerId])
   const value = useMemo(() => ({
     notifications,
     connectionState,
     isLoadingHistory,
     historyError,
     reloadHistory,
+    markRead,
+    markAllRead,
     toastAlertsEnabled,
     setToastAlertsEnabled,
-  }), [notifications, connectionState, isLoadingHistory, historyError, reloadHistory, toastAlertsEnabled, setToastAlertsEnabled])
+  }), [notifications, connectionState, isLoadingHistory, historyError, reloadHistory, markRead, markAllRead, toastAlertsEnabled, setToastAlertsEnabled])
   return <NotificationRealtimeContext.Provider value={value}>{children}</NotificationRealtimeContext.Provider>
 }
 

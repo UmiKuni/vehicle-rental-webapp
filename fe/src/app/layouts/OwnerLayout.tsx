@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { CalendarClock, CarFront, LayoutDashboard, LogOut } from 'lucide-react'
+import { CalendarClock, CarFront, LayoutDashboard, LifeBuoy, LogOut } from 'lucide-react'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { APP_NAME, ROUTES } from '@/shared/constants'
 
@@ -7,6 +7,7 @@ const navigation = [
   { to: ROUTES.OWNER_DASHBOARD, label: 'Overview', icon: LayoutDashboard },
   { to: ROUTES.OWNER_BOOKINGS, label: 'Booking requests', icon: CalendarClock },
   { to: ROUTES.OWNER_VEHICLES, label: 'My vehicles', icon: CarFront },
+  { to: ROUTES.OWNER_SUPPORT, label: 'Support', icon: LifeBuoy },
 ]
 
 export function OwnerLayout() {

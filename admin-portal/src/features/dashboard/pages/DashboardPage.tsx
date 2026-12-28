@@ -90,14 +90,14 @@ function Metric({
 }
 
 function RevenueChart({ data, loading }: { data: DailyBookingStats[]; loading: boolean }) {
-  const values = data.map((item) => Math.max(0, item.totalRevenue))
-  const maximum = Math.max(1, ...values)
+  const magnitude = Math.max(1, ...data.map((item) => Math.abs(item.totalRevenue)))
+  const zeroY = 94
   const points = data.map((item, index) => ({
     x: data.length < 2 ? 360 : 22 + (index / (data.length - 1)) * 676,
-    y: 158 - (Math.max(0, item.totalRevenue) / maximum) * 128,
+    y: zeroY - (item.totalRevenue / magnitude) * 64,
   }))
   const line = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')
-  const area = points.length ? `${line} L ${points[points.length - 1].x} 166 L ${points[0].x} 166 Z` : ''
+  const area = points.length ? `${line} L ${points[points.length - 1].x} ${zeroY} L ${points[0].x} ${zeroY} Z` : ''
 
   return (
     <section className="rounded-2xl border border-[#e2e9e7] bg-white p-5 sm:p-6">
@@ -105,7 +105,7 @@ function RevenueChart({ data, loading }: { data: DailyBookingStats[]; loading: b
         <div>
           <p className="mb-1 text-[11px] font-semibold tracking-[.12em] text-[#176f70]">REVENUE</p>
           <h2 className="m-0 text-[18px] font-semibold tracking-[-.035em] text-[#172725]">Booking performance</h2>
-          <p className="mb-0 mt-1 text-xs text-[#84928f]">Daily revenue across the last 7 days</p>
+          <p className="mb-0 mt-1 text-xs text-[#84928f]">Daily rental revenue across the last 7 days, excluding deposits</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-lg bg-[#edf6f4] px-3 py-2 text-xs font-semibold text-[#176f70]">
           <span className="size-2 rounded-full bg-[#21898a]" /> Revenue
@@ -122,9 +122,9 @@ function RevenueChart({ data, loading }: { data: DailyBookingStats[]; loading: b
         <>
           <div className="mt-6 flex items-end gap-3 sm:gap-5">
             <div className="flex h-[190px] flex-col justify-between pb-7 text-[10px] tabular-nums text-[#99a5a3]">
-              <span>{currency.format(maximum)}</span>
-              <span>{currency.format(maximum / 2)}</span>
+              <span>{currency.format(magnitude)}</span>
               <span>{currency.format(0)}</span>
+              <span>{currency.format(-magnitude)}</span>
             </div>
             <div className="relative min-w-0 flex-1">
               <svg className="h-[190px] w-full overflow-visible" viewBox="0 0 720 190" preserveAspectRatio="none" role="img" aria-label="Revenue chart for the last seven days">
@@ -231,7 +231,7 @@ export default function DashboardPage() {
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Platform metrics">
         <Metric label="Fleet vehicles" value={dashboard.data ? number.format(dashboard.data.totalVehicles) : vehicles.isPending ? '—' : number.format(rows.length)} hint="Vehicles registered on platform" icon={CarFront} featured />
         <Metric label="Active rentals" value={dashboard.data ? number.format(dashboard.data.activeRentals) : '—'} hint="Currently in progress" icon={CalendarCheck} />
-        <Metric label="Revenue this month" value={dashboard.data ? currency.format(dashboard.data.totalRevenueThisMonth) : '—'} hint="Gross rental revenue" icon={Banknote} />
+        <Metric label="Revenue this month" value={dashboard.data ? currency.format(dashboard.data.totalRevenueThisMonth) : '—'} hint="Rental revenue; deposits excluded" icon={Banknote} />
         <Metric label="Registered users" value={dashboard.data ? number.format(dashboard.data.totalUsers) : '—'} hint="Customer accounts" icon={Users} />
       </section>
 
