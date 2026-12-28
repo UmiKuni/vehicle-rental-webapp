@@ -14,7 +14,8 @@ export function BookingPriceSummary({
   totalAmount,
 }: BookingPriceSummaryProps) {
   return (
-    <div className="rounded-2xl border border-border bg-muted/30 p-3 space-y-1.5 text-[11px]">
+    <section aria-labelledby="booking-price-details-heading" className="rounded-2xl border border-border bg-muted/30 p-3 space-y-1.5 text-[11px]">
+      <h3 id="booking-price-details-heading" className="mb-2 text-xs font-bold text-foreground">Price details</h3>
       <div className="flex justify-between text-muted-foreground">
         <span>Rental and included fees{durationUnit ? ` (${rentalDuration} ${durationUnit})` : ''}</span>
         <span>{rentalAmount === null ? 'Calculating…' : `${new Intl.NumberFormat('en-US').format(rentalAmount)} VND`}</span>
@@ -31,6 +32,6 @@ export function BookingPriceSummary({
           {totalAmount === null ? 'Calculating…' : `${new Intl.NumberFormat('en-US').format(totalAmount)} VND`}
         </span>
       </div>
-    </div>
+    </section>
   )
 }

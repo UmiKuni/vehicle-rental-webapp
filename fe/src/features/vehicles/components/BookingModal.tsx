@@ -14,6 +14,7 @@ import { Button } from '@/shared/components/ui/Button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/components/ui/Dialog'
 import { BookingPriceSummary } from './BookingPriceSummary'
 import { BookingDatesDelivery } from './BookingDatesDelivery'
+import { BookingScheduleCalendar } from './BookingScheduleCalendar'
 
 const compatibleLicenseClasses: Record<VehicleType, ReadonlySet<string>> = {
   Car: new Set(['B1', 'B2', 'B', 'C', 'D1', 'D2', 'D', 'E', 'FC', 'IDP']),
@@ -106,6 +107,7 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const [purpose, setPurpose] = useState<RentalPurpose>('Personal')
   const [purposeNote, setPurposeNote] = useState('')
   const [bookingLicenseError, setBookingLicenseError] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const startTime = fromVietnamDateTimeInput(startDateTime)
   const endTime = startTime && durationUnit ? new Date(startTime.getTime() + durationHours * HOUR_MS) : null
   const startIso = startTime?.toISOString() ?? ''
@@ -153,6 +155,12 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
   const returnDateTime = endTime
     ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(endTime)
     : 'Select pick-up time'
+
+  const selectScheduledDate = (day: string) => {
+    const time = /^\d{2}:\d{2}$/.test(startDateTime.slice(11, 16)) ? startDateTime.slice(11, 16) : '10:00'
+    const candidate = `${day}T${time}`
+    setStartDateTime(candidate < minStartDateTime ? minStartDateTime : candidate > maxStartDateTime ? maxStartDateTime : candidate)
+  }
 
   const requestLogin = () => {
     const previousState = location.state && typeof location.state === 'object' ? location.state : {}
@@ -266,29 +274,48 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
             rentalDuration={rentalDuration}
             minDuration={durationUnit === 'days' ? 1 : 4}
             maxDuration={durationUnit === 'days' ? 365 : MAX_RENTAL_HOURS}
-            returnDateTime={returnDateTime}
-            pickupLocation={pickupLocation}
             onStartDateTimeChange={setStartDateTime}
             onRentalDurationChange={durationUnit === 'days' ? setRentalDays : setRentalHours}
+            onSeeCalendar={() => setCalendarOpen(true)}
+            availabilityFeedback={<>
+              {validDates && availability.isLoading && <p role="status" className="text-xs text-muted-foreground">Checking vehicle availability…</p>}
+              {validDates && availability.data?.isAvailable === true && <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Available for the selected rental period.</p>}
+              {validDates && availability.data?.isAvailable === false && <p role="alert" className="text-xs font-medium text-destructive">{availability.data.conflictReason || 'This vehicle is not available for the selected dates.'}</p>}
+              {validDates && availability.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not check availability. <button type="button" className="underline" onClick={() => void availability.refetch()}>Try again</button></p>}
+            </>}
           />
           {pricingPlan.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not load this vehicle’s rental options. <button type="button" className="underline" onClick={() => void pricingPlan.refetch()}>Try again</button></p>}
 
           <div className="space-y-2">
-            <label htmlFor="booking-purpose" className="block text-xs font-semibold text-foreground">Purpose of rental</label>
-            <select id="booking-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value as RentalPurpose)} className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground">
-              <option value="Personal">Personal</option><option value="Business">Business</option><option value="FamilyTrip">Family trip</option><option value="AirportTransfer">Airport transfer</option><option value="Event">Event</option><option value="Other">Other</option>
-            </select>
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="booking-purpose" className="text-xs font-semibold text-foreground">Purpose</label>
+              <select id="booking-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value as RentalPurpose)} className="h-11 w-[154px] shrink-0 rounded-xl border border-border bg-background px-2 text-xs text-foreground">
+                <option value="Personal">Personal</option><option value="Business">Business</option><option value="FamilyTrip">Family trip</option><option value="AirportTransfer">Airport transfer</option><option value="Event">Event</option><option value="Other">Other</option>
+              </select>
+            </div>
             {purpose === 'Other' && <div><label htmlFor="booking-purpose-note" className="mb-1 block text-xs text-muted-foreground">Tell us the purpose</label><textarea id="booking-purpose-note" value={purposeNote} onChange={(event) => setPurposeNote(event.target.value.slice(0, 500))} maxLength={500} required rows={2} className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground" placeholder="Reason for this rental"/><p className="mt-1 text-right text-[10px] text-muted-foreground">{purposeNote.length}/500</p></div>}
           </div>
 
-          {/* Booking contact is managed by the user account API. */}
-          {user && (
-            <div className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-[11px] text-muted-foreground">
-              Booking contact: <strong className="text-foreground">{contact.data?.fullName || user.fullName}</strong>
-              {contact.isLoading ? ' · Loading phone…' : contact.data?.phone ? ` · ${contact.data.phone}` : ''}
-              {contact.isError && <span className="ml-1 text-destructive">· Could not load account contact.</span>}
-            </div>
-          )}
+          <section aria-labelledby="booking-summary-heading" className="rounded-2xl border border-border bg-muted/30 p-3">
+            <h3 id="booking-summary-heading" className="mb-2 text-xs font-bold text-foreground">Summary</h3>
+            <dl className="divide-y divide-border/60 text-xs">
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="shrink-0 text-muted-foreground">Personal contact</dt>
+                <dd className="min-w-0 text-right font-medium text-foreground">
+                  {user ? <>{contact.data?.fullName || user.fullName}{contact.isLoading ? ' · Loading phone…' : contact.data?.phone ? ` · ${contact.data.phone}` : ''}</> : 'Sign in to add contact'}
+                  {contact.isError && <span className="block text-destructive">Could not load contact.</span>}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="shrink-0 text-muted-foreground">Pickup location</dt>
+                <dd className="min-w-0 text-right font-medium text-foreground">{pickupLocation || 'Station address unavailable'}</dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2">
+                <dt className="shrink-0 text-muted-foreground">Return date time</dt>
+                <dd className="text-right font-medium text-foreground" aria-live="polite">{returnDateTime}</dd>
+              </div>
+            </dl>
+          </section>
 
           {/* Pricing Breakdown */}
           <BookingPriceSummary
@@ -304,9 +331,6 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
           {startTime && startTime < earliestPickup && <p role="alert" className="text-xs font-medium text-destructive">Pick-up must be at least 15 hours from now.</p>}
           {startTime && startTime > latestPickup && <p role="alert" className="text-xs font-medium text-destructive">Pick-up must be within 30 days from now.</p>}
           {!pickupLocation && <p role="alert" className="text-xs font-medium text-destructive">This vehicle has no station address. Booking is unavailable until the owner adds one.</p>}
-          {validDates && availability.isLoading && <p className="text-xs text-muted-foreground">Checking vehicle availability…</p>}
-          {availability.data?.isAvailable === false && <p role="alert" className="text-xs font-medium text-destructive">{availability.data.conflictReason || 'This vehicle is not available for the selected dates.'}</p>}
-          {availability.isError && <p role="alert" className="text-xs font-medium text-destructive">Could not check availability. <button type="button" className="underline" onClick={() => void availability.refetch()}>Try again</button></p>}
         </form>
 
         {/* Sticky Action Footer */}
@@ -333,6 +357,14 @@ export function BookingModal({ vehicle, onClose, onSuccess, initialStartDate, in
             </Button>
           )}
         </div>
+        {calendarOpen && <BookingScheduleCalendar
+          vehicleId={vehicle.id}
+          startDateTime={startDateTime}
+          minStartDateTime={minStartDateTime}
+          maxStartDateTime={maxStartDateTime}
+          onSelectDate={selectScheduledDate}
+          onClose={() => setCalendarOpen(false)}
+        />}
       </DialogContent>
     </Dialog>
   )
