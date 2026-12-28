@@ -263,7 +263,7 @@ internal sealed class SupportApiService : ISupportApi
 
         try
         {
-            await _dbContext.SaveChangesAsync(ct);
+            await SaveChangesAndPublishDomainEventsAsync(ticket, ct);
         }
         catch (DbUpdateConcurrencyException)
         {

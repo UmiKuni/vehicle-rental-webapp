@@ -131,6 +131,12 @@ public class SupportTicket : AggregateRoot<TicketId>
             now));
 
         UpdatedAt = now;
+        Raise(new TicketMessageAdded(
+            Guid.CreateVersion7(),
+            now,
+            Id.Value,
+            ReporterId,
+            CounterpartyId));
         return Result.Success();
     }
 

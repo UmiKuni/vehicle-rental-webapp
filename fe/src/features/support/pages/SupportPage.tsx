@@ -4,13 +4,21 @@ import { LifeBuoy, MessageCircle, Send, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/shared/contexts/AuthContext'
 import { getErrorMessage } from '@/shared/lib/query-client'
 import { supportApi } from '../api/support.api'
+import { useSupportRealtime } from '../useSupportRealtime'
 
 const dateTime = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const statusLabel = (status: string) => status === 'InProgress' ? 'In progress' : status
+const connectionLabel = {
+  connecting: 'Connecting to live chat…',
+  connected: 'Live chat connected',
+  reconnecting: 'Reconnecting to live chat…',
+  disconnected: 'Live chat offline',
+}
 
 export default function SupportPage() {
   const client = useQueryClient()
   const { user } = useAuth()
+  const connectionState = useSupportRealtime(user?.id)
   const isOwner = user?.role === 'OWNER'
   const [selectedId, setSelectedId] = useState('')
   const [bookingId, setBookingId] = useState('')
@@ -63,6 +71,8 @@ export default function SupportPage() {
 
   return <div className="space-y-5 px-4 pb-28 pt-5 sm:px-6">
     <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="m-0 text-xs font-bold uppercase tracking-[.16em] text-[#18869a]">HELP CENTER</p><h1 className="mb-0 mt-1 text-2xl font-extrabold tracking-tight text-foreground">Support</h1><p className="mb-0 mt-1 text-sm text-muted-foreground">Get help with a rental and keep the conversation in one place.</p></div><button type="button" onClick={() => setShowNewTicket((value) => !value)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1a8a9d] px-4 text-xs font-bold text-white hover:bg-[#147485]"><MessageCircle size={15} />New request</button></header>
+
+    <p role="status" aria-live="polite" className="m-0 text-xs text-muted-foreground">{connectionLabel[connectionState]}</p>
 
     {showNewTicket && <section className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5"><div><h2 className="m-0 text-sm font-bold text-foreground">Start a support request</h2><p className="mb-0 mt-1 text-xs text-muted-foreground">Choose one of your bookings so support can review the right trip.</p></div><label className="block text-xs font-semibold text-foreground">Booking<select value={bookingId} onChange={(event) => setBookingId(event.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"><option value="">Select a booking</option>{(bookings.data ?? []).map((booking) => <option key={booking.id} value={booking.id}>{booking.vehicleModel || 'Vehicle'} · {booking.vehiclePlate || booking.id.slice(0, 8)} · {new Date(booking.startTime).toLocaleDateString()}</option>)}</select></label><label className="block text-xs font-semibold text-foreground">What do you need help with?<textarea value={initialMessage} onChange={(event) => setInitialMessage(event.target.value)} maxLength={4000} rows={4} placeholder="Describe the issue and include useful details…" className="mt-1.5 w-full resize-y rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-normal outline-none focus:border-[#1a8a9d]" /></label><label className="block text-xs font-semibold text-foreground">Evidence (optional)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setInitialFile(event.target.files?.[0] ?? null)} className="mt-1.5 block w-full text-xs" /></label>{initialFile && <p className="m-0 text-xs text-muted-foreground">Attached: {initialFile.name}</p>}{bookings.isError && <p role="alert" className="m-0 text-xs text-destructive">Could not load your bookings. Retry loading bookings before opening a ticket.</p>}{open.isError && <p role="alert" className="m-0 text-xs text-destructive">{getErrorMessage(open.error)}</p>}<div className="flex justify-end"><button type="button" disabled={!bookingId || !initialMessage.trim() || open.isPending} onClick={() => open.mutate()} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#1a8a9d] px-4 text-xs font-bold text-white disabled:opacity-50"><Send size={14} />{open.isPending ? 'Sending…' : 'Send request'}</button></div></section>}
 

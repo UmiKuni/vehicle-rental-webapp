@@ -30,6 +30,7 @@ using CarRental.Modules.Search;
 using CarRental.Modules.Search.Endpoints;
 using CarRental.Modules.Support;
 using CarRental.Modules.Support.Endpoints;
+using CarRental.Modules.Support.Hubs;
 using CarRental.Modules.Users;
 using CarRental.Modules.Users.Endpoints;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -232,6 +233,7 @@ app.MapReportingEndpoints();
 app.MapAuditEndpoints();
 app.MapNotificationsEndpoints();
 app.MapHub<NotificationsHub>("/hubs/notifications");
+app.MapHub<SupportHub>(SupportHub.Route);
 
 app.Run();
 
