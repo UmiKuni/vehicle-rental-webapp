@@ -32,6 +32,7 @@ async function loadSession(auth: BackendAuthResult, fullName?: string) {
     email: me.email,
     fullName: fullName || me.fullName || me.email,
     role: getRole(me.role),
+    isVerified: me.isVerified,
     emailVerified: me.emailVerified,
     hasPassword: me.hasPassword,
   }
@@ -77,6 +78,7 @@ export const authApi = {
       email: me.email,
       fullName: me.fullName || me.email,
       role: getRole(me.role),
+      isVerified: me.isVerified,
       emailVerified: me.emailVerified,
       hasPassword: me.hasPassword,
     }

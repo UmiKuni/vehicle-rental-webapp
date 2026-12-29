@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Star, MapPin, Users, Gauge, CarFront, Motorbike } from 'lucide-react'
 import type { Vehicle } from '@/types/vehicle.types'
+import { useAuth } from '@/shared/contexts/AuthContext'
 import { formatDistanceKm } from '../lib/location'
 
 interface VehicleCardProps {
@@ -10,6 +11,8 @@ interface VehicleCardProps {
 }
 
 export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps) {
+  const { user } = useAuth()
+  const verificationRequired = user?.role === 'CUSTOMER' && user.isVerified !== true
   const TypeIcon = vehicle.vehicleType === 'Motorbike' ? Motorbike : CarFront
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const imageUrl = vehicle.imageUrl && failedImageUrl !== vehicle.imageUrl ? vehicle.imageUrl : null
@@ -107,7 +110,9 @@ export function VehicleCard({ vehicle, onBook, onViewDetails }: VehicleCardProps
           <button
             type="button"
             onClick={() => onBook(vehicle)}
-            className="min-h-[44px] min-w-[100px] rounded-xl bg-[#1a8a9d] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#147485] active-press transition-colors"
+            disabled={verificationRequired}
+            title={verificationRequired ? 'Verify your account in Profile before booking.' : undefined}
+            className="min-h-[44px] min-w-[100px] rounded-xl bg-[#1a8a9d] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#147485] active-press transition-colors disabled:cursor-not-allowed disabled:opacity-50"
           >
             Book Now
           </button>

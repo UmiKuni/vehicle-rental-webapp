@@ -87,6 +87,48 @@ public class BookingsModuleTests
         result.Error.Code.Should().Be("booking.start_in_past");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(14)]
+    public void Request_WhenStartIsLessThan15HoursAway_ShouldFail(int hoursAhead)
+    {
+        var start = Now.AddHours(hoursAhead);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddDays(1)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("booking.start_too_soon");
+    }
+
+    [Fact]
+    public void Request_WhenStartIsExactly15HoursAway_ShouldSucceed()
+    {
+        var start = Now.AddHours(15);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddDays(1)));
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Request_WhenDurationIsLessThan4Hours_ShouldFail(int durationHours)
+    {
+        var start = Now.AddHours(24);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddHours(durationHours)));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Error.Code.Should().Be("booking.duration_too_short");
+    }
+
+    [Fact]
+    public void Request_WhenDurationIsExactly4Hours_ShouldSucceed()
+    {
+        var start = Now.AddHours(24);
+        var result = RequestDefaultBooking(period: new DateTimeRange(start, start.AddHours(4)));
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
     [Fact]
     public void Request_WhenQuoteTotalOrDepositMissing_ShouldFail()
     {
@@ -335,19 +377,15 @@ public class BookingsModuleTests
 
         // Approve when start time has already passed -> Conflict
         var startedBooking = RequestDefaultBooking(
-            period: new DateTimeRange(Now.AddMinutes(30), Now.AddDays(1))).Value;
+            period: new DateTimeRange(Now.AddMinutes(30), Now.AddDays(1)),
+            now: Now.AddHours(-15)).Value; // requested earlier so the 15h lead time is satisfied
         var lateApprove = startedBooking.Approve(OwnerId, Now.AddMinutes(30));
         lateApprove.IsFailure.Should().BeTrue();
         lateApprove.Error.Code.Should().Be("booking.already_started");
         lateApprove.Error.Type.Should().Be(ErrorType.Conflict);
 
-        // Approve within 2h of StartTime -> PaymentDeadline capped at StartTime
-        var nearStart = Now.AddHours(1);
-        var nearBooking = RequestDefaultBooking(
-            period: new DateTimeRange(nearStart, nearStart.AddDays(1))).Value;
-        var nearApprove = nearBooking.Approve(OwnerId, Now);
-        nearApprove.IsSuccess.Should().BeTrue();
-        nearBooking.PaymentDeadline.Should().Be(nearStart);
+        // Note: with the 15h MinLeadTime and 12h pending hold, an approval can no longer happen within 2h of StartTime
+        // through the normal flow, so the PaymentDeadline cap at StartTime is only a defensive domain guard.
     }
 
     [Fact]

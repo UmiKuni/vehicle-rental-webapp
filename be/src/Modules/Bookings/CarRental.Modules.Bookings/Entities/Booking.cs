@@ -10,6 +10,8 @@ internal class Booking : AggregateRoot<BookingId>
 {
     public static readonly TimeSpan PendingHoldDuration = TimeSpan.FromHours(12);
     public static readonly TimeSpan PaymentWindowDuration = TimeSpan.FromHours(2);
+    public static readonly TimeSpan MinLeadTime = TimeSpan.FromHours(15);
+    public static readonly TimeSpan MinRentalDuration = TimeSpan.FromHours(4);
     public static readonly TimeSpan MaxAdvanceBookingHorizon = TimeSpan.FromDays(30);
     public static readonly TimeSpan PickupEarlyGraceWindow = TimeSpan.FromHours(2);
     public const int MaxPurposeNoteLength = 500;
@@ -146,11 +148,17 @@ internal class Booking : AggregateRoot<BookingId>
         if (period.Start <= now)
             return BookingsErrors.StartInPast;
 
+        if (period.Start < now.Add(MinLeadTime))
+            return BookingsErrors.StartTooSoon;
+
         if (period.Start > now.Add(MaxAdvanceBookingHorizon))
             return BookingsErrors.BookingTooFarInAdvance;
 
         if (period.End <= period.Start)
             return BookingsErrors.InvalidDuration;
+
+        if (period.Duration < MinRentalDuration)
+            return BookingsErrors.DurationTooShort;
 
         if (string.IsNullOrWhiteSpace(pickupLocation))
             return BookingsErrors.InvalidLocation;

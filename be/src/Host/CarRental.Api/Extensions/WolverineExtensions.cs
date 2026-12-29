@@ -8,6 +8,7 @@ using CarRental.Modules.Reporting.EventHandlers;
 using CarRental.Modules.Reviews.Contracts.Events;
 using CarRental.Modules.Reviews.EventHandlers;
 using CarRental.Modules.Search.EventHandlers;
+using CarRental.Modules.Support.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 using Wolverine;
 using Wolverine.Configuration;
@@ -93,7 +94,9 @@ public static class WolverineExtensions
             opts.LocalQueue("payments-events");
             opts.LocalQueue("reporting-events").MaximumParallelMessages(1);
             opts.LocalQueue("notifications-events");
+            opts.LocalQueue("support-events");
             opts.LocalQueue("audit-events");
+            opts.PublishMessage<TicketMessageAdded>().ToLocalQueue("support-events");
 
             // Retry policy for transient failures (ScheduleRetry re-enqueues to the sticky destination queue
             // and avoids blocking sequential local queues during backoff)

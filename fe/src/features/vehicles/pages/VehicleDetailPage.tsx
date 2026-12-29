@@ -19,6 +19,7 @@ import { ErrorState } from '@/shared/components/common/StateViews'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import type { Vehicle } from '@/types/vehicle.types'
 import { ROUTES } from '@/shared/constants'
+import { useAuth } from '@/shared/contexts/AuthContext'
 
 interface VehicleDetailLocationState {
   pickupAt?: string
@@ -31,6 +32,8 @@ interface VehicleDetailLocationState {
 const money = (amount: number) => new Intl.NumberFormat('en-US').format(amount)
 
 export default function VehicleDetailPage() {
+  const { user } = useAuth()
+  const verificationRequired = user?.role === 'CUSTOMER' && user.isVerified !== true
   const { vehicleId } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -216,7 +219,7 @@ export default function VehicleDetailPage() {
 
       <div className="vehicle-booking-bar">
         <div><span>Rental price</span><strong>{money(vehicle.pricePerDay)} <small>VND / day</small></strong></div>
-        <button type="button" onClick={() => setBookingVehicle(vehicle)} disabled={!vehicle.isAvailable}>Book Now</button>
+        <button type="button" onClick={() => setBookingVehicle(vehicle)} disabled={!vehicle.isAvailable || verificationRequired} title={verificationRequired ? 'Verify your account in Profile before booking.' : undefined}>Book Now</button>
       </div>
       <BookingModal
         key={bookingVehicle ? `${bookingVehicle.id}-${locationState.pickupAt ?? ''}-${locationState.returnAt ?? ''}` : 'closed'}

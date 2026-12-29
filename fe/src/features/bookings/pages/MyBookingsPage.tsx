@@ -7,10 +7,12 @@ import { BookingCard } from '../components/BookingCard'
 import { CardSkeleton } from '@/shared/components/common/Skeleton'
 import { ErrorState } from '@/shared/components/common/StateViews'
 import { ROUTES } from '@/shared/constants'
+import { useAuth } from '@/shared/contexts/AuthContext'
 
 type TabType = 'UPCOMING' | 'HISTORY'
 
 export default function MyBookingsPage() {
+  const { user } = useAuth()
   const [activeTab, setActiveTab] = useState<TabType>('UPCOMING')
   const { data: bookings = [], isLoading, isError, error: bookingsError, refetch } = useBookings()
 
@@ -18,8 +20,26 @@ export default function MyBookingsPage() {
   const historyBookings = bookings.filter((b) => ['COMPLETED', 'CANCELLED', 'REJECTED', 'EXPIRED'].includes(b.status))
 
   const currentList = activeTab === 'UPCOMING' ? upcomingBookings : historyBookings
-  const verificationRequired = isAxiosError(bookingsError) && bookingsError.response?.status === 403 &&
-    (bookingsError.response.data as { errorCode?: string } | undefined)?.errorCode === 'users.verification_required'
+  const bookingErrorCode = isAxiosError(bookingsError)
+    ? (bookingsError.response?.data as { errorCode?: string } | undefined)?.errorCode
+    : undefined
+  const verificationRequired = isError && isAxiosError(bookingsError) && bookingsError.response?.status === 403 &&
+    (bookingErrorCode === 'users.verification_required' || (!bookingErrorCode && user?.role === 'CUSTOMER'))
+
+  if (verificationRequired) return (
+    <main className="space-y-5 px-4 pb-24 pt-5">
+      <h1 className="text-2xl font-bold tracking-tight text-foreground">My Trips</h1>
+      <section aria-labelledby="trips-verification-title" className="rounded-2xl border border-amber-300/60 bg-card p-5 shadow-xs">
+        <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-amber-100 text-amber-800"><ShieldCheck size={23} aria-hidden="true" /></div>
+        <h2 id="trips-verification-title" className="text-lg font-bold text-foreground">Verify your account to view trips</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">In Profile, select Start Verification Now and submit your national ID and driver’s license. Once approved, return to Trips.</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Link to={ROUTES.PROFILE_VERIFY} className="inline-flex min-h-11 items-center rounded-xl bg-[#1a8a9d] px-4 text-sm font-bold text-white hover:bg-[#147485]">Start verification</Link>
+          <Link to={ROUTES.PROFILE} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted">Open Profile</Link>
+        </div>
+      </section>
+    </main>
+  )
 
   return (
     <div className="space-y-4 pb-24 px-4 pt-4">
@@ -75,18 +95,7 @@ export default function MyBookingsPage() {
         </div>
       )}
 
-      {isError && (verificationRequired ? (
-        <div className="space-y-3 rounded-2xl border border-amber-300/60 bg-amber-500/10 p-4">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-amber-700" />
-            <div>
-              <p className="m-0 text-sm font-bold text-foreground">Verify your identity to view trips</p>
-              <p className="mb-0 mt-1 text-xs leading-5 text-muted-foreground">Your account needs verified CCCD and driver’s license documents before the Trips service can be accessed.</p>
-            </div>
-          </div>
-          <Link to={ROUTES.PROFILE_VERIFY} className="inline-flex min-h-10 items-center rounded-xl bg-[#1a8a9d] px-4 text-xs font-bold text-white hover:bg-[#147485]">Continue verification</Link>
-        </div>
-      ) : <ErrorState message="Could not load your bookings." onRetry={() => void refetch()} />)}
+      {isError && <ErrorState message="Could not load your bookings." onRetry={() => void refetch()} />}
 
       {/* Empty State */}
       {!isLoading && !isError && currentList.length === 0 && (
@@ -113,7 +122,7 @@ export default function MyBookingsPage() {
       )}
 
       {/* Bookings List */}
-      {!isLoading && currentList.length > 0 && (
+      {!isLoading && !isError && currentList.length > 0 && (
         <div className="space-y-3">
           {currentList.map((booking) => (
             <BookingCard key={booking.id} booking={booking} />
