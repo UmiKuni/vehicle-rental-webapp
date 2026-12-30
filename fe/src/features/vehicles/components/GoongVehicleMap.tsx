@@ -41,6 +41,7 @@ interface GoongVehicleMapProps {
   selectedVehicleId?: string
   userLocation?: GpsCoordinates
   searchCenter?: Coordinates
+  cameraRequest?: Coordinates
   radiusKm?: number
   locating?: boolean
   onLocate?: () => void | Promise<boolean>
@@ -155,6 +156,7 @@ export function GoongVehicleMap({
   selectedVehicleId,
   userLocation,
   searchCenter,
+  cameraRequest,
   radiusKm,
   locating = false,
   onLocate,
@@ -169,6 +171,7 @@ export function GoongVehicleMap({
   const onSelectRef = useRef(onSelect)
   const onLocateRef = useRef(onLocate)
   const pendingRecenterRef = useRef(false)
+  const hasFramedRef = useRef(false)
   const locatedVehicles = useMemo(
     () => vehicles.filter((vehicle) => vehicle.latitude != null && vehicle.longitude != null),
     [vehicles],
@@ -220,6 +223,14 @@ export function GoongVehicleMap({
       return
     }
     mapRef.current = map
+    hasFramedRef.current = false
+    const preserveCamera = () => {
+      hasFramedRef.current = true
+      pendingRecenterRef.current = false
+    }
+    const container = containerRef.current
+    container.addEventListener('pointerdown', preserveCamera)
+    container.addEventListener('wheel', preserveCamera, { passive: true })
     const vehicleMarkers = markersRef.current
 
     const loadTimeout = window.setTimeout(() => {
@@ -251,6 +262,8 @@ export function GoongVehicleMap({
     return () => {
       window.clearTimeout(loadTimeout)
       resizeObserver.disconnect()
+      container.removeEventListener('pointerdown', preserveCamera)
+      container.removeEventListener('wheel', preserveCamera)
       vehicleMarkers.forEach(({ marker }) => marker.remove())
       vehicleMarkers.clear()
       userLocationMarkerRef.current?.remove()
@@ -268,11 +281,6 @@ export function GoongVehicleMap({
 
     markersRef.current.forEach(({ marker }) => marker.remove())
     markersRef.current.clear()
-
-    const bounds = new LngLatBounds()
-    const padding = compact
-      ? { top: 28, right: 28, bottom: 28, left: 28 }
-      : { top: 134, right: 42, bottom: 150, left: 42 }
 
     locatedVehicles.forEach((vehicle) => {
       const element = document.createElement('button')
@@ -294,10 +302,21 @@ export function GoongVehicleMap({
         .setLngLat(coordinates)
         .addTo(map)
       markersRef.current.set(vehicle.id, { marker, element })
-      bounds.extend(coordinates)
     })
+  }, [locatedVehicles, status])
 
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || status !== 'ready' || hasFramedRef.current) return
     const anchor = searchCenter ?? userLocation
+    if (!locatedVehicles.length && !anchor) return
+    // Fit once. Data refreshes and GPS readings must not take over the camera.
+    hasFramedRef.current = true
+    const bounds = new LngLatBounds()
+    locatedVehicles.forEach((vehicle) => bounds.extend([vehicle.longitude!, vehicle.latitude!]))
+    const padding = compact
+      ? { top: 28, right: 28, bottom: 28, left: 28 }
+      : { top: 134, right: 42, bottom: 150, left: 42 }
     let includeAnchor = false
     if (anchor && locatedVehicles.length > 0) {
       const nearestKm = locatedVehicles.reduce((nearest, vehicle) => {
@@ -328,10 +347,21 @@ export function GoongVehicleMap({
   }, [locatedVehicles, searchCenter, userLocation, radiusKm, compact, status])
 
   useEffect(() => {
+    const map = mapRef.current
+    if (!map || status !== 'ready' || !cameraRequest) return
+    hasFramedRef.current = true
+    map.easeTo({
+      center: [cameraRequest.longitude, cameraRequest.latitude],
+      zoom: 13,
+      duration: 450,
+    })
+  }, [cameraRequest, status])
+
+  useEffect(() => {
     markersRef.current.forEach(({ element }, vehicleId) => {
       element.classList.toggle('is-active', vehicleId === selectedVehicleId)
     })
-  }, [selectedVehicleId, status])
+  }, [selectedVehicleId, locatedVehicles, status])
 
   useEffect(() => {
     const map = mapRef.current

@@ -60,6 +60,7 @@ export default function SearchVehiclesPage() {
   })
   const [locating, setLocating] = useState(false)
   const [gpsLocation, setGpsLocation] = useState<GpsCoordinates | undefined>(undefined)
+  const [cameraRequest, setCameraRequest] = useState<Coordinates>()
   const locationRequestId = useRef(0)
   const initialLocationRequested = useRef(false)
   const locationModeRef = useRef<'gps' | 'manual'>('gps')
@@ -131,6 +132,7 @@ export default function SearchVehiclesPage() {
         }
         setGpsLocation(nextGps)
         lastSearchCoordsRef.current = { latitude: nextGps.latitude, longitude: nextGps.longitude }
+        setCameraRequest({ latitude: nextGps.latitude, longitude: nextGps.longitude })
         setFilters((current) => ({ ...current, location: undefined, latitude: coords.latitude, longitude: coords.longitude }))
         setLocation('Near your current location')
         setLocating(false)
@@ -151,6 +153,7 @@ export default function SearchVehiclesPage() {
   const setManualLocation = useCallback((latitude: number, longitude: number) => {
     const requestId = ++locationRequestId.current
     locationModeRef.current = 'manual'
+    setCameraRequest({ latitude, longitude })
     lastSearchCoordsRef.current = { latitude, longitude }
     setLocating(false)
     setFilters((current) => ({ ...current, location: undefined, latitude, longitude }))
@@ -215,6 +218,7 @@ export default function SearchVehiclesPage() {
           vehicles={sortedVehicles}
           selectedVehicleId={selectedVehicle?.id}
           userLocation={gpsLocation}
+          cameraRequest={cameraRequest}
           searchCenter={currentMapLocation}
           radiusKm={filters.radiusKm}
           locating={locating}
